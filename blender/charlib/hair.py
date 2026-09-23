@@ -78,6 +78,8 @@ def _push_out(bvh, p, clearance):
 
 def _push_around_ears(p, in_front=False):
     for c, r in EAR_BOXES:
+        if in_front:  # a tighter box in front: the ear's front edge, not the whole ear
+            r = r * [1.0, 0.55, 1.0]
         for sx in (1, -1):
             cc = c * [sx, 1, 1]
             q = (p - cc) / r
@@ -108,7 +110,7 @@ def grow_strand(bvh, root, normal, side, el, rs, length, clearance, kind="back")
     k = smoothstep(5.0, 30.0, el)
     d0 = back_sweep * k + fall * (1 - k)
     if kind == "front":
-        d0 = np.array([side * 0.55, -0.35, -0.75])
+        d0 = np.array([side * 0.55, -0.22, -0.80])
     elif kind == "temple":
         d0 = np.array([side * 0.30, 0.12, -0.95])
     d0 = d0 - normal * np.dot(d0, normal)
@@ -121,7 +123,7 @@ def grow_strand(bvh, root, normal, side, el, rs, length, clearance, kind="back")
         grav = 0.10 + 0.9 * smoothstep(0.0, 0.35, i / n_seg)
         d = d + np.array([0, 0, -1.0]) * grav * 0.35
         if kind == "front":
-            d = d + np.array([side * 0.02, -0.06, 0.0])
+            d = d + np.array([side * 0.02, -0.035, 0.0])
         elif kind == "temple":
             d = d + np.array([side * 0.015, -0.01, 0.0])
         d /= np.linalg.norm(d)
@@ -230,8 +232,8 @@ def grow_guides(bvh, settings, rs):
         if (100 < abs(az) < 135) and el < 20 and rs.random() < 0.45:
             kind = "front"
             length = rs.uniform(0.40, 0.50)
-        elif (68 < abs(az) < 98) and el - float(np.interp(abs(az), _HAIRLINE_AZ, _HAIRLINE_EL)) < 9.0 \
-                and rs.random() < 0.45:
+        elif (70 < abs(az) < 96) and el - float(np.interp(abs(az), _HAIRLINE_AZ, _HAIRLINE_EL)) < 9.0 \
+                and rs.random() < 0.32:
             kind = "temple"
             length = rs.uniform(0.30, 0.42)
         clearance = 0.003 + 0.010 * rk + rs.uniform(0.0, 0.002)
