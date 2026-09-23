@@ -249,6 +249,55 @@
       "ortho": false
     },
     {
+      "file": "body_01.png",
+      "label": "BODY FRONT",
+      "azimuth": 0,
+      "elevation": 0,
+      "ortho": true
+    },
+    {
+      "file": "body_02.png",
+      "label": "BODY LEFT 3/4",
+      "azimuth": 45,
+      "elevation": 0,
+      "ortho": true
+    },
+    {
+      "file": "body_03.png",
+      "label": "BODY SIDE",
+      "azimuth": 90,
+      "elevation": 0,
+      "ortho": true
+    },
+    {
+      "file": "body_04.png",
+      "label": "BODY BACK",
+      "azimuth": 180,
+      "elevation": 0,
+      "ortho": true
+    },
+    {
+      "file": "body_05.png",
+      "label": "TORSO FRONT",
+      "azimuth": 0,
+      "elevation": 4,
+      "ortho": false
+    },
+    {
+      "file": "body_06.png",
+      "label": "TORSO LEFT 3/4",
+      "azimuth": 40,
+      "elevation": 4,
+      "ortho": false
+    },
+    {
+      "file": "body_07.png",
+      "label": "TORSO SIDE",
+      "azimuth": 90,
+      "elevation": 0,
+      "ortho": false
+    },
+    {
       "file": "scale_reference.png",
       "label": "SCALE REFERENCE (1.83 M)",
       "azimuth": 0,
@@ -256,5 +305,5 @@
       "ortho": true
     }
   ],
-  "seconds": 1467.8
+  "seconds": 1916.3
 }
