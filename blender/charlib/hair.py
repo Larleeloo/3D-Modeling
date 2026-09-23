@@ -12,8 +12,11 @@
 3. Strands - every guide spawns child strands that fan out from the root,
    spread through the lengths and gather again towards the tips (clumping),
    with small individual variation. They are written to a Curves object.
+   Roots are sunk into the scalp and taper, so the hairline stays soft.
 4. Underlayer - the guides are also swept into flat ribbons (mesh) in a
-   darker tone, which gives the strands a dense backing and a mesh fallback.
+   darker tone, lowered a little beneath the strands, which gives them a
+   dense backing and a mesh fallback. A scalp cap that thins out towards
+   the hairline covers the skin between the roots.
 """
 import math
 
@@ -37,7 +40,7 @@ WAVE_START_Z = 1.575        # waves begin below about ear level
 WAVELENGTH = (0.110, 0.150)  # per lock, metres
 AMPLITUDE = (0.016, 0.026)   # per lock, metres (grows a little towards the tips)
 GUIDES_PER_LOCK = 8
-STRAND_RADIUS = (0.00032, 0.00009)  # root, tip
+STRAND_RADIUS = 0.00032            # full strand radius (reached just after the root)
 STRAND_POINTS = 24
 
 
@@ -226,20 +229,27 @@ def grow_guides(bvh, settings, rs):
 # ---------------------------------------------------------------------------
 # Strands
 # ---------------------------------------------------------------------------
-def _resample(pts, n, frac=1.0):
+def _resample(pts, n, frac=1.0, start=0.0):
     s = arc_length(pts)
-    sq = np.linspace(0, s[-1] * frac, n)
+    sq = np.linspace(start, s[-1] * frac, n)
     return np.stack([np.interp(sq, s, pts[:, k]) for k in range(3)], axis=1)
 
 
 def make_strands(bvh, guides, per_guide, rs):
-    """Child strands around each guide: fan out, then clump towards the tips."""
+    """Child strands around each guide: fan out, then clump towards the tips.
+
+    Roots are spread sideways over the scalp and sunk into it, so the strands
+    grow out of the skin instead of starting as a blunt brush; along the
+    hairline some strands start a little further back for a soft edge. On top
+    of the head the strands stay close to the guide (sleek), below ear level
+    they may also spread outwards for volume."""
     strands = []
     for g in guides:
         P = g["pts"]
         _, S, N = surface_frames(bvh, P)
         t = np.linspace(0, 1, len(P))
-        spread = L.pchip([0, 0.08, 0.3, 0.65, 1.0], [0.0035, 0.006, 0.011, 0.012, 0.0055], t)
+        spread = L.pchip([0, 0.08, 0.3, 0.65, 1.0], [0.0055, 0.0065, 0.011, 0.012, 0.0055], t)
+        lift = smoothstep(0.0, 0.08, t) * (1.0 - 0.75 * smoothstep(WAVE_START_Z - 0.05, WAVE_START_Z + 0.02, P[:, 2]))
         for _ in range(per_guide):
             r = math.sqrt(rs.random())
             ang = rs.uniform(0, 2 * np.pi)
@@ -248,12 +258,15 @@ def make_strands(bvh, guides, per_guide, rs):
             b = 0.35 * b + 0.25 * abs(b)          # mostly spread sideways, a little outward
             wobble_s = rs.uniform(0.0008, 0.0025) * np.sin(2 * np.pi * t * rs.uniform(1.5, 3.5) + rs.uniform(0, 6.3))
             wobble_n = rs.uniform(0.0005, 0.0015) * np.sin(2 * np.pi * t * rs.uniform(1.5, 3.5) + rs.uniform(0, 6.3))
-            off = S * (a * spread + wobble_s * t)[:, None] + N * (b * spread + wobble_n * t)[:, None]
-            strands.append(_resample(P + off, STRAND_POINTS, rs.uniform(0.86, 1.0)))
-    # keep strands out of the body
+            off = S * (a * spread + wobble_s * t)[:, None] + N * ((b * spread + wobble_n * t) * lift)[:, None]
+            start = rs.uniform(0.0, 0.018) if g["near_line"] else 0.0
+            strands.append(_resample(P + off, STRAND_POINTS, rs.uniform(0.86, 1.0), start))
     out = []
     for c in strands:
-        for i in range(1, len(c)):
+        loc, nor, _, _ = bvh.find_nearest(Vector(c[0]))
+        if loc is not None:                       # root sits just under the skin
+            c[0] = np.array(loc) - np.array(nor) * 0.0008
+        for i in range(1, len(c)):                # keep strands out of the body
             c[i], _ = _push_out(bvh, c[i], 0.0015)
         out.append(c)
     return out
@@ -267,7 +280,8 @@ def build_strand_curves(name, strands, mat, col):
     pos = np.concatenate(strands).astype(np.float32)
     cv.position_data.foreach_set("vector", pos.ravel())
     rad = cv.attributes.get("radius") or cv.attributes.new("radius", "FLOAT", "POINT")
-    taper = np.linspace(STRAND_RADIUS[0], STRAND_RADIUS[1], k) ** 1.0
+    # fine where the strand leaves the skin, full just after, thinning to the tip
+    taper = STRAND_RADIUS * L.pchip([0, 0.05, 0.14, 0.6, 1.0], [0.25, 0.75, 1.0, 0.8, 0.28], np.linspace(0, 1, k))
     rad.data.foreach_set("value", np.tile(taper, n).astype(np.float32))
     cv.materials.append(mat)
     obj = bpy.data.objects.new(name, cv)
@@ -278,22 +292,38 @@ def build_strand_curves(name, strands, mat, col):
 # ---------------------------------------------------------------------------
 # Mesh underlayer and scalp
 # ---------------------------------------------------------------------------
+def sink_path(bvh, pts, depth=0.006):
+    """Lower a guide path towards the body (by up to `depth`), so the mesh
+    underlayer stays beneath the strands instead of poking through them."""
+    out = pts.copy()
+    for i, p in enumerate(pts):
+        loc, nor, _, _ = bvh.find_nearest(Vector(p))
+        if loc is None:
+            continue
+        loc, nor = np.array(loc), np.array(nor)
+        h = float(np.dot(p - loc, nor))
+        out[i] = p - nor * min(max(h - 0.0012, 0.0), depth, 0.5 * max(h, 0.0))
+    return out
+
+
 def ribbon_mesh(bvh, pts, width, thick):
     _, X, Y = surface_frames(bvh, pts)   # X across the hair, Y away from the body
     n = len(pts)
     t = np.linspace(0, 1, n)
-    w = L.pchip([0, 0.10, 0.25, 0.6, 0.9, 1.0],
-                [width * 0.45, width * 0.80, width, width * 0.95, width * 0.5, width * 0.08], t)
-    th = L.pchip([0, 0.10, 0.3, 0.6, 1.0], [thick * 0.25, thick * 0.6, thick, thick * 1.1, thick * 0.3], t)
+    # the root end tapers to a sliver, so it disappears under the strands
+    w = L.pchip([0, 0.06, 0.18, 0.6, 0.9, 1.0],
+                [width * 0.10, width * 0.55, width, width * 0.95, width * 0.5, width * 0.08], t)
+    th = L.pchip([0, 0.06, 0.25, 0.6, 1.0], [thick * 0.05, thick * 0.4, thick, thick * 1.1, thick * 0.3], t)
     sec = {"hw": w, "f": th, "b": th, "e": np.full(n, 2.0), "cx": np.zeros(n), "cy": np.zeros(n)}
     return L.loft(pts, X, Y, sec, ring_n=6, cap_start=True, cap_end=True)
 
 
 def build_scalp_cap(body_obj, mat, col, offset=0.0035):
-    """Hair-coloured shell over the scalp so no skin shows between strands."""
+    """Hair-coloured shell over the scalp so no skin shows between strands.
+    It thins out to lie on the skin at the hairline (no visible ledge)."""
     bm = bmesh.new()
     bm.from_mesh(body_obj.data)
-    keep = set()
+    keep = {}
     for v in bm.verts:
         p = np.array(v.co)
         if p[2] < 1.50:
@@ -301,15 +331,16 @@ def build_scalp_cap(body_obj, mat, col, offset=0.0035):
         d = p - HEAD_CENTER
         d /= np.linalg.norm(d)
         az, el = _az_el(d)
-        if el > np.interp(abs(az), _HAIRLINE_AZ, _HAIRLINE_EL) - 1.5:
-            keep.add(v.index)
-    remove = [f for f in bm.faces if not all(v.index in keep for v in f.verts)]
+        margin = el - np.interp(abs(az), _HAIRLINE_AZ, _HAIRLINE_EL)
+        if margin > -1.5:
+            keep[v] = margin
+    remove = [f for f in bm.faces if not all(v in keep for v in f.verts)]
     bmesh.ops.delete(bm, geom=remove, context="FACES")
     loose = [v for v in bm.verts if not v.link_faces]
     bmesh.ops.delete(bm, geom=loose, context="VERTS")
     bm.normal_update()
     for v in bm.verts:
-        v.co += v.normal * offset
+        v.co += v.normal * (0.0004 + (offset - 0.0004) * smoothstep(-1.5, 7.0, keep[v]))
     obj = object_from_bmesh("HairCap", bm, col, material=mat)
     bm.free()
     return obj
@@ -323,7 +354,7 @@ def build_hair(bvh, body_obj, settings, mats, col):
     parts = []
     for g in guides:
         width = rs.uniform(0.010, 0.014) if g["near_line"] else rs.uniform(0.014, 0.019)
-        parts.append(ribbon_mesh(bvh, g["pts"], width, width * 0.19))
+        parts.append(ribbon_mesh(bvh, sink_path(bvh, g["pts"]), width, width * 0.19))
     verts, faces, off = [], [], 0
     for v, f in parts:
         verts.append(v)
