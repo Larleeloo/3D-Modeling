@@ -1,0 +1,15 @@
+# Blender autosaves / backups
+*.blend1
+*.blend2
+*.blend@
+
+# Python
+__pycache__/
+*.pyc
+
+# Local machine settings
+tools/blender_path.txt
+.idea/
+*.iml
+.venv/
+venv/
