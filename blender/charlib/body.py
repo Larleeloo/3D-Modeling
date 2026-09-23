@@ -1,7 +1,7 @@
 """Base body: lofted anatomical parts fused with a voxel remesh.
 
-Each body part (torso, neck, head, limbs, hands, feet, breasts, glutes,
-deltoids ...) is lofted from measured cross-section tables, all parts are
+Each body part (torso, limbs, hands, feet, deltoids ...) is lofted from
+measured cross-section tables (head and neck come from skull.py), all parts are
 joined into one overlapping mesh and fused with a voxel remesh. Taubin
 smoothing then softens the unions, and `sculpt.py` adds anatomical detail.
 
@@ -14,6 +14,7 @@ import numpy as np
 
 from . import loft as L
 from .config import SOLE
+from .skull import skull_parts
 from .util import crease_fill, get_co, join_arrays, log, new_mesh_object, taubin_smooth, voxel_remesh
 
 
@@ -39,26 +40,8 @@ TORSO_TABLE = [
     (1.355, 0.163, 0.080, 0.092, 2.4, 0.000),
     (1.395, 0.160, 0.064, 0.078, 2.5, 0.000),
     (1.422, 0.128, 0.054, 0.066, 2.3, 0.000),
-    (1.445, 0.080, 0.049, 0.054, 2.1, 0.000),
-    (1.462, 0.050, 0.040, 0.044, 2.0, 0.000),
-]
-
-HEAD_TABLE = [
-    # z, hw, front, back, e, cy
-    (1.478, 0.012, 0.030, 0.006, 2.0, 0.046),
-    (1.486, 0.028, 0.040, 0.020, 2.0, 0.041),
-    (1.498, 0.042, 0.048, 0.036, 2.1, 0.036),
-    (1.512, 0.052, 0.054, 0.050, 2.2, 0.032),
-    (1.530, 0.059, 0.062, 0.068, 2.1, 0.026),
-    (1.550, 0.065, 0.070, 0.084, 2.1, 0.020),
-    (1.572, 0.069, 0.076, 0.095, 2.15, 0.016),
-    (1.594, 0.072, 0.080, 0.101, 2.2, 0.013),
-    (1.616, 0.073, 0.082, 0.104, 2.25, 0.010),
-    (1.640, 0.073, 0.080, 0.104, 2.2, 0.008),
-    (1.665, 0.068, 0.073, 0.096, 2.1, 0.006),
-    (1.686, 0.056, 0.058, 0.080, 2.0, 0.004),
-    (1.700, 0.036, 0.036, 0.052, 2.0, 0.004),
-    (1.708, 0.008, 0.008, 0.010, 2.0, 0.004),
+    (1.445, 0.070, 0.047, 0.054, 2.1, 0.000),
+    (1.462, 0.044, 0.038, 0.044, 2.0, 0.000),
 ]
 
 ARM_STATIONS = [
@@ -136,19 +119,6 @@ def build_torso(offset=0.0):
     st = _table_to_stations(TORSO_TABLE, TORSO_Z0, TORSO_Z1)
     cps = [(0, 0.000, TORSO_Z0), (0, 0.000, 1.0), (0, 0.002, 1.25), (0, 0.010, TORSO_Z1)]
     return L.loft_stations(cps, st, n_rings=70, ring_n=64, offset=offset)
-
-
-def build_neck():
-    st = [dict(s=0, hw=0.060, f=0.056, b=0.060), dict(s=0.5, hw=0.056, f=0.053, b=0.057),
-          dict(s=1, hw=0.053, f=0.050, b=0.053)]
-    return L.loft_stations([(0, 0.010, 1.40), (0, 0.004, 1.48), (0, -0.004, 1.56)], st,
-                           n_rings=16, ring_n=40)
-
-
-def build_head():
-    z0, z1 = HEAD_TABLE[0][0], HEAD_TABLE[-1][0]
-    st = _table_to_stations(HEAD_TABLE, z0, z1)
-    return L.loft_stations([(0, 0.0, z0), (0, 0.0, z1)], st, n_rings=48, ring_n=64)
 
 
 def build_arm(offset=0.0):
@@ -280,9 +250,7 @@ def body_parts(offset=0.0, with_hands=True, with_head=True):
     left += build_blobs()
     parts = [(tv, tf)] + left + _mirror(left)
     if with_head:
-        nv, nf, ninfo = build_neck()
-        hv, hf, hinfo = build_head()
-        parts += [(nv, nf), (hv, hf)]
+        parts += skull_parts()
     rig = {
         "torso": tinfo, "arm_L": ainfo, "leg_L": linfo, "foot_L": finfo,
         "hand_L": dict(zip(("wrist", "T", "X", "Y"), hand_frame())),

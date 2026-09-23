@@ -15,7 +15,7 @@ output/screenshots/00_feedback_sheet.png   <- upload this for review
 | Collection | Contents |
 |---|---|
 | `TieflingRogue/Body` | Body (voxel-fused lofted anatomy + procedural sculpt, vertex-painted skin), eyes, pointed ears, eyebrows, ridged horns, tail |
-| `TieflingRogue/Hair` | Long wavy hair made of ~340 mesh clumps, plus a scalp cap |
+| `TieflingRogue/Hair` | Long wavy hair made of ~480 mesh clumps, plus a scalp cap |
 | `TieflingRogue/Clothing` | Laced crop top (with straps, lacing and a bow), shorts with fringed hems, belt with a brass O-ring buckle and tongue, tattered hip skirt, frilled arm bands, bracers / fingerless gloves, knee boots with folded cuffs, laces and soles |
 | `Props` | Backpack (body, flap, pockets, bedroll, red cloth, straps, lantern), bedroll, spare belt with rings, coin purse and coins, satchel, map, belt pouch, lanterns, potion, dagger, drinking horn |
 | `Reference` | 1.83 m grey mannequin for the scale shot (excluded from the view layer by default) |
@@ -114,10 +114,15 @@ Written to `output/screenshots/`:
 | `01_clay_sheet.png` | Untextured clay renders of body/face forms |
 | `02_details_sheet.png` | Larger detail close-ups (top, belt, skirt, bracer, arm band, boot, tail, horn, hair, hand) |
 | `03_face_sheet.png` | Larger face views |
+| `04_face_vs_reference.png` | Reference head crops next to the matching renders (only if the sheet is saved as `reference/character_sheet.png/.jpg/.webp`) |
 | `turn_*.png`, `face_*.png`, `detail_*.png`, `props_*.png`, `silhouette_*.png`, `clay_*.png`, `scale_reference.png` | Individual renders |
 | `manifest.json` | Camera angle of every image |
 
 `output/build_report.json` lists every object with its vertex count.
+
+To get `04_face_vs_reference.png`, save the character sheet as
+`reference/character_sheet.webp` (or `.png` / `.jpg`); the crop boxes are
+fractions of the sheet, so any resolution of the same sheet works.
 
 For a review round, upload `00_feedback_sheet.png` (and any individual images
 you want to comment on) together with your notes; the file names and
@@ -128,9 +133,10 @@ labels are stable between builds so comments can refer to them.
 | File | Controls |
 |---|---|
 | `blender/charlib/config.py` | Palette, `LEG_STRETCH`, quality settings (`--quick`) |
-| `blender/charlib/body.py` | Body proportions: cross-section tables for torso, head, arms, legs, feet, hands; pose (A-pose angles) |
+| `blender/charlib/body.py` | Body proportions: cross-section tables for torso, arms, legs, feet, hands; pose (A-pose angles) |
+| `blender/charlib/skull.py` | Head and neck masses: cranium, forehead, lofted face mask (`FACE_MASK` widths/depths), muzzle, jaw, chin, neck and neck cords |
 | `blender/charlib/sculpt.py` | Breasts, glutes, abs, collarbones, knees (displacement kernels) |
-| `blender/charlib/head.py` | Face sculpt (eyes, nose, lips, jaw), eyelids, ears, eyebrows, skin painting |
+| `blender/charlib/head.py` | Facial features on top of the skull: eye size/tilt (`ALMOND_*`, `CAT_TILT`), nose, lips, brows (`BROW_CTRL`), lashes, liner and skin painting, ears |
 | `blender/charlib/horns_tail.py` | Horn and tail curves / thickness |
 | `blender/charlib/hair.py` | Hairline, part, length, waves, clump count/size |
 | `blender/charlib/garments.py` | Every garment pattern and its cloth settings |
@@ -145,7 +151,9 @@ labels are stable between builds so comments can refer to them.
   the action pose from the sheet are not produced; all views are the A-pose.
 * The body is one voxel-fused mesh (~250k vertices, triangles/quads without
   animation topology); retopology would be a later step.
-* The face is sculpted procedurally with displacement fields; expect it to
-  need the most refinement.
+* The face is built procedurally (anatomical masses + displacement fields)
+  and calibrated against measurements of the reference's front and profile
+  views; `04_face_vs_reference.png` shows the current match. Expressions
+  still need a facial rig / shape keys.
 * Hair is a set of mesh clumps (game-style), not particle/curve hair.
 * Boots are closed-toe (the boot close-up on the sheet shows a closed toe).

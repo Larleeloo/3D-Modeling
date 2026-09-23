@@ -109,7 +109,8 @@ def skin_material():
 
 
 def eye_material():
-    """Sclera / green iris / pupil from object space (-Y is the gaze)."""
+    """Sclera / hazel-green iris / pupil from object space (-Y is the gaze)."""
+    from .head import EYE_R
     mat, nt, bsdf = _new_material("Eye")
     _set(bsdf, "Roughness", 0.08)
     _set(bsdf, ["Coat Weight", "Clearcoat"], 1.0)
@@ -118,17 +119,18 @@ def eye_material():
     nt.links.new(tc.outputs["Object"], sep.inputs[0])
     norm = nt.nodes.new("ShaderNodeMath")
     norm.operation = "MULTIPLY"
-    norm.inputs[1].default_value = -1.0 / 0.0122
+    norm.inputs[1].default_value = -1.0 / EYE_R
     nt.links.new(sep.outputs["Y"], norm.inputs[0])
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     cr = ramp.color_ramp
     cr.interpolation = "EASE"
     cr.elements[0].position = 0.0
-    cr.elements[0].color = (0.92, 0.88, 0.86, 1)
-    cr.elements[1].position = 0.815
-    cr.elements[1].color = (0.88, 0.83, 0.80, 1)
-    for pos, c in ((0.835, (0.08, 0.12, 0.05, 1)), (0.85, EXTRA["iris"]), (0.955, (0.36, 0.48, 0.16, 1)),
-                   (0.968, (0.02, 0.02, 0.02, 1)), (1.0, (0.0, 0.0, 0.0, 1))):
+    cr.elements[0].color = (0.80, 0.76, 0.74, 1)
+    cr.elements[1].position = 0.812
+    cr.elements[1].color = (0.78, 0.73, 0.70, 1)
+    # hazel-green iris: dark limbal ring, green body, golden-brown ring round the pupil
+    for pos, c in ((0.832, (0.04, 0.05, 0.02, 1)), (0.848, EXTRA["iris"]), (0.93, (0.30, 0.36, 0.13, 1)),
+                   (0.955, (0.36, 0.24, 0.08, 1)), (0.966, (0.02, 0.02, 0.02, 1)), (1.0, (0.0, 0.0, 0.0, 1))):
         cr.elements.new(pos).color = c
     nt.links.new(norm.outputs[0], ramp.inputs["Fac"])
     nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
@@ -161,7 +163,7 @@ def build_materials():
     m["eye"] = eye_material()
     m["horn"] = horn_material()
     m["hair"] = principled("Hair", PALETTE["hair"], roughness=0.55, specular=0.3, bump=0.3, bump_scale=300)
-    m["brow"] = principled("Eyebrow", (0.05, 0.03, 0.025, 1), roughness=0.6)
+    m["brow"] = principled("Eyebrow", (0.045, 0.024, 0.017, 1), roughness=0.7)
     m["leather_dark"] = principled("Leather_Dark", PALETTE["leather_dark"], roughness=0.62, bump=0.35, bump_scale=180)
     m["leather_taupe"] = principled("Leather_Taupe", PALETTE["leather_taupe"], roughness=0.66, bump=0.35, bump_scale=180)
     m["leather_boot"] = principled("Leather_Boot", EXTRA["leather_boot"], roughness=0.55, bump=0.35, bump_scale=160)

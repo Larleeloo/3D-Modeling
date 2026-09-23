@@ -15,13 +15,13 @@ from mathutils import Vector
 from . import loft as L
 from .util import log, new_mesh_object, object_from_bmesh, rng, smoothstep
 
-HEAD_CENTER = np.array([0.0, 0.004, 1.612])
+HEAD_CENTER = np.array([0.0, 0.012, 1.618])
 PART_X = 0.012
 # hairline elevation (degrees) as a function of |azimuth| from the front
 _HAIRLINE_AZ = [0, 30, 60, 90, 115, 145, 180]
-_HAIRLINE_EL = [36, 31, 22, 14, -12, -34, -42]
+_HAIRLINE_EL = [30, 27, 20, 14, -12, -34, -42]
 # approximate ear obstacles (centre, radii) - strands are pushed behind them
-EAR_BOXES = [(np.array([0.080, 0.030, 1.605]), np.array([0.030, 0.034, 0.055]))]
+EAR_BOXES = [(np.array([0.084, 0.038, 1.614]), np.array([0.032, 0.036, 0.078]))]
 
 
 def _az_el(d):
@@ -84,7 +84,8 @@ def grow_strand(bvh, root, normal, side, el, rs, length, clearance, front_lock):
     p = root - normal * 0.002  # bury the root end in the scalp
     pts = [p.copy()]
     for i in range(n_seg):
-        cl = 0.0015 + (clearance - 0.0015) * smoothstep(0.0, 0.16, i / n_seg)
+        # lie flat on the scalp near the root, gain volume further down
+        cl = 0.0015 + (clearance - 0.0015) * smoothstep(0.04, 0.30, i / n_seg)
         grav = 0.10 + 0.9 * smoothstep(0.0, 0.35, i / n_seg)
         d = d + np.array([0, 0, -1.0]) * grav * 0.35
         if front_lock:
@@ -138,7 +139,7 @@ def clump_mesh(bvh, pts, width, thick):
         X[i] = np.cross(T[i], nrm)
     t = np.linspace(0, 1, n)
     w = L.pchip([0, 0.10, 0.25, 0.6, 0.9, 1.0],
-                [width * 0.30, width * 0.75, width, width * 0.95, width * 0.5, width * 0.08], t)
+                [width * 0.45, width * 0.80, width, width * 0.95, width * 0.5, width * 0.08], t)
     th = L.pchip([0, 0.10, 0.3, 0.6, 1.0], [thick * 0.25, thick * 0.6, thick, thick * 1.1, thick * 0.3], t)
     sec = {"hw": w, "f": th, "b": th, "e": np.full(n, 2.0), "cx": np.zeros(n), "cy": np.zeros(n)}
     return L.loft(pts, X, Y, sec, ring_n=8, cap_start=True, cap_end=True)
@@ -156,7 +157,7 @@ def scalp_roots(bvh, count):
     return roots
 
 
-def build_scalp_cap(body_obj, mat, col, offset=0.0025):
+def build_scalp_cap(body_obj, mat, col, offset=0.0035):
     """Hair-coloured shell over the scalp so no skin shows between clumps."""
     bm = bmesh.new()
     bm.from_mesh(body_obj.data)
@@ -196,10 +197,12 @@ def build_hair(bvh, body_obj, settings, mat, col):
         side = 1.0 if root[0] > PART_X else -1.0
         back = abs(az) > 110
         length = rs.uniform(0.50, 0.60) if back else rs.uniform(0.44, 0.55)
-        front_lock = (35 < abs(az) < 95) and el < 30 and rs.random() < 0.35
+        # locks that fall over the front of the shoulders start behind the ears,
+        # so the pointed ears stay visible as in the reference
+        front_lock = (100 < abs(az) < 135) and el < 20 and rs.random() < 0.45
         if front_lock:
             length = rs.uniform(0.36, 0.46)
-        clearance = 0.003 + 0.013 * rk + rs.uniform(0.0, 0.003)
+        clearance = 0.003 + 0.010 * rk + rs.uniform(0.0, 0.002)
         pts = grow_strand(bvh, root, normal, side, el, rs, length, clearance, front_lock)
         pts = add_waves(bvh, pts, rs, clearance=clearance)
         pts, _ = L.smooth_path(pts[::3], 40)

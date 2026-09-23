@@ -4,15 +4,15 @@ import numpy as np
 from . import loft as L
 from .util import new_mesh_object
 
-HORN_CONTROL = [  # left horn, base (inside the skull) -> tip
-    (0.030, -0.028, 1.652),
-    (0.038, -0.050, 1.688),
-    (0.050, -0.048, 1.728),
-    (0.063, -0.022, 1.765),
-    (0.076, 0.020, 1.785),
-    (0.088, 0.070, 1.782),
-    (0.097, 0.112, 1.760),
-    (0.102, 0.140, 1.728),
+HORN_CONTROL = [  # left horn: from the top-front corner of the forehead, up, out and back
+    (0.040, -0.018, 1.650),
+    (0.050, -0.040, 1.676),
+    (0.062, -0.040, 1.715),
+    (0.076, -0.020, 1.752),
+    (0.092, 0.018, 1.780),
+    (0.108, 0.066, 1.795),
+    (0.122, 0.118, 1.796),
+    (0.132, 0.160, 1.785),
 ]
 
 TAIL_CONTROL = [  # root inside the lower back -> curled tip beside the left calf
@@ -54,7 +54,7 @@ def build_horns(mat, col):
     pts, length = L.smooth_path(HORN_CONTROL, n_rings)
     _, X, Y = L.path_frames(pts, (1, 0, 0), (0, -1, 0))
     t = np.linspace(0, 1, n_rings)
-    r = L.pchip([0, 0.12, 0.35, 0.6, 0.85, 1.0], [0.0230, 0.0215, 0.0170, 0.0115, 0.0060, 0.0008], t)
+    r = L.pchip([0, 0.12, 0.35, 0.6, 0.85, 1.0], [0.0270, 0.0250, 0.0190, 0.0125, 0.0062, 0.0008], t)
     # growth rings: shallow grooves that fade towards the tip
     grooves = 1.0 - 0.075 * np.abs(np.sin(np.pi * t * 15.0)) ** 0.35 * (1 - L.pchip([0, 0.7, 1], [0, 0.4, 1], t))
     grooves[t < 0.1] = 1.0

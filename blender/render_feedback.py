@@ -356,7 +356,50 @@ def write_sheets(sh, sheets):
     if "face" in sheets:
         p, lab = sheets["face"]
         FB.save_image(FB.stack([FB.row(load(p), lab, 520)], title="FACE"), os.path.join(out, "03_face_sheet.png"))
+        write_reference_compare(sh, p)
     log("contact sheets written")
+
+
+# Head crops of the reference character sheet as fractions of its size
+# (x0, y0, x1, y1), paired with the face render that uses the same view.
+REFERENCE_CROPS = [
+    ("FRONT", (0.023, 0.008, 0.130, 0.125), 0),     # front view head   <-> face_01 (front)
+    ("3/4", (0.423, 0.475, 0.508, 0.626), 1),       # 6th expression    <-> face_02 (left 3/4)
+    ("PROFILE", (0.305, 0.008, 0.396, 0.125), 2),   # side (left) head  <-> face_03 (profile)
+    ("SMILE 3/4", (0.000, 0.475, 0.085, 0.626), 4),  # 1st expression    <-> face_05 (high)
+]
+
+
+def find_reference():
+    folder = os.path.join(config.REPO_ROOT, "reference")
+    for name in ("character_sheet.png", "character_sheet.jpg", "character_sheet.jpeg", "character_sheet.webp"):
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def write_reference_compare(sh, face_paths):
+    """04_face_vs_reference.png: reference head crops next to the matching renders.
+
+    Only written when the character sheet is saved as reference/character_sheet.*
+    """
+    ref_path = find_reference()
+    if ref_path is None:
+        return
+    sheet = FB.load_image(ref_path)
+    h, w = sheet.shape[:2]
+    rows = []
+    for label, (x0, y0, x1, y1), idx in REFERENCE_CROPS:
+        if idx >= len(face_paths):
+            continue
+        crop = sheet[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
+        rows.append(FB.row([crop, FB.load_image(face_paths[idx])], [f"REF {label}", "MODEL"], 420))
+    if rows:
+        half = (len(rows) + 1) // 2
+        grid = [np.concatenate([a, b], axis=1) if b is not None else a
+                for a, b in zip(rows[:half], rows[half:] + [None] * (2 * half - len(rows)))]
+        FB.save_image(FB.stack(grid, title="FACE VS REFERENCE"), os.path.join(sh.out, "04_face_vs_reference.png"))
 
 
 if __name__ == "__main__":

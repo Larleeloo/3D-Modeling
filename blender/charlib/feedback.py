@@ -129,7 +129,7 @@ def row(images, labels, height, gap=12, label_scale=3, bg=(0.96, 0.955, 0.94)):
     for t, lab in zip(tiles, labels):
         out[gap:gap + height, x:x + t.shape[1]] = t
         tw = text_width(lab, label_scale)
-        draw_text(out, lab, x + (t.shape[1] - tw) // 2, gap + height + 6, label_scale)
+        draw_text(out, lab, x + max(0, (t.shape[1] - tw) // 2), gap + height + 6, label_scale)
         x += t.shape[1] + gap
     return out
 
