@@ -359,8 +359,8 @@ def _limbs(s, rig):
     muscle(s, leg, 0.665, -0.55, -0.85, 0.068, 0.026, 0.0070)
     muscle(s, leg, 0.66, 0.35, 1.0, 0.090, 0.016, 0.0020)       # tibialis anterior
     s.commit()
-    contour_line(s, leg, (0.07, 0.55, 0.85), (0.44, -0.85, 0.5), 0.010, -0.0012)  # sartorius line
-    contour_line(s, leg, (0.12, 0.55, 0.85), (0.40, 0.45, 0.9), 0.008, -0.0008)   # rectus | vastus lateralis
+    contour_line(s, leg, (0.15, 0.35, 0.95), (0.44, -0.85, 0.5), 0.010, -0.0009)  # sartorius line
+    contour_line(s, leg, (0.18, 0.55, 0.85), (0.40, 0.45, 0.9), 0.008, -0.0007)   # rectus | vastus lateralis
     contour_line(s, leg, (0.58, 0.95, 0.3), (0.80, 0.55, 0.85), 0.007, -0.0010)   # shin | calf (outer)
     s.commit(smooth_iters=1)
 
