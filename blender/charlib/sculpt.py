@@ -6,11 +6,12 @@ without the creases a boolean union would leave. Kernel positions are found
 by ray casting onto the current surface, so they follow proportion changes
 made in body.py automatically.
 """
+import bmesh
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-from .util import get_co, log, set_co, taubin_smooth, vertex_normals
+from .util import crease_fill, get_co, log, set_co, smoothstep, taubin_smooth, vertex_normals
 
 
 def _unit(v):
@@ -136,6 +137,51 @@ class Sculptor:
         vec = self.nor if direction is None else np.broadcast_to(_unit(direction), self.co.shape)
         self.co += (best_a * wgt)[:, None] * vec
 
+    def ellipsoid_union(self, center, axis, radii, focus=0.030, k_top=0.020, k_side=0.010, k_bottom=0.004,
+                        mask=None, up=(0, 0, 1), outward=None, side=0):
+        """Merge an ellipsoid into the surface with a soft union.
+
+        axis: the ellipsoid's main direction (where a breast points); radii:
+        (along the axis, lateral, vertical). Vertices are pushed along rays from
+        a focus point inside the ellipsoid (focus metres behind the centre) out
+        onto its surface. The blend width of the smooth-max union depends on the
+        ray direction: wide towards the top (a soft slope into the body), tight
+        at the bottom (a crisp fold underneath). With `outward`, the bottom fold
+        fades into the soft side blend towards that direction. With side=+1/-1
+        the form stays on that side of the centre plane (x = 0). Returns
+        (apex, frame)."""
+        C = np.asarray(center, dtype=np.float64)
+        ea = _unit(axis)
+        el = _unit(np.cross(np.asarray(up, dtype=np.float64), ea))
+        ev = np.cross(ea, el)
+        E = np.stack([ea / radii[0], el / radii[1], ev / radii[2]])   # world -> normalized
+        F = C - ea * focus
+        f = E @ (F - C)
+        d = self.co - F
+        dist = np.linalg.norm(d, axis=1)
+        u = d / np.maximum(dist, 1e-9)[:, None]
+        w = u @ E.T
+        A = np.einsum("ij,ij->i", w, w)
+        B = w @ f
+        lam = (-B + np.sqrt(np.maximum(B * B - A * (f @ f - 1.0), 0.0))) / A
+        t = lam - dist
+        g = u @ ev
+        k = np.interp(g, [-1.0, -0.55, -0.1, 0.45, 1.0], [k_bottom, k_bottom, k_side, k_top, k_top])
+        if outward is not None:
+            o = smoothstep(0.05, 0.55, u @ _unit(outward))
+            k = k + (np.maximum(k, k_side) - k) * o
+        # cubic smooth maximum of (0, t): continuous in slope and curvature, so
+        # the blend leaves no visible seam
+        h = np.maximum(k - np.abs(t), 0.0) / k
+        push = np.maximum(t, 0.0) + h ** 3 * k / 6.0
+        if side:
+            push *= smoothstep(-0.004, 0.022, side * self.co[:, 0])
+        ok = push > 0
+        if mask is not None:
+            ok &= (self.nor @ _unit(mask)) > -0.15
+        self.co[ok] = F + u[ok] * (dist[ok] + push[ok])[:, None]
+        return C + ea * radii[0], (ea, el, ev)
+
     def groove(self, p0, p1, radius, amp, mask=None, sym=False, power=2.0):
         """Displacement along normals around a line segment (negative = groove)."""
         segs = [(np.asarray(p0, float), np.asarray(p1, float))]
@@ -159,56 +205,132 @@ class Sculptor:
 # ---------------------------------------------------------------------------
 # Body forms
 # ---------------------------------------------------------------------------
+def subdivide_region(obj, inside, cuts=1):
+    """Subdivide the faces whose vertices all satisfy inside(co) (finer detail)."""
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    edges = [e for e in bm.edges if inside(e.verts[0].co) and inside(e.verts[1].co)]
+    bmesh.ops.subdivide_edges(bm, edges=edges, cuts=cuts, use_grid_fill=True, smooth=0.0)
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+
+
+# Breasts (left side, mirrored): round and perky, the nipple pointing slightly
+# out and up; a soft slope into the upper chest and a crisp fold underneath.
+BREAST_BASE = (0.080, 1.260)                  # x, z of the base point on the ribcage
+BREAST_AXIS = (0.24, -1.0, 0.14)              # ~13 deg outwards, ~8 deg up
+BREAST_RADII = (0.048, 0.068, 0.066)          # along the axis, lateral, vertical
+BREAST_PROJECTION = 0.052                     # apex in front of the ribcage
+AREOLA_R, NIPPLE_R, NIPPLE_H = 0.0160, 0.0048, 0.0042
+
+# Glutes (left side, mirrored): full and round, crisp fold underneath.
+GLUTE_BASE = (0.058, 0.856)
+GLUTE_AXIS = (0.20, 1.0, -0.05)
+GLUTE_RADII = (0.052, 0.066, 0.080)
+GLUTE_PROJECTION = 0.034
+
+
+def _breasts(s):
+    """Soft ellipsoid unions for the breasts, then areolae and nipples on a
+    locally refined mesh. Returns the apex / axis of each breast."""
+    out = []
+    for sx in (1, -1):
+        base = s.front(sx * BREAST_BASE[0], BREAST_BASE[1])
+        axis = np.array(BREAST_AXIS) * [sx, 1, 1]
+        c = base + _unit(axis) * (BREAST_PROJECTION - BREAST_RADII[0])
+        apex, frame = s.ellipsoid_union(c, axis, BREAST_RADII, focus=0.034, k_top=0.055, k_side=0.028,
+                                        k_bottom=0.006, mask=(sx * 0.4, -1, 0.1), outward=(sx, 0.3, 0))
+        out.append(dict(apex=apex, axis=frame[0], centre=c))
+    s.commit(smooth_iters=2)
+    # refine around the apex (areola / nipple need ~1.5 mm resolution)
+    apexes = [b["apex"] for b in out]
+    for r in (0.030, 0.024):
+        subdivide_region(s.obj, lambda co, r=r: any((Vector(a) - co).length < r for a in apexes))
+    s.refresh()
+    for b in out:
+        rel = s.co - b["apex"]
+        along = rel @ b["axis"]
+        radial = np.linalg.norm(rel - along[:, None] * b["axis"], axis=1)
+        near = (np.linalg.norm(rel, axis=1) < 0.03) & (s.nor @ b["axis"] > 0.2)
+        # areola: a slightly raised soft disc; nipple: a short rounded cylinder
+        areola = 0.0007 * smoothstep(AREOLA_R, AREOLA_R * 0.55, radial)
+        nipple = NIPPLE_H * smoothstep(NIPPLE_R, NIPPLE_R * 0.45, radial) ** 0.8
+        nipple += 0.0008 * smoothstep(NIPPLE_R * 0.8, 0.0, radial)          # rounded tip
+        s.co[near] += ((areola + nipple)[near])[:, None] * b["axis"]
+        b["apex"] = b["apex"] + b["axis"] * (0.0007 + NIPPLE_H + 0.0008)
+    s.commit()
+    me = s.me
+    co = get_co(me)
+    w = np.zeros(len(co))
+    for b in out:  # smooth the breast forms, but not the nipples
+        d = np.linalg.norm(co - b["centre"], axis=1)
+        dn = np.linalg.norm(co - b["apex"], axis=1)
+        w = np.maximum(w, smoothstep(0.085, 0.05, d) * smoothstep(0.010, 0.020, dn) * 0.6)
+    taubin_smooth(me, iterations=3, weights=w)
+    s.refresh()
+    return [dict(apex=b["apex"].tolist(), axis=b["axis"].tolist()) for b in out]
+
+
+def _glutes(s):
+    for sx in (1, -1):
+        base = s.back(sx * GLUTE_BASE[0], GLUTE_BASE[1])
+        axis = np.array(GLUTE_AXIS) * [sx, 1, 1]
+        c = base + _unit(axis) * (GLUTE_PROJECTION - GLUTE_RADII[0])
+        s.ellipsoid_union(c, axis, GLUTE_RADII, focus=0.035, k_top=0.070, k_side=0.045, k_bottom=0.006,
+                          mask=(sx * 0.3, 1, 0), outward=(sx, 0, 0), side=sx)
+    s.commit()
+    # soften the sacrum, where the two forms meet the lower back
+    co = s.co
+    w = smoothstep(0.06, 0.02, np.abs(co[:, 0])) * smoothstep(0.06, 0.0, np.abs(co[:, 2] - 0.95)) * (co[:, 1] > 0.03)
+    taubin_smooth(s.me, iterations=6, weights=w * 0.8)
+    s.refresh()
+    s.commit(smooth_iters=1)
+
+
 def sculpt_body(obj, rig):
     log("sculpt: body forms")
+    # extra fillet where the thighs come out of the pelvis (no seam lines)
+    co = get_co(obj.data)
+    crease_fill(obj.data, iterations=80, step=0.6,
+                weights=smoothstep(0.74, 0.80, co[:, 2]) * smoothstep(1.02, 0.94, co[:, 2]) * (np.abs(co[:, 0]) < 0.21))
+    # finer mesh over the chest for round breasts
+    subdivide_region(obj, lambda co: 1.16 < co.z < 1.36 and abs(co.x) < 0.17 and co.y < 0.0)
     s = Sculptor(obj)
+    rig["breasts"] = _breasts(s)
+    _glutes(s)
 
-    # Breasts: soft base plus a rounder core, lifted with a fuller lower pole.
-    c = s.front(0.086, 1.248)
-    s.bump(c + [0, 0.02, 0], (0.30, -1.0, -0.10), (0.085, 0.095, 0.070, 0.115, 0.25, 0.25),
-           0.030, power=2.0, mask=(0.2, -1, 0), mask_min=-0.3, sym=True)
-    s.bump(c + [0, 0.02, -0.006], (0.26, -1.0, -0.12), (0.066, 0.074, 0.054, 0.088, 0.25, 0.25),
-           0.042, power=1.6, mask=(0.2, -1, 0), mask_min=-0.3, sym=True)
-    s.commit(smooth_iters=3)
+    # Collarbones (soft ridge with a hollow below) and the pit of the neck.
+    s.groove(s.front(0.018, 1.432) + [0, 0.004, 0], s.front(0.118, 1.410) + [0, 0.004, 0],
+             0.015, 0.0020, mask=(0, -1, 0.3), sym=True)
+    s.groove(s.front(0.028, 1.410), s.front(0.105, 1.392), 0.015, -0.0012, mask=(0, -1, 0.3), sym=True)
+    s.ball(s.front(0.0, 1.440), 0.017, -0.0024, mask=(0, -1, 0.2))
 
-    # Glutes: round, with a crisper lower fold.
-    c = s.back(0.080, 0.866)
-    s.bump(c + [0, -0.02, 0], (0.18, 1.0, -0.10), (0.090, 0.100, 0.070, 0.115, 0.25, 0.25),
-           0.026, power=2.0, mask=(0.15, 1, 0), mask_min=-0.3, sym=True)
-    s.bump(c + [0, -0.02, -0.010], (0.18, 1.0, -0.15), (0.075, 0.085, 0.058, 0.090, 0.25, 0.25),
-           0.016, power=2.0, mask=(0.15, 1, 0), mask_min=-0.3, sym=True)
-    # hip shelf / upper outer thigh
-    c = s.surface((0.10, 0.02, 0.84), (1, 0, 0))
-    s.bump(c, (1, 0.2, 0), (0.07, 0.07, 0.09, 0.06, 0.05, 0.05), 0.008, mask=(1, 0, 0), sym=True)
-    s.commit(smooth_iters=3)
+    # Abdomen: soft and feminine - navel, a faint centre line, a gentle lower
+    # belly curve and soft obliques (no hard muscle lines).
+    s.ball(s.front(0.0, 1.075), 0.0095, -0.0045, mask=(0, -1, 0))
+    s.groove(s.front(0.0, 1.185), s.front(0.0, 1.092), 0.014, -0.0006, mask=(0, -1, 0))
+    s.bump(s.front(0.0, 0.990), (0, -1, 0), (0.060, 0.060, 0.050, 0.045, 0.05, 0.05), 0.0030, mask=(0, -1, 0))
+    s.groove(s.front(0.080, 1.130), s.front(0.098, 0.985), 0.022, -0.0009, mask=(0.3, -1, 0), sym=True)
 
-    # Collarbones (soft ridge with a hollow above/below).
-    s.groove(s.front(0.018, 1.430) + [0, 0.004, 0], s.front(0.120, 1.424) + [0, 0.004, 0],
-             0.016, 0.0022, mask=(0, -1, 0.3), sym=True)
-    s.groove(s.front(0.025, 1.408), s.front(0.110, 1.402), 0.016, -0.0014, mask=(0, -1, 0.3), sym=True)
-    s.ball(s.front(0.0, 1.440), 0.018, -0.0025, mask=(0, -1, 0.2))
+    # Back: soft spine groove, shoulder blades, lower back dimples.
+    s.groove(s.back(0.0, 1.370), s.back(0.0, 0.990), 0.018, -0.0016, mask=(0, 1, 0))
+    s.ball(s.back(0.062, 1.295), 0.050, 0.0022, mask=(0, 1, 0), sym=True)
+    s.ball(s.back(0.030, 0.968), 0.013, -0.0014, mask=(0, 1, 0), sym=True)
 
-    # Abdomen: navel, linea alba, gentle six-pack hints, obliques.
-    s.ball(s.front(0.0, 1.030), 0.010, -0.0045, mask=(0, -1, 0))
-    s.groove(s.front(0.0, 1.170), s.front(0.0, 1.045), 0.016, -0.0014, mask=(0, -1, 0))
-    for z in (1.150, 1.105, 1.062):
-        s.groove(s.front(0.010, z), s.front(0.058, z - 0.004), 0.013, -0.0004, mask=(0, -1, 0), sym=True)
-    s.groove(s.front(0.082, 1.120), s.front(0.100, 0.960), 0.022, -0.0016, mask=(0.3, -1, 0), sym=True)
-
-    # Back: spine groove, shoulder blades, lower back dimples.
-    s.groove(s.back(0.0, 1.370), s.back(0.0, 0.990), 0.020, -0.0022, mask=(0, 1, 0))
-    s.ball(s.back(0.065, 1.300), 0.055, 0.003, mask=(0, 1, 0), sym=True)
-    s.ball(s.back(0.030, 0.965), 0.014, -0.0015, mask=(0, 1, 0), sym=True)
-
-    # Knees and shins.
+    # Knees and shins (soft).
     for side in (1, -1):
         knee = rig["leg_L"]["pts"][int(0.535 * (len(rig["leg_L"]["pts"]) - 1))] * [side, 1, 1]
         kc = s.surface(knee, (0, -1, 0))
-        s.ball(kc + [0, 0.004, 0.004], 0.030, 0.004, mask=(0, -1, 0))
-        s.ball(kc + [0, 0.0, -0.034], 0.024, -0.002, mask=(0, -1, 0))
+        s.ball(kc + [0, 0.004, 0.004], 0.030, 0.003, mask=(0, -1, 0))
+        s.ball(kc + [0, 0.0, -0.034], 0.024, -0.0015, mask=(0, -1, 0))
         vm = s.surface(knee + [-side * 0.01, 0, 0.07], (-side * 0.6, -1, 0))
-        s.ball(vm, 0.040, 0.005, mask=(-side * 0.5, -1, 0))
-    s.commit(smooth_iters=3)
+        s.ball(vm, 0.040, 0.004, mask=(-side * 0.5, -1, 0))
+    set_co(s.me, s.co)
+    w = np.ones(len(s.co))
+    for b in rig["breasts"]:  # keep the nipples crisp
+        w = np.minimum(w, smoothstep(0.008, 0.018, np.linalg.norm(s.co - np.array(b["apex"]), axis=1)))
+    taubin_smooth(s.me, iterations=3, weights=w)
+    s.refresh()
     return s
-
-

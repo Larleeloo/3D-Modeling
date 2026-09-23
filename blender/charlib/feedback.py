@@ -99,7 +99,7 @@ def load_image(path):
 def save_image(arr, path):
     h, w = arr.shape[:2]
     im = bpy.data.images.new("_sheet", w, h, alpha=False)
-    im.pixels.foreach_set(np.ascontiguousarray(arr[::-1]).ravel())
+    im.pixels.foreach_set(np.ascontiguousarray(arr[::-1], dtype=np.float32).ravel())
     im.filepath_raw = path
     im.file_format = "PNG"
     im.save()

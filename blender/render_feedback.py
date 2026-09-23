@@ -36,6 +36,8 @@ TURNAROUND = [  # file, label, azimuth (0 = front, +90 = camera on her left side
     ("turn_03_side_left", "SIDE (LEFT)", 90), ("turn_04_back", "BACK", 180),
     ("turn_05_side_right", "SIDE (RIGHT)", 270), ("turn_06_right34", "RIGHT 3/4", 315),
 ]
+BODY = [("BODY FRONT", 0, 0), ("BODY LEFT 3/4", 45, 0), ("BODY SIDE", 90, 0), ("BODY BACK", 180, 0)]
+TORSO = [("TORSO FRONT", 0, 4), ("TORSO LEFT 3/4", 40, 4), ("TORSO SIDE", 90, 0)]
 FACE = [("FACE FRONT", 0, 0), ("FACE LEFT 3/4", 40, 4), ("FACE PROFILE", 90, 0),
         ("FACE RIGHT 3/4", 320, 4), ("FACE HIGH", 20, 30)]
 DETAILS = [  # label, objects, azimuth, elevation
@@ -274,6 +276,22 @@ def run(args):
         world.color = old
         sh._configure_engine()
 
+    # bare body (clothing and hair hidden) ---------------------------------------------------------
+    if want("body") or want("sheet"):
+        for name in ("Clothing", "Hair"):
+            sh._exclude(name, True)
+        body = bpy.data.objects.get("Body")
+        co = np.array([v.co for v in body.data.vertices]) if body else pts
+        full = [sh.render(f"body_{i + 1:02d}", lab, None, az, el, res=(500, 1000), pts=pts)
+                for i, (lab, az, el) in enumerate(BODY)]
+        z0, z1 = co[:, 2].min(), co[:, 2].max()
+        tp = co[(co[:, 2] > z0 + 0.45 * (z1 - z0)) & (co[:, 2] < z0 + 0.87 * (z1 - z0)) & (np.abs(co[:, 0]) < 0.24)]
+        close = [sh.render(f"body_{len(BODY) + i + 1:02d}", lab, None, az, el, res=(700, 800), ortho=False,
+                           lens=70, pts=tp, margin=1.04) for i, (lab, az, el) in enumerate(TORSO)]
+        sheets["body"] = (full + close, [b[0] for b in BODY] + [t[0] for t in TORSO])
+        for name in ("Clothing", "Hair"):
+            sh._exclude(name, False)
+
     # scale reference ----------------------------------------------------------------------------
     if (want("scale") or want("sheet")) and bpy.data.collections.get("Reference"):
         sh.show(character=True, reference=True)
@@ -358,6 +376,12 @@ def write_sheets(sh, sheets):
         p, lab = sheets["face"]
         FB.save_image(FB.stack([FB.row(load(p), lab, 520)], title="FACE"), os.path.join(out, "03_face_sheet.png"))
         write_reference_compare(sh, p)
+    if "body" in sheets:
+        p, lab = sheets["body"]
+        imgs = load(p)
+        n = len(BODY)
+        FB.save_image(FB.stack([FB.row(imgs[:n], lab[:n], 640), FB.row(imgs[n:], lab[n:], 520)],
+                               title="BODY (NO CLOTHING / HAIR)"), os.path.join(out, "05_body_sheet.png"))
     log("contact sheets written")
 
 

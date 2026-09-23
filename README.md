@@ -14,7 +14,7 @@ output/screenshots/00_feedback_sheet.png   <- upload this for review
 
 | Collection | Contents |
 |---|---|
-| `TieflingRogue/Body` | Body (voxel-fused lofted anatomy + procedural sculpt, vertex-painted skin, lips on their own material slot), eyes (sclera / iris / pupil slots), pointed ears, eyebrows, ridged horns, tail |
+| `TieflingRogue/Body` | Body in a relaxed standing pose (voxel-fused lofted anatomy + procedural sculpt: hourglass torso, round breasts with areolae and nipples, rounded glutes; vertex-painted skin, lips and areolae on their own material slots), eyes (sclera / iris / pupil slots), pointed ears, eyebrows, ridged horns, tail |
 | `TieflingRogue/Hair` | `Hair`: ~23k strands of soft wavy hair (Blender hair curves) grouped into wavy locks; `HairBase`: mesh ribbons along the guide strands as a dense underlayer / mesh fallback; `HairCap`: scalp shell |
 | `TieflingRogue/Clothing` | Laced crop top (with straps, lacing and a bow), shorts with fringed hems, belt with a brass O-ring buckle and tongue, tattered hip skirt, frilled arm bands, bracers / fingerless gloves, knee boots with folded cuffs, laces and soles |
 | `Props` | Backpack (body, flap, pockets, bedroll, red cloth, straps, lantern), bedroll, spare belt with rings, coin purse and coins, satchel, map, belt pouch, lanterns, potion, dagger, drinking horn |
@@ -50,8 +50,8 @@ settings and press play. Apply the modifier at the frame you like.
 
 ## Requirements
 
-* **Blender 4.2 LTS or newer** (developed and tested with 4.2; the scripts
-  guard the API differences up to 5.x).
+* **Blender 4.2 LTS or newer**, tested with 4.2 and 5.2 LTS (the current
+  output is built with 5.2).
 * Any Python 3.8+ interpreter for the launcher (`tools/blender_runner.py`
   only uses the standard library). The Blender scripts themselves run inside
   Blender's own Python.
@@ -81,6 +81,7 @@ settings and press play. Apply the modifier at the frame you like.
 | 4 Quick iteration | Low-resolution build + half-size renders | ~2 + 1 min |
 | 5 Render screenshots (Workbench, fast) | Solid-colour renders, no GPU features needed | ~1 min |
 | 6 Open .blend in Blender | Opens the result in the Blender UI | |
+| 7 Capture hand edits | Asks for the path of your edited .blend and captures the edits (see *Your own edits in Blender*) | ~1 min |
 
 ## Running from a terminal
 
@@ -101,8 +102,8 @@ blender --background --factory-startup --python blender/render_feedback.py -- --
 ```
 
 `--bpy` runs the scripts with the `bpy` pip module in the current
-interpreter instead of a Blender install (`pip install bpy`; bpy 4.2 needs
-Python 3.11).
+interpreter instead of a Blender install (`pip install bpy`; bpy 5.2 needs
+Python 3.13, bpy 4.2 Python 3.11).
 
 ## Feedback screenshots
 
@@ -115,7 +116,8 @@ Written to `output/screenshots/`:
 | `02_details_sheet.png` | Larger detail close-ups (top, belt, skirt, bracer, arm band, boot, tail, horn, hair, hand) |
 | `03_face_sheet.png` | Larger face views |
 | `04_face_vs_reference.png` | Reference head crops next to the matching renders (only if the sheet is saved as `reference/character_sheet.png/.jpg/.webp`) |
-| `turn_*.png`, `face_*.png`, `detail_*.png`, `props_*.png`, `silhouette_*.png`, `clay_*.png`, `scale_reference.png` | Individual renders |
+| `05_body_sheet.png` | The body without clothing and hair: full turnaround plus torso close-ups (form, proportions, breasts) |
+| `turn_*.png`, `face_*.png`, `detail_*.png`, `body_*.png`, `props_*.png`, `silhouette_*.png`, `clay_*.png`, `scale_reference.png` | Individual renders |
 | `manifest.json` | Camera angle of every image |
 
 `output/build_report.json` lists every object with its vertex count.
@@ -128,14 +130,38 @@ For a review round, upload `00_feedback_sheet.png` (and any individual images
 you want to comment on) together with your notes; the file names and
 labels are stable between builds so comments can refer to them.
 
+## Your own edits in Blender (hand edits)
+
+You can sculpt or move things by hand in the built `.blend` and keep those
+changes in every future build:
+
+1. Build, then save your edited copy under a new name (e.g.
+   `tiefling_rogue_edit_2.blend`). Do not rebuild before step 2 - the capture
+   compares your copy with the build you started from.
+2. Capture the edits:
+   ```bash
+   python tools/blender_runner.py capture --edited path/to/tiefling_rogue_edit_2.blend
+   ```
+   This writes `blender/assets/face_edit_<n>.npz` and prints the line to add to
+   `HAND_EDITS` in `blender/charlib/config.py`.
+3. Rebuild. The build re-applies every listed edit: sculpt changes of the body
+   (as a displacement field, so they survive changes elsewhere on the body)
+   and moved objects (ears, eyeballs). Brows, lashes and hair are built after
+   the edits, so they follow them.
+
+What is captured: vertex moves of meshes whose topology you did not change,
+and object moves. Left/right object moves are averaged so both sides match
+(`--no-symmetry` in `blender/capture_edits.py` keeps them as they are).
+`face_edit_1` is the face edit made on the build from commit e5fe7aa.
+
 ## Where to tweak things
 
 | File | Controls |
 |---|---|
 | `blender/charlib/config.py` | Palette, `LEG_STRETCH`, quality settings (`--quick`) |
-| `blender/charlib/body.py` | Body proportions: cross-section tables for torso, arms, legs, feet, hands; pose (A-pose angles) |
+| `blender/charlib/body.py` | Body proportions: cross-section tables for torso (`TORSO_TABLE`), arms, legs, feet, hands; pose (`SHOULDER`, `ARM_ABDUCTION`, `FOREARM_ABDUCTION`, `ELBOW_FLEX`, `ARM_BACK`) |
 | `blender/charlib/skull.py` | Head and neck masses: cranium, forehead, lofted face mask (`FACE_MASK` widths/depths), muzzle, jaw line (`CHIN`, `JAW_ANGLE`, `RAMUS_TOP`), chin, neck and neck cords |
-| `blender/charlib/sculpt.py` | Breasts, glutes, abs, collarbones, knees (displacement kernels) |
+| `blender/charlib/sculpt.py` | Breasts (`BREAST_*`: position, direction, size, projection), areolae and nipples (`AREOLA_R`, `NIPPLE_R`, `NIPPLE_H`), glutes (`GLUTE_*`), abdomen, back, collarbones, knees |
 | `blender/charlib/head.py` | Facial features on top of the skull: eye size, spacing and tilt (`EYE_*`, `IRIS_R`, `ALMOND_*`, `CAT_TILT`), nose shape (`NOSE_PROFILE` projection, `NOSE_WIDTH`, `ALA` wings, `NOSE_*_Z`), lips (`MOUTH_*`, `lip_upper_border`, `lip_lower_border`), cheekbones, chin and jaw line, brows (`BROW_CTRL`), lashes, liner, lip gloss and skin painting, ears |
 | `blender/charlib/horns_tail.py` | Horn and tail curves / thickness |
 | `blender/charlib/hair.py` | Hairline, part, length, volume, waves (`WAVELENGTH`, `AMPLITUDE`, `WAVE_START_Z`, `GUIDES_PER_LOCK`), strand thickness; guide / strand counts are in `config.py` (`hair_clumps`, `hair_strands_per_guide`) |
@@ -143,6 +169,7 @@ labels are stable between builds so comments can refer to them.
 | `blender/charlib/cloth.py` | Cloth presets (leather, soft leather, fabric, paper) and the simulation runner |
 | `blender/charlib/props.py` | Gear & props |
 | `blender/charlib/materials.py` | Materials |
+| `blender/charlib/edits.py`, `blender/assets/` | Captured hand edits and how they are re-applied (list in `config.HAND_EDITS`) |
 | `blender/render_feedback.py` | Screenshot list, camera angles, sheet layout |
 
 ### Colours in the .blend
@@ -158,7 +185,8 @@ blush only show in Material Preview / Rendered.
 ## Known limitations of this first pass
 
 * No armature, shape keys or facial rig yet, so the facial expressions and
-  the action pose from the sheet are not produced; all views are the A-pose.
+  the action pose from the sheet are not produced; all views show the relaxed
+  standing pose.
 * The body is one voxel-fused mesh (~250k vertices, triangles/quads without
   animation topology); retopology would be a later step.
 * The face is built procedurally (anatomical masses + displacement fields)

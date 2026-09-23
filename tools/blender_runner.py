@@ -31,6 +31,7 @@ import sys
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 BUILD_SCRIPT = os.path.join(REPO, "blender", "build_character.py")
 RENDER_SCRIPT = os.path.join(REPO, "blender", "render_feedback.py")
+CAPTURE_SCRIPT = os.path.join(REPO, "blender", "capture_edits.py")
 DEFAULT_BLEND = os.path.join(REPO, "output", "tiefling_rogue.blend")
 PATH_FILE = os.path.join(REPO, "tools", "blender_path.txt")
 MIN_VERSION = (4, 2)
@@ -116,7 +117,7 @@ def run_script(args, script, script_args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["build", "render", "all", "open", "check"])
+    ap.add_argument("command", choices=["build", "render", "all", "open", "check", "capture"])
     ap.add_argument("--blender", help="path to the Blender executable")
     ap.add_argument("--bpy", action="store_true", help="use the bpy pip module in this interpreter")
     ap.add_argument("--blend", default=DEFAULT_BLEND, help="the .blend to build / render / open")
@@ -126,6 +127,8 @@ def main():
     ap.add_argument("--engine", default="eevee", choices=["eevee", "workbench", "cycles"])
     ap.add_argument("--only", default="", help="subset of screenshot groups, e.g. turnaround,face")
     ap.add_argument("--out", default=os.path.join(REPO, "output", "screenshots"), help="screenshot folder")
+    ap.add_argument("--edited", help="capture: the .blend you edited by hand (compared with --blend)")
+    ap.add_argument("--name", default="", help="capture: asset name, e.g. face_edit_2")
     args = ap.parse_args()
 
     if args.command == "check":
@@ -146,6 +149,14 @@ def main():
             sys.exit(f"{args.blend} does not exist yet - run the build first.")
         subprocess.Popen([exe, args.blend], cwd=REPO)
         return 0
+
+    if args.command == "capture":
+        if not args.edited:
+            sys.exit("capture needs --edited PATH (your edited .blend); --blend is the unedited build.")
+        cap_args = ["--edited", os.path.abspath(args.edited), "--base", os.path.abspath(args.blend)]
+        if args.name:
+            cap_args += ["--name", args.name]
+        return run_script(args, CAPTURE_SCRIPT, cap_args)
 
     build_args = ["--out", args.blend, "--seed", str(args.seed)]
     if args.quick:

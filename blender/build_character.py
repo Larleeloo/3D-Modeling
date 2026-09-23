@@ -19,8 +19,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bpy  # noqa: E402
+import numpy as np  # noqa: E402
 
-from charlib import (body, config, garments, hair, head, horns_tail, materials,  # noqa: E402
+from charlib import (body, config, edits, garments, hair, head, horns_tail, materials,  # noqa: E402
                      proportions, props, reference, sculpt, scene_setup, util)
 
 
@@ -66,11 +67,20 @@ def build(args):
     sculpt.sculpt_body(body_obj, rig)
     sf, eye_centres = head.sculpt_face(body_obj)
     head.paint_skin(body_obj, eye_centres, config.PALETTE["skin"], config.EXTRA["lips"], (0.10, 0.03, 0.03, 1),
-                    lip_material=mats["lips"])
+                    lip_material=mats["lips"], breasts=rig["breasts"], areola_material=mats["areola"])
+    # hand edits made in Blender (blender/assets, see charlib/edits.py): the face
+    # sculpt moves the painted skin with it; eyes and ears move as objects
+    hand = edits.HandEdits(config.HAND_EDITS)
+    if hand.names:
+        moved = hand.apply_mesh(body_obj, "Body")
+        sf.refresh()
+        util.log(f"edits: {', '.join(hand.names)} ({moved} body vertices)")
+    eye_centres = [np.array(c) + hand.offset(n) for c, n in zip(eye_centres, ("Eye.L", "Eye.R"))]
     head.build_eyes(eye_centres, (mats["eye"], mats["eye_iris"], mats["eye_pupil"]), c_body)
     for side in ("L", "R"):
         ear = head.build_ear(side, mats["skin"], c_body)
         util.fill_color_attribute(ear, "SkinColor", config.PALETTE["skin"])
+        hand.apply_object(ear)
     head.build_eyebrows(sf, mats["brow"], c_body)
     head.build_eyelashes(eye_centres, mats["brow"], c_body)
     horns_tail.build_horns(mats["horn"], c_body)
@@ -84,7 +94,7 @@ def build(args):
 
     # --- hair ------------------------------------------------------------------
     hair_bvh = util.bvh_from_objects([body_obj, clothes["Top"]])
-    hair.build_hair(hair_bvh, body_obj, settings, mats, c_hair)
+    hair.build_hair(hair_bvh, body_obj, settings, mats, c_hair, ear_offset=hand.offset("Ear.L"))
 
     # --- proportions (legs), applied to everything that belongs to the character --
     warp = list(root.all_objects) + list(c_pat.all_objects) + list(c_sim.all_objects)

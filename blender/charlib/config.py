@@ -70,6 +70,10 @@ Z_CROWN = SOLE + BODY_HEIGHT
 # closer to the heroic proportions of the reference sheet.
 LEG_STRETCH = 0.05
 
+# Hand edits made in Blender and captured with blender/capture_edits.py
+# (files in blender/assets/), re-applied on every build in this order.
+HAND_EDITS = ["face_edit_1"]
+
 LANDMARKS = {  # modelling heights before LEG_STRETCH is applied
     "crown": Z_CROWN,
     "chin": 1.482,

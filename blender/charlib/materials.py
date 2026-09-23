@@ -226,6 +226,7 @@ def build_materials():
     m = {}
     m["skin"] = skin_material()
     m["lips"] = solid_view_variant(m["skin"], "Lips", EXTRA["lips"])
+    m["areola"] = solid_view_variant(m["skin"], "Areola", tuple(c * k for c, k in zip(PALETTE["skin"], (0.80, 0.56, 0.58, 1.0))))
     m["eye"] = eye_material()
     m["eye_iris"] = solid_view_variant(m["eye"], "Eye_Iris", EXTRA["iris"])
     m["eye_pupil"] = solid_view_variant(m["eye"], "Eye_Pupil", (0.01, 0.01, 0.01, 1.0))

@@ -23,45 +23,53 @@ from .util import crease_fill, get_co, join_arrays, log, new_mesh_object, taubin
 # ---------------------------------------------------------------------------
 TORSO_Z0, TORSO_Z1 = 0.785, 1.462
 
+# Feminine hourglass: sloped shoulders, a narrow ribcage, a high, narrow waist
+# and a wide pelvis. The breasts and glutes are added by sculpt.py.
+# Landmarks: crotch 0.80 | hip (widest) 0.87 | iliac crest 0.975 | navel 1.075
+#            waist 1.11 | underbust 1.20 | bust 1.27 | armpit 1.31 | shoulder 1.37
 # z, hw, front, back, exponent, cy(front offset)
 TORSO_TABLE = [
-    (0.785, 0.050, 0.028, 0.034, 2.0, 0.000),
-    (0.800, 0.105, 0.052, 0.068, 2.0, 0.000),
-    (0.825, 0.148, 0.074, 0.090, 2.1, 0.000),
-    (0.865, 0.172, 0.086, 0.100, 2.2, 0.000),
-    (0.910, 0.170, 0.090, 0.098, 2.2, 0.000),
-    (0.960, 0.155, 0.090, 0.088, 2.2, 0.000),
-    (1.010, 0.138, 0.089, 0.079, 2.2, 0.000),
-    (1.070, 0.124, 0.086, 0.076, 2.2, 0.000),
-    (1.130, 0.129, 0.090, 0.086, 2.2, 0.000),
-    (1.185, 0.137, 0.095, 0.097, 2.2, 0.000),
-    (1.250, 0.145, 0.097, 0.101, 2.2, 0.000),
-    (1.310, 0.153, 0.090, 0.100, 2.3, 0.000),
-    (1.355, 0.163, 0.080, 0.092, 2.4, 0.000),
-    (1.395, 0.160, 0.064, 0.078, 2.5, 0.000),
-    (1.422, 0.128, 0.054, 0.066, 2.3, 0.000),
-    (1.445, 0.070, 0.047, 0.054, 2.1, 0.000),
+    (0.785, 0.040, 0.026, 0.030, 2.0, 0.000),
+    (0.800, 0.086, 0.048, 0.058, 2.0, -0.002),
+    (0.825, 0.132, 0.070, 0.080, 2.1, -0.003),
+    (0.850, 0.162, 0.080, 0.090, 2.2, -0.004),
+    (0.880, 0.176, 0.084, 0.093, 2.2, -0.004),
+    (0.925, 0.170, 0.086, 0.089, 2.2, -0.003),
+    (0.975, 0.150, 0.086, 0.082, 2.2, -0.001),
+    (1.030, 0.130, 0.084, 0.074, 2.1, 0.000),
+    (1.075, 0.117, 0.082, 0.068, 2.1, 0.001),
+    (1.110, 0.112, 0.081, 0.067, 2.1, 0.002),
+    (1.160, 0.117, 0.083, 0.074, 2.2, 0.004),
+    (1.200, 0.124, 0.087, 0.084, 2.2, 0.005),
+    (1.250, 0.130, 0.090, 0.091, 2.2, 0.005),
+    (1.300, 0.135, 0.089, 0.093, 2.3, 0.004),
+    (1.340, 0.136, 0.082, 0.087, 2.3, 0.002),
+    (1.368, 0.127, 0.072, 0.078, 2.2, 0.000),
+    (1.395, 0.104, 0.060, 0.068, 2.2, 0.000),
+    (1.420, 0.080, 0.052, 0.060, 2.1, 0.000),
+    (1.440, 0.060, 0.046, 0.053, 2.1, 0.000),
+    (1.455, 0.048, 0.040, 0.046, 2.0, 0.000),
     (1.462, 0.044, 0.038, 0.044, 2.0, 0.000),
 ]
 
-ARM_STATIONS = [
-    dict(s=0.00, hw=0.050, f=0.052, b=0.052),
-    dict(s=0.08, hw=0.049, f=0.050, b=0.050),
-    dict(s=0.20, hw=0.046, f=0.046, b=0.044),
-    dict(s=0.32, hw=0.043, f=0.045, b=0.042),
-    dict(s=0.45, hw=0.039, f=0.040, b=0.039),
-    dict(s=0.56, hw=0.034, f=0.034, b=0.036),
-    dict(s=0.63, hw=0.037, f=0.037, b=0.036),
-    dict(s=0.74, hw=0.033, f=0.034, b=0.031),
-    dict(s=0.87, hw=0.025, f=0.029, b=0.027),
-    dict(s=1.00, hw=0.018, f=0.027, b=0.025),
+ARM_STATIONS = [  # slender, feminine arms
+    dict(s=0.00, hw=0.036, f=0.040, b=0.040),
+    dict(s=0.08, hw=0.042, f=0.044, b=0.044),
+    dict(s=0.20, hw=0.041, f=0.042, b=0.040),
+    dict(s=0.32, hw=0.038, f=0.040, b=0.038),
+    dict(s=0.45, hw=0.035, f=0.036, b=0.035),
+    dict(s=0.56, hw=0.031, f=0.031, b=0.033),
+    dict(s=0.63, hw=0.033, f=0.034, b=0.033),
+    dict(s=0.74, hw=0.030, f=0.031, b=0.029),
+    dict(s=0.87, hw=0.023, f=0.026, b=0.025),
+    dict(s=1.00, hw=0.017, f=0.025, b=0.023),
 ]
 
 LEG_STATIONS = [
-    dict(s=0.00, hw=0.088, f=0.082, b=0.086, cx=-0.004),
-    dict(s=0.06, hw=0.100, f=0.092, b=0.094, cx=-0.004),
-    dict(s=0.15, hw=0.099, f=0.093, b=0.090, cx=-0.008),
-    dict(s=0.26, hw=0.090, f=0.088, b=0.082, cx=-0.007),
+    dict(s=0.00, hw=0.084, f=0.080, b=0.084, cx=-0.006),
+    dict(s=0.06, hw=0.090, f=0.088, b=0.090, cx=-0.008),
+    dict(s=0.15, hw=0.084, f=0.087, b=0.085, cx=-0.010),
+    dict(s=0.26, hw=0.078, f=0.082, b=0.077, cx=-0.008),
     dict(s=0.38, hw=0.078, f=0.078, b=0.070, cx=-0.004),
     dict(s=0.47, hw=0.064, f=0.064, b=0.058, cx=-0.005),
     dict(s=0.535, hw=0.054, f=0.054, b=0.050),
@@ -92,9 +100,13 @@ PALM_STATIONS = [  # hw = thickness (lateral), f/b = width (front/back)
 ]
 
 # Pose ------------------------------------------------------------------------
-SHOULDER = np.array([0.158, 0.010, 1.372])
-UPPER_ARM_LEN, FOREARM_LEN, PALM_LEN = 0.285, 0.245, 0.098
-ARM_ABDUCTION, FOREARM_ABDUCTION, ELBOW_FLEX = 22.0, 15.0, 10.0
+# Relaxed natural stance: arms hang down beside the body (just clear of the
+# ribcage), elbows slightly bent, palms towards the thighs; low, sloped
+# shoulders.
+SHOULDER = np.array([0.146, 0.012, 1.346])
+UPPER_ARM_LEN, FOREARM_LEN, PALM_LEN = 0.285, 0.245, 0.094
+ARM_ABDUCTION, FOREARM_ABDUCTION, ELBOW_FLEX = 16.0, 9.0, 12.0
+ARM_BACK = 3.0        # upper arm hangs slightly behind the side of the chest
 HIP = np.array([0.088, 0.004, 0.900])
 KNEE = np.array([0.097, -0.008, 0.490])
 ANKLE = np.array([0.105, 0.016, 0.092])
@@ -106,8 +118,9 @@ def _table_to_stations(table, z0, z1):
 
 def arm_geometry():
     """Joint positions for the left arm in the A-pose."""
-    a = math.radians(ARM_ABDUCTION)
-    d_upper = np.array([math.sin(a), 0.0, -math.cos(a)])
+    a, b = math.radians(ARM_ABDUCTION), math.radians(ARM_BACK)
+    d_upper = np.array([math.sin(a), math.sin(b), -math.cos(a) * math.cos(b)])
+    d_upper /= np.linalg.norm(d_upper)
     elbow = SHOULDER + UPPER_ARM_LEN * d_upper
     fa, fl = math.radians(FOREARM_ABDUCTION), math.radians(ELBOW_FLEX)
     d_fore = np.array([math.sin(fa) * math.cos(fl), -math.sin(fl), -math.cos(fa) * math.cos(fl)])
@@ -123,7 +136,7 @@ def build_torso(offset=0.0):
 
 def build_arm(offset=0.0):
     elbow, wrist, d_up, d_fore = arm_geometry()
-    j0 = SHOULDER + np.array([-0.035, 0.0, 0.012])
+    j0 = SHOULDER + np.array([-0.026, 0.0, 0.002])
     mid_up = SHOULDER + 0.5 * UPPER_ARM_LEN * d_up
     mid_fore = elbow + 0.5 * FOREARM_LEN * d_fore
     cps = [j0, SHOULDER, mid_up, elbow, mid_fore, wrist]
@@ -209,7 +222,7 @@ def _frame_rot(X, Y, T):
 
 
 def build_leg(offset=0.0):
-    h0 = HIP + np.array([-0.014, 0.0, 0.05])
+    h0 = HIP + np.array([-0.012, 0.0, 0.025])
     cps = [h0, HIP, (HIP + KNEE) / 2 + np.array([0.004, -0.004, 0]), KNEE,
            (KNEE + ANKLE) / 2 + np.array([0.0, 0.004, 0]), ANKLE]
     v, f, info = L.loft_stations(cps, LEG_STATIONS, n_rings=64, ring_n=40,
@@ -225,11 +238,15 @@ def build_foot(offset=0.0):
 
 
 def build_blobs():
-    """Deltoid cap (left side). Breasts, glutes etc. are sculpted as displacements."""
+    """Deltoid cap and shoulder girdle (left side), so the slope from the neck
+    rolls smoothly over the shoulder into the arm. Breasts, glutes etc. are
+    sculpted as displacements."""
     _, _, d_up, _ = arm_geometry()
     return [
-        L.ellipsoid(SHOULDER + np.array([0.010, 0.0, -0.012]), (0.052, 0.057, 0.078),
+        L.ellipsoid(SHOULDER + np.array([0.009, 0.0, -0.012]), (0.041, 0.047, 0.058),
                     rot=L.rot_align((0, 0, -1), d_up)),
+        L.ellipsoid(SHOULDER + np.array([-0.020, 0.002, 0.020]), (0.046, 0.040, 0.024),
+                    rot=L.rot_xyz(0, -14, 0)),
     ]
 
 

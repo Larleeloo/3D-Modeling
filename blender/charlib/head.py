@@ -446,10 +446,11 @@ def build_eyelashes(eyes, mat, col):
 # ---------------------------------------------------------------------------
 # Skin colour (vertex colour attribute used by the skin material)
 # ---------------------------------------------------------------------------
-def paint_skin(obj, eyes, base, lips, dark, lip_material=None):
-    """Paint the SkinColor / Gloss vertex colours. With `lip_material` the lip
-    faces also get their own material slot (same shader), so the lip colour
-    shows in the Solid viewport too."""
+def paint_skin(obj, eyes, base, lips, dark, lip_material=None, breasts=None, areola_material=None):
+    """Paint the SkinColor / Gloss vertex colours. With `lip_material` /
+    `areola_material` the lip and areola faces also get their own material
+    slot (same shader), so those colours show in the Solid viewport too.
+    breasts: [{apex, axis}] from sculpt.sculpt_body."""
     me = obj.data
     co = get_co(me)
     col = np.tile(np.array(base[:3]), (len(co), 1))
@@ -496,6 +497,18 @@ def paint_skin(obj, eyes, base, lips, dark, lip_material=None):
         # soft shadow on the upper lid only (no dark circles under the eye)
         shadow = smoothstep(0.016, 0.006, np.sqrt((u / 1.25) ** 2 + ((v - 0.006) / 0.8) ** 2))
         blend(shadow * smoothstep(-0.001, 0.004, v) * (-rel[:, 1] > -0.01) * 0.2, dark)
+    # areolae and nipples: deeper rose, with a soft edge
+    areola_mask = np.zeros(len(co))
+    for b in breasts or []:
+        apex, axis = np.array(b["apex"]), np.array(b["axis"])
+        rel = co - apex
+        along = rel @ axis
+        radial = np.linalg.norm(rel - along[:, None] * axis, axis=1)
+        near = (along > -0.02) & (np.linalg.norm(rel, axis=1) < 0.03)
+        m = smoothstep(0.0170, 0.0138, radial) * near
+        areola_mask = np.maximum(areola_mask, m)
+        blend(m, np.array(base[:3]) * np.array([0.80, 0.56, 0.58]))
+        blend(smoothstep(0.0052, 0.0036, radial) * near * 0.6, np.array(base[:3]) * np.array([0.70, 0.46, 0.49]))
     # blush over the cheekbones and a touch on the nose tip (redder, not darker)
     blush = np.array(base[:3]) * np.array([1.0, 0.72, 0.74])
     for x, z, r, k in [(0.047, 1.567, 0.022, 0.28), (0.0, NOSE_TIP_Z, 0.010, 0.2)]:
@@ -508,14 +521,16 @@ def paint_skin(obj, eyes, base, lips, dark, lip_material=None):
     g = me.color_attributes.get("Gloss") or me.color_attributes.new("Gloss", "FLOAT_COLOR", "POINT")
     g.data.foreach_set("color", np.repeat(np.clip(gloss, 0, 1)[:, None], 4, axis=1).astype(np.float32).ravel())
     me.color_attributes.active_color = attr
-    if lip_material is not None:
-        if lip_material.name not in me.materials:
-            me.materials.append(lip_material)
-        slot = list(me.materials).index(lip_material)
+    for mat, mask in ((lip_material, lipmask), (areola_material, areola_mask)):
+        if mat is None:
+            continue
+        if mat.name not in me.materials:
+            me.materials.append(mat)
+        slot = list(me.materials).index(mat)
         idx = np.zeros(len(me.polygons), dtype=np.int32)
         me.polygons.foreach_get("material_index", idx)
         for poly in me.polygons:
-            if np.mean(lipmask[list(poly.vertices)]) > 0.5:
+            if np.mean(mask[list(poly.vertices)]) > 0.5:
                 idx[poly.index] = slot
         me.polygons.foreach_set("material_index", idx)
     return attr

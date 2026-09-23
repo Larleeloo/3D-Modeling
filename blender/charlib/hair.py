@@ -35,7 +35,8 @@ PART_X = 0.012
 _HAIRLINE_AZ = [0, 30, 60, 90, 115, 145, 180]
 _HAIRLINE_EL = [30, 27, 20, 14, -12, -34, -42]
 # approximate ear obstacles (centre, radii) - strands are pushed behind them
-EAR_BOXES = [(np.array([0.084, 0.038, 1.614]), np.array([0.032, 0.036, 0.078]))]
+_EAR_BOXES_BUILT = [(np.array([0.084, 0.038, 1.614]), np.array([0.032, 0.036, 0.078]))]
+EAR_BOXES = list(_EAR_BOXES_BUILT)
 
 WAVE_START_Z = 1.575        # waves begin below about ear level
 WAVELENGTH = (0.110, 0.150)  # per lock, metres
@@ -363,8 +364,12 @@ def build_scalp_cap(body_obj, mat, col, offset=0.0035):
     return obj
 
 
-def build_hair(bvh, body_obj, settings, mats, col):
-    """mats: dict with 'hair' (strands), 'hair_base' (underlayer / cap)."""
+def build_hair(bvh, body_obj, settings, mats, col, ear_offset=(0.0, 0.0, 0.0)):
+    """mats: dict with 'hair' (strands), 'hair_base' (underlayer / cap).
+    ear_offset: how far the (left) ear was moved by hand edits; the strands
+    are routed around the moved ears."""
+    global EAR_BOXES
+    EAR_BOXES = [(c + np.asarray(ear_offset, dtype=np.float64), r) for c, r in _EAR_BOXES_BUILT]
     rs = rng(settings.seed + 11)
     log(f"hair: growing ~{settings.hair_clumps} guides")
     guides = grow_guides(bvh, settings, rs)
