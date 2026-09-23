@@ -289,12 +289,100 @@ def _glutes(s):
     s.commit(smooth_iters=1)
 
 
+def limb_frame(info, s):
+    """Point on a limb axis at loft parameter s, with the limb's frame
+    (T along the limb, X lateral / outwards, Y to the front)."""
+    ss = np.asarray(info["s"])
+    i = float(np.interp(s, ss, np.arange(len(ss))))
+    i0 = int(np.floor(i))
+    i1 = min(i0 + 1, len(ss) - 1)
+    t = i - i0
+    pts, X, Y = np.asarray(info["pts"]), np.asarray(info["X"]), np.asarray(info["Y"])
+    p = pts[i0] * (1 - t) + pts[i1] * t
+    T = _unit(pts[min(i1 + 1, len(pts) - 1)] - pts[max(i0 - 1, 0)])
+    return p, T, _unit(X[i0] * (1 - t) + X[i1] * t), _unit(Y[i0] * (1 - t) + Y[i1] * t)
+
+
+def muscle(s, info, t, lateral, front, length, width, amp, power=2.0):
+    """Soft muscle mass on a limb (left side, mirrored): a kernel stretched
+    along the limb, centred on the surface at loft parameter t in the
+    direction lateral * X + front * Y. Negative amp carves a groove."""
+    p, T, X, Y = limb_frame(info, t)
+    d = _unit(lateral * X + front * Y)
+    c = s.surface(p, d)
+    s.bump(c, d, (width, width, length, length, 0.05, 0.05), amp, power=power, up=-T, mask=d,
+           mask_min=0.2, sym=True)
+
+
+def contour_line(s, info, a, b, radius, amp):
+    """Groove between two muscle groups, from surface point a to b; each is
+    (t, lateral, front) on the limb (left side, mirrored)."""
+    ends = []
+    for t, lat, front in (a, b):
+        p, _, X, Y = limb_frame(info, t)
+        ends.append(s.surface(p, _unit(lat * X + front * Y)))
+    s.groove(ends[0], ends[1], radius, amp, sym=True)
+
+
+def _limbs(s, rig):
+    """Arm and leg muscle forms: soft and feminine, but with definite contours
+    (outer and inner silhouettes peak at different heights) and the lines
+    between the main muscle groups."""
+    arm, leg = rig["arm_L"], rig["leg_L"]
+    # arm: biceps (front), triceps (back), forearm extensors / brachioradialis
+    # (outer front), flexors (inner), elbow point and crease
+    muscle(s, arm, 0.36, -0.15, 1.0, 0.055, 0.022, 0.0038)
+    muscle(s, arm, 0.29, 0.25, -1.0, 0.065, 0.026, 0.0036)
+    muscle(s, arm, 0.64, 0.75, 0.55, 0.055, 0.020, 0.0034)
+    muscle(s, arm, 0.66, -0.85, 0.35, 0.050, 0.019, 0.0026)
+    muscle(s, arm, 0.555, 0.0, -1.0, 0.014, 0.012, 0.0016)
+    muscle(s, arm, 0.545, 0.0, 1.0, 0.012, 0.020, -0.0012)
+    muscle(s, arm, 0.20, 0.9, 0.3, 0.022, 0.026, -0.0014)       # deltoid insertion dip
+    muscle(s, arm, 0.33, 0.85, -0.5, 0.050, 0.020, 0.0040)      # outer triceps head (front view contour)
+    muscle(s, arm, 0.37, -0.9, 0.2, 0.045, 0.018, 0.0026)       # inner upper arm
+    s.commit()
+    contour_line(s, arm, (0.10, 0.2, 1.0), (0.24, 0.8, 0.6), 0.008, -0.0010)    # deltoid | biceps
+    contour_line(s, arm, (0.26, 1.0, -0.1), (0.46, 1.0, 0.1), 0.007, -0.0008)   # biceps | triceps (outer)
+    contour_line(s, arm, (0.60, 0.3, 1.0), (0.80, 0.9, 0.2), 0.007, -0.0008)    # forearm: brachioradialis edge
+    # leg: vastus lateralis (outer thigh), rectus femoris (front), adductors
+    # (inner thigh), hamstrings, vastus medialis teardrop, knee cap and the
+    # hollow behind the knee, both calf heads, shin
+    muscle(s, leg, 0.22, 0.85, 0.35, 0.130, 0.042, 0.0058)
+    muscle(s, leg, 0.26, 0.05, 1.0, 0.110, 0.032, 0.0028)
+    muscle(s, leg, 0.10, -1.0, 0.1, 0.080, 0.040, 0.0026)
+    muscle(s, leg, 0.30, 0.1, -1.0, 0.110, 0.040, 0.0030)
+    muscle(s, leg, 0.33, 1.0, -0.15, 0.090, 0.014, -0.0014)     # IT band groove
+    muscle(s, leg, 0.46, -0.75, 0.65, 0.042, 0.027, 0.0070)
+    muscle(s, leg, 0.515, 0.0, 1.0, 0.022, 0.020, 0.0030)
+    muscle(s, leg, 0.53, 0.0, -1.0, 0.025, 0.022, -0.0024)
+    muscle(s, leg, 0.625, 0.55, -0.85, 0.060, 0.024, 0.0058)
+    muscle(s, leg, 0.665, -0.55, -0.85, 0.068, 0.026, 0.0070)
+    muscle(s, leg, 0.66, 0.35, 1.0, 0.090, 0.016, 0.0020)       # tibialis anterior
+    s.commit()
+    contour_line(s, leg, (0.07, 0.55, 0.85), (0.44, -0.85, 0.5), 0.010, -0.0012)  # sartorius line
+    contour_line(s, leg, (0.12, 0.55, 0.85), (0.40, 0.45, 0.9), 0.008, -0.0008)   # rectus | vastus lateralis
+    contour_line(s, leg, (0.58, 0.95, 0.3), (0.80, 0.55, 0.85), 0.007, -0.0010)   # shin | calf (outer)
+    s.commit(smooth_iters=1)
+
+
 def sculpt_body(obj, rig):
     log("sculpt: body forms")
-    # extra fillet where the thighs come out of the pelvis (no seam lines)
+    # extra fillets where the thighs come out of the pelvis and where the arms
+    # join the shoulders and armpits (no seam lines)
+    from .body import SHOULDER
     co = get_co(obj.data)
-    crease_fill(obj.data, iterations=80, step=0.6,
-                weights=smoothstep(0.74, 0.80, co[:, 2]) * smoothstep(1.02, 0.94, co[:, 2]) * (np.abs(co[:, 0]) < 0.21))
+    w = smoothstep(0.74, 0.80, co[:, 2]) * smoothstep(1.02, 0.94, co[:, 2]) * (np.abs(co[:, 0]) < 0.21)
+    for sx in (1, -1):
+        d = np.linalg.norm((co - SHOULDER * [sx, 1, 1]) * [1.0, 1.0, 0.8], axis=1)
+        w = np.maximum(w, smoothstep(0.100, 0.055, d))
+    crease_fill(obj.data, iterations=80, step=0.6, weights=w)
+    # round off the shoulder masses where they meet (deltoid, girdle, armpit)
+    co = get_co(obj.data)
+    ws = np.zeros(len(co))
+    for sx in (1, -1):
+        d = np.linalg.norm((co - SHOULDER * [sx, 1, 1]) * [1.0, 1.0, 0.8], axis=1)
+        ws = np.maximum(ws, smoothstep(0.095, 0.050, d))
+    taubin_smooth(obj.data, iterations=14, weights=ws * 0.8)
     # finer mesh over the chest for round breasts
     subdivide_region(obj, lambda co: 1.16 < co.z < 1.36 and abs(co.x) < 0.17 and co.y < 0.0)
     s = Sculptor(obj)
@@ -319,14 +407,8 @@ def sculpt_body(obj, rig):
     s.ball(s.back(0.062, 1.295), 0.050, 0.0022, mask=(0, 1, 0), sym=True)
     s.ball(s.back(0.030, 0.968), 0.013, -0.0014, mask=(0, 1, 0), sym=True)
 
-    # Knees and shins (soft).
-    for side in (1, -1):
-        knee = rig["leg_L"]["pts"][int(0.535 * (len(rig["leg_L"]["pts"]) - 1))] * [side, 1, 1]
-        kc = s.surface(knee, (0, -1, 0))
-        s.ball(kc + [0, 0.004, 0.004], 0.030, 0.003, mask=(0, -1, 0))
-        s.ball(kc + [0, 0.0, -0.034], 0.024, -0.0015, mask=(0, -1, 0))
-        vm = s.surface(knee + [-side * 0.01, 0, 0.07], (-side * 0.6, -1, 0))
-        s.ball(vm, 0.040, 0.004, mask=(-side * 0.5, -1, 0))
+    s.commit()
+    _limbs(s, rig)
     set_co(s.me, s.co)
     w = np.ones(len(s.co))
     for b in rig["breasts"]:  # keep the nipples crisp

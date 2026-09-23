@@ -44,7 +44,8 @@ def main():
         name = f"face_edit_{n}"
     out = os.path.join(edits.ASSET_DIR, name + ".npz")
     meta = edits.capture(os.path.abspath(args.base), os.path.abspath(args.edited), out,
-                         config.LEG_STRETCH, config.Z_CROWN, symmetric=not args.no_symmetry)
+                         config.LEG_STRETCH, config.Z_CROWN, config.TORSO_LIFT,
+                         symmetric=not args.no_symmetry)
     print(json.dumps({k: meta[k] for k in ("meshes", "objects", "notes")}, indent=2))
     print(f"wrote {out}")
     if name not in config.HAND_EDITS:

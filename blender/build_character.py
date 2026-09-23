@@ -98,6 +98,7 @@ def build(args):
 
     # --- proportions (legs), applied to everything that belongs to the character --
     warp = list(root.all_objects) + list(c_pat.all_objects) + list(c_sim.all_objects)
+    proportions.lift_torso(warp, config.TORSO_LIFT)
     proportions.stretch_legs(warp, config.LEG_STRETCH, config.Z_CROWN)
 
     # --- gear & props ------------------------------------------------------------

@@ -158,10 +158,10 @@ and object moves. Left/right object moves are averaged so both sides match
 
 | File | Controls |
 |---|---|
-| `blender/charlib/config.py` | Palette, `LEG_STRETCH`, quality settings (`--quick`) |
-| `blender/charlib/body.py` | Body proportions: cross-section tables for torso (`TORSO_TABLE`), arms, legs, feet, hands; pose (`SHOULDER`, `ARM_ABDUCTION`, `FOREARM_ABDUCTION`, `ELBOW_FLEX`, `ARM_BACK`) |
+| `blender/charlib/config.py` | Palette, `LEG_STRETCH` (longer legs), `TORSO_LIFT` (torso raised against the head: shorter neck, longer legs), quality settings (`--quick`) |
+| `blender/charlib/body.py` | Body proportions: cross-section tables for the torso incl. shoulders and neck base (`TORSO_TABLE`), arms (`ARM_STATIONS`), legs (`LEG_STATIONS`), feet, hands; pose (`SHOULDER`, `ARM_ABDUCTION`, `FOREARM_ABDUCTION`, `ELBOW_FLEX`, `ARM_BACK`) |
 | `blender/charlib/skull.py` | Head and neck masses: cranium, forehead, lofted face mask (`FACE_MASK` widths/depths), muzzle, jaw line (`CHIN`, `JAW_ANGLE`, `RAMUS_TOP`), chin, neck and neck cords |
-| `blender/charlib/sculpt.py` | Breasts (`BREAST_*`: position, direction, size, projection), areolae and nipples (`AREOLA_R`, `NIPPLE_R`, `NIPPLE_H`), glutes (`GLUTE_*`), abdomen, back, collarbones, knees |
+| `blender/charlib/sculpt.py` | Breasts (`BREAST_*`: position, direction, size, projection), areolae and nipples (`AREOLA_R`, `NIPPLE_R`, `NIPPLE_H`), glutes (`GLUTE_*`), abdomen, back, collarbones; arm and leg muscle forms and contour lines (`_limbs`) |
 | `blender/charlib/head.py` | Facial features on top of the skull: eye size, spacing and tilt (`EYE_*`, `IRIS_R`, `ALMOND_*`, `CAT_TILT`), nose shape (`NOSE_PROFILE` projection, `NOSE_WIDTH`, `ALA` wings, `NOSE_*_Z`), lips (`MOUTH_*`, `lip_upper_border`, `lip_lower_border`), cheekbones, chin and jaw line, brows (`BROW_CTRL`), lashes, liner, lip gloss and skin painting, ears |
 | `blender/charlib/horns_tail.py` | Horn and tail curves / thickness |
 | `blender/charlib/hair.py` | Hairline, part, length, volume, waves (`WAVELENGTH`, `AMPLITUDE`, `WAVE_START_Z`, `GUIDES_PER_LOCK`), strand thickness; guide / strand counts are in `config.py` (`hair_clumps`, `hair_strands_per_guide`) |

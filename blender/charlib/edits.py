@@ -3,7 +3,7 @@
 Workflow: build the character, edit the .blend by hand in Blender (sculpt the
 face, move the ears ...), then capture the edits with
 
-    blender -b --factory-startup --python tools/capture_edits.py -- \
+    blender -b --factory-startup --python blender/capture_edits.py -- \
         --base output/tiefling_rogue.blend --edited my_edit.blend --name face_edit_2
 
 (or `python tools/blender_runner.py capture --edited my_edit.blend`). The capture
@@ -16,8 +16,8 @@ in `blender/assets/<name>.npz`:
 * object edits: location offsets of objects that were moved as a whole
   (ears, eyeballs).
 
-Everything is stored in modelling space, i.e. before the leg stretch in
-proportions.py, so the edits are applied during the build before anything
+Everything is stored in modelling space, i.e. before the torso lift and leg
+stretch in proportions.py, so the edits are applied during the build before anything
 that depends on them (eyelashes, brows, hair, clothing) is made. The mesh
 edits are transferred as a smooth displacement field (nearest neighbours of
 the stored positions), so they still apply when other parts of the body change
@@ -38,18 +38,11 @@ ASSET_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 MIRROR_PAIRS = (("Ear.L", "Ear.R"), ("Eye.L", "Eye.R"))
 
 
-# ---------------------------------------------------------------------------
-# Leg-stretch warp (proportions.py) and its inverse
-# ---------------------------------------------------------------------------
-def unwarp_points(p, d, height):
-    """Inverse of proportions.warp_points (fixed-point iteration on z)."""
-    from .proportions import LEG_Z0, LEG_Z1
-    p = np.array(p, dtype=np.float64) * ((height + d) / height)
-    z = p[:, 2].copy()
-    for _ in range(30):
-        z = p[:, 2] - d * smoothstep(LEG_Z0, LEG_Z1, z)
-    p[:, 2] = z
-    return p
+def unwarp_points(p, d, height, lift=0.0):
+    """Modelling-space positions of points in a finished build (inverse of the
+    torso lift and leg stretch in proportions.py)."""
+    from .proportions import unwarp_points as inverse
+    return inverse(p, d, height, lift)
 
 
 # ---------------------------------------------------------------------------
@@ -73,7 +66,7 @@ def _snapshot(filepath):
     return snap, bpy.app.version_string
 
 
-def capture(base_path, edited_path, out_path, stretch, height, band=0.010, min_move=2e-5,
+def capture(base_path, edited_path, out_path, stretch, height, lift=0.0, band=0.010, min_move=2e-5,
             symmetric=True):
     """Compare two .blend files and write the edit asset. Returns a summary dict."""
     base, _ = _snapshot(base_path)
@@ -83,8 +76,8 @@ def capture(base_path, edited_path, out_path, stretch, height, band=0.010, min_m
         b, e = base[name], edited[name]
         moved = e["loc"] - b["loc"]
         if np.linalg.norm(moved) > 1e-6:
-            pb = unwarp_points(b["ref"][None, :], stretch, height)[0]
-            pe = unwarp_points((b["ref"] + moved)[None, :], stretch, height)[0]
+            pb = unwarp_points(b["ref"][None, :], stretch, height, lift)[0]
+            pe = unwarp_points((b["ref"] + moved)[None, :], stretch, height, lift)[0]
             objects[name] = (pe - pb).tolist()
         if b["type"] != "MESH" or e["type"] != "MESH":
             continue
@@ -93,8 +86,8 @@ def capture(base_path, edited_path, out_path, stretch, height, band=0.010, min_m
             continue
         # object-space coordinates; the meshes we edit have identity transforms
         # apart from the eyes, whose meshes are not edited
-        pb = unwarp_points(b["co"], stretch, height)
-        pe = unwarp_points(e["co"], stretch, height)
+        pb = unwarp_points(b["co"], stretch, height, lift)
+        pe = unwarp_points(e["co"], stretch, height, lift)
         delta = pe - pb
         mag = np.linalg.norm(delta, axis=1)
         sel = mag > min_move
@@ -123,7 +116,7 @@ def capture(base_path, edited_path, out_path, stretch, height, band=0.010, min_m
                 avg = (a + b) / 2
                 objects[left], objects[right] = avg.tolist(), (avg * [-1, 1, 1]).tolist()
     meta = {"base": os.path.basename(base_path), "edited": os.path.basename(edited_path),
-            "edited_with": version, "leg_stretch": stretch, "height": height,
+            "edited_with": version, "leg_stretch": stretch, "torso_lift": lift, "height": height,
             "meshes": meshes, "objects": objects, "symmetric": symmetric, "notes": notes}
     arrays["meta"] = np.array(json.dumps(meta))
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)

@@ -21,10 +21,13 @@ from .util import crease_fill, get_co, join_arrays, log, new_mesh_object, taubin
 # ---------------------------------------------------------------------------
 # Part definitions (left side, +X). Right side is mirrored.
 # ---------------------------------------------------------------------------
-TORSO_Z0, TORSO_Z1 = 0.785, 1.462
+TORSO_Z0, TORSO_Z1 = 0.785, 1.480
 
-# Feminine hourglass: sloped shoulders, a narrow ribcage, a high, narrow waist
-# and a wide pelvis. The breasts and glutes are added by sculpt.py.
+# Feminine hourglass: sloped shoulders, a narrow ribcage, a high, slim waist
+# and a wide pelvis. The breasts and glutes are added by sculpt.py. The
+# trapezius climbs up the back of the neck (the neck base is higher at the back
+# than at the front). proportions.lift_torso later raises the torso by
+# TORSO_LIFT relative to the head (shorter neck, longer legs).
 # Landmarks: crotch 0.80 | hip (widest) 0.87 | iliac crest 0.975 | navel 1.075
 #            waist 1.11 | underbust 1.20 | bust 1.27 | armpit 1.31 | shoulder 1.37
 # z, hw, front, back, exponent, cy(front offset)
@@ -36,50 +39,66 @@ TORSO_TABLE = [
     (0.880, 0.176, 0.084, 0.093, 2.2, -0.004),
     (0.925, 0.170, 0.086, 0.089, 2.2, -0.003),
     (0.975, 0.150, 0.086, 0.082, 2.2, -0.001),
-    (1.030, 0.130, 0.084, 0.074, 2.1, 0.000),
-    (1.075, 0.117, 0.082, 0.068, 2.1, 0.001),
-    (1.110, 0.112, 0.081, 0.067, 2.1, 0.002),
-    (1.160, 0.117, 0.083, 0.074, 2.2, 0.004),
-    (1.200, 0.124, 0.087, 0.084, 2.2, 0.005),
+    (1.030, 0.126, 0.083, 0.073, 2.1, 0.000),
+    (1.075, 0.110, 0.080, 0.066, 2.1, 0.001),
+    (1.110, 0.104, 0.078, 0.064, 2.1, 0.002),
+    (1.160, 0.111, 0.081, 0.071, 2.2, 0.004),
+    (1.200, 0.121, 0.086, 0.083, 2.2, 0.005),
     (1.250, 0.130, 0.090, 0.091, 2.2, 0.005),
     (1.300, 0.135, 0.089, 0.093, 2.3, 0.004),
-    (1.340, 0.136, 0.082, 0.087, 2.3, 0.002),
-    (1.368, 0.127, 0.072, 0.078, 2.2, 0.000),
-    (1.395, 0.104, 0.060, 0.068, 2.2, 0.000),
-    (1.420, 0.080, 0.052, 0.060, 2.1, 0.000),
-    (1.440, 0.060, 0.046, 0.053, 2.1, 0.000),
-    (1.455, 0.048, 0.040, 0.046, 2.0, 0.000),
-    (1.462, 0.044, 0.038, 0.044, 2.0, 0.000),
+    # the shoulders are part of the torso: the sections widen above the armpit
+    # into rounded shoulder caps, so chest, shoulder and back are one surface
+    (1.320, 0.148, 0.086, 0.092, 2.3, 0.003),
+    (1.340, 0.166, 0.080, 0.088, 2.4, 0.002),
+    (1.358, 0.174, 0.072, 0.080, 2.4, 0.001),
+    (1.376, 0.160, 0.063, 0.073, 2.3, -0.002),
+    (1.393, 0.130, 0.056, 0.068, 2.2, -0.004),
+    (1.420, 0.094, 0.046, 0.064, 2.1, -0.006),
+    (1.445, 0.072, 0.046, 0.058, 2.1, -0.004),
+    (1.465, 0.058, 0.036, 0.052, 2.0, -0.006),
+    (1.480, 0.048, 0.030, 0.047, 2.0, -0.008),
 ]
 
-ARM_STATIONS = [  # slender, feminine arms
-    dict(s=0.00, hw=0.036, f=0.040, b=0.040),
-    dict(s=0.08, hw=0.042, f=0.044, b=0.044),
-    dict(s=0.20, hw=0.041, f=0.042, b=0.040),
-    dict(s=0.32, hw=0.038, f=0.040, b=0.038),
-    dict(s=0.45, hw=0.035, f=0.036, b=0.035),
-    dict(s=0.56, hw=0.031, f=0.031, b=0.033),
-    dict(s=0.63, hw=0.033, f=0.034, b=0.033),
-    dict(s=0.74, hw=0.030, f=0.031, b=0.029),
-    dict(s=0.87, hw=0.023, f=0.026, b=0.025),
-    dict(s=1.00, hw=0.017, f=0.025, b=0.023),
+# Limb cross-sections along the loft path (s = 0 at the root, 1 at the wrist /
+# ankle): hw lateral half width, f / b front / back depth, cx shifts the section
+# outwards (+) or inwards (-) so the outer and inner contours peak at different
+# heights, as real muscle groups do.
+ARM_STATIONS = [  # shoulder 0.03 | elbow 0.55 | wrist 1.0
+    dict(s=0.00, hw=0.030, f=0.034, b=0.034),                 # inside the deltoid
+    dict(s=0.05, hw=0.041, f=0.043, b=0.043),                 # humeral head
+    dict(s=0.13, hw=0.041, f=0.042, b=0.042, cx=0.002),       # under the deltoid
+    dict(s=0.22, hw=0.038, f=0.039, b=0.040, cx=0.001),       # deltoid insertion (slight waist)
+    dict(s=0.30, hw=0.037, f=0.039, b=0.041, cx=-0.001),      # triceps belly (back)
+    dict(s=0.38, hw=0.036, f=0.041, b=0.038, cx=-0.001),      # biceps belly (front)
+    dict(s=0.46, hw=0.034, f=0.036, b=0.035, cx=-0.001),
+    dict(s=0.51, hw=0.030, f=0.030, b=0.033),                 # above the elbow
+    dict(s=0.555, hw=0.026, f=0.027, b=0.032, cx=-0.001),     # elbow (olecranon at the back)
+    dict(s=0.61, hw=0.032, f=0.031, b=0.030, cx=0.002),       # forearm muscles start
+    dict(s=0.67, hw=0.034, f=0.032, b=0.029, cx=0.003),       # widest forearm (brachioradialis)
+    dict(s=0.75, hw=0.030, f=0.029, b=0.027, cx=0.002),
+    dict(s=0.84, hw=0.025, f=0.027, b=0.025, cx=0.001),
+    dict(s=0.93, hw=0.020, f=0.025, b=0.023),
+    dict(s=1.00, hw=0.018, f=0.024, b=0.022),                 # wrist
 ]
 
-LEG_STATIONS = [
+LEG_STATIONS = [  # hip 0.03 | knee 0.52 | ankle 1.0
     dict(s=0.00, hw=0.084, f=0.080, b=0.084, cx=-0.006),
-    dict(s=0.06, hw=0.090, f=0.088, b=0.090, cx=-0.008),
-    dict(s=0.15, hw=0.084, f=0.087, b=0.085, cx=-0.010),
-    dict(s=0.26, hw=0.078, f=0.082, b=0.077, cx=-0.008),
-    dict(s=0.38, hw=0.078, f=0.078, b=0.070, cx=-0.004),
-    dict(s=0.47, hw=0.064, f=0.064, b=0.058, cx=-0.005),
-    dict(s=0.535, hw=0.054, f=0.054, b=0.050),
-    dict(s=0.58, hw=0.051, f=0.048, b=0.052),
-    dict(s=0.64, hw=0.056, f=0.043, b=0.066, cx=0.001),
-    dict(s=0.70, hw=0.059, f=0.041, b=0.073),
-    dict(s=0.78, hw=0.051, f=0.039, b=0.061),
-    dict(s=0.87, hw=0.040, f=0.034, b=0.045),
-    dict(s=0.95, hw=0.033, f=0.032, b=0.036),
-    dict(s=1.00, hw=0.031, f=0.031, b=0.034),
+    dict(s=0.05, hw=0.090, f=0.087, b=0.090, cx=-0.007),     # top of the thigh, full inner thigh
+    dict(s=0.12, hw=0.087, f=0.088, b=0.088, cx=-0.004),
+    dict(s=0.20, hw=0.085, f=0.086, b=0.083, cx=0.002),      # outer sweep (vastus lateralis)
+    dict(s=0.28, hw=0.078, f=0.082, b=0.077, cx=0.001),
+    dict(s=0.36, hw=0.068, f=0.074, b=0.068, cx=-0.002),
+    dict(s=0.43, hw=0.061, f=0.065, b=0.059, cx=-0.005),     # inner bulge above the knee
+    dict(s=0.48, hw=0.055, f=0.057, b=0.053, cx=-0.006),
+    dict(s=0.52, hw=0.046, f=0.050, b=0.049, cx=-0.002),     # knee
+    dict(s=0.56, hw=0.044, f=0.044, b=0.052, cx=0.000),      # below the knee
+    dict(s=0.61, hw=0.053, f=0.042, b=0.064, cx=0.004),      # outer calf (lateral head, higher)
+    dict(s=0.66, hw=0.057, f=0.040, b=0.071, cx=0.000),      # widest calf
+    dict(s=0.72, hw=0.052, f=0.038, b=0.065, cx=-0.004),     # inner calf (medial head, lower)
+    dict(s=0.79, hw=0.042, f=0.035, b=0.050, cx=-0.002),
+    dict(s=0.86, hw=0.033, f=0.031, b=0.036, cx=-0.001),
+    dict(s=0.93, hw=0.026, f=0.028, b=0.029),                # slim above the ankle
+    dict(s=1.00, hw=0.029, f=0.030, b=0.032),                # ankle (malleoli)
 ]
 
 FOOT_STATIONS = [  # f = up, b = down
@@ -130,13 +149,13 @@ def arm_geometry():
 
 def build_torso(offset=0.0):
     st = _table_to_stations(TORSO_TABLE, TORSO_Z0, TORSO_Z1)
-    cps = [(0, 0.000, TORSO_Z0), (0, 0.000, 1.0), (0, 0.002, 1.25), (0, 0.010, TORSO_Z1)]
+    cps = [(0, 0.000, TORSO_Z0), (0, 0.000, 1.0), (0, 0.002, 1.25), (0, 0.012, TORSO_Z1)]
     return L.loft_stations(cps, st, n_rings=70, ring_n=64, offset=offset)
 
 
 def build_arm(offset=0.0):
     elbow, wrist, d_up, d_fore = arm_geometry()
-    j0 = SHOULDER + np.array([-0.026, 0.0, 0.002])
+    j0 = SHOULDER + np.array([-0.014, 0.0, 0.006])
     mid_up = SHOULDER + 0.5 * UPPER_ARM_LEN * d_up
     mid_fore = elbow + 0.5 * FOREARM_LEN * d_fore
     cps = [j0, SHOULDER, mid_up, elbow, mid_fore, wrist]
@@ -238,15 +257,13 @@ def build_foot(offset=0.0):
 
 
 def build_blobs():
-    """Deltoid cap and shoulder girdle (left side), so the slope from the neck
-    rolls smoothly over the shoulder into the arm. Breasts, glutes etc. are
+    """Deltoid belly (left side) on the outside of the upper arm, below the
+    shoulder cap that the torso sections form. Breasts, glutes etc. are
     sculpted as displacements."""
     _, _, d_up, _ = arm_geometry()
     return [
-        L.ellipsoid(SHOULDER + np.array([0.009, 0.0, -0.012]), (0.041, 0.047, 0.058),
+        L.ellipsoid(SHOULDER + d_up * 0.060 + np.array([0.006, 0.0, 0.0]), (0.037, 0.042, 0.052),
                     rot=L.rot_align((0, 0, -1), d_up)),
-        L.ellipsoid(SHOULDER + np.array([-0.020, 0.002, 0.020]), (0.046, 0.040, 0.024),
-                    rot=L.rot_xyz(0, -14, 0)),
     ]
 
 
