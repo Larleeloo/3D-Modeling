@@ -3,7 +3,7 @@
   "blender": "4.2.0",
   "quick": false,
   "seed": 7,
-  "seconds": 210.6,
+  "seconds": 223.4,
   "objects": {
     "ArmBand.L": {
       "verts": 560,
@@ -206,11 +206,11 @@
       "collection": "ClothPatterns"
     },
     "Body": {
-      "verts": 249421,
+      "verts": 253471,
       "collection": "Body"
     },
     "Body_CollisionProxy": {
-      "verts": 35230,
+      "verts": 35292,
       "collection": "SimHelpers"
     },
     "Boot.L": {
@@ -314,11 +314,11 @@
       "collection": "Props"
     },
     "Ear.L": {
-      "verts": 954,
+      "verts": 1122,
       "collection": "Body"
     },
     "Ear.R": {
-      "verts": 954,
+      "verts": 1122,
       "collection": "Body"
     },
     "Eye.L": {
@@ -330,11 +330,11 @@
       "collection": "Body"
     },
     "Eyebrows": {
-      "verts": 108,
+      "verts": 132,
       "collection": "Body"
     },
     "Eyelashes": {
-      "verts": 88,
+      "verts": 104,
       "collection": "Body"
     },
     "Fill": {
@@ -342,11 +342,11 @@
       "collection": "Studio"
     },
     "Hair": {
-      "verts": 157136,
+      "verts": 160678,
       "collection": "Hair"
     },
     "HairCap": {
-      "verts": 17630,
+      "verts": 16181,
       "collection": "Hair"
     },
     "Horn.L": {
