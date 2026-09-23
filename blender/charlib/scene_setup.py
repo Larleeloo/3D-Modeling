@@ -86,6 +86,24 @@ def configure_hair_render(scene):
                 pass
 
 
+def configure_viewports(center=(0.0, 0.0, 0.95), distance=3.4):
+    """Make the saved 3D views open in Material Preview, framed on the
+    character, so shader colours (skin painting, lips, eyes, hair) show as
+    soon as the .blend is opened."""
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type != "VIEW_3D":
+                continue
+            for space in area.spaces:
+                if space.type != "VIEW_3D":
+                    continue
+                space.shading.type = "MATERIAL"
+                space.shading.color_type = "MATERIAL"
+                if space.region_3d is not None:
+                    space.region_3d.view_location = center
+                    space.region_3d.view_distance = distance
+
+
 def setup_scene():
     scene = bpy.context.scene
     col = collection("Studio")
@@ -106,4 +124,5 @@ def setup_scene():
     # Standard keeps the palette colours true (AgX/Filmic desaturate them)
     scene.view_settings.view_transform = "Standard"
     scene.display.shading.color_type = "MATERIAL"
+    configure_viewports()
     return cam

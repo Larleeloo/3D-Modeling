@@ -3,7 +3,8 @@
 1. Guides - ~600 paths grown from roots on the scalp: they start along the
    hair flow (swept back from the forehead, away from a slight side part),
    bend under gravity, are pushed out of the body so they rest on the head,
-   shoulders and back, and are routed behind the pointed ears. Strands that
+   shoulders and back, and are routed behind the pointed ears - except a few
+   temple locks that fall just in front of the ears. Strands that
    start further "upstream" float a little higher so they lie on top.
 2. Locks - guides are grouped into locks (Voronoi cells on the scalp). Each
    lock shares one soft S-wave (wavelength, phase, amplitude) with a slight
@@ -74,33 +75,41 @@ def _push_out(bvh, p, clearance):
     return p, nor
 
 
-def _push_behind_ears(p):
+def _push_around_ears(p, in_front=False):
     for c, r in EAR_BOXES:
         for sx in (1, -1):
             cc = c * [sx, 1, 1]
             q = (p - cc) / r
             if np.dot(q, q) < 1.0 and abs(p[0]) > 0.055:
-                # slide backwards (+y) until outside the ear volume
+                # slide backwards (+y), or forwards for temple locks, until
+                # outside the ear volume
                 need = math.sqrt(max(1.0 - q[0] ** 2 - q[2] ** 2, 0.0))
                 p = p.copy()
-                p[1] = max(p[1], cc[1] + need * r[1])
+                if in_front:
+                    p[1] = min(p[1], cc[1] - need * r[1])
+                else:
+                    p[1] = max(p[1], cc[1] + need * r[1])
     return p
 
 
 # ---------------------------------------------------------------------------
 # Guides
 # ---------------------------------------------------------------------------
-def grow_strand(bvh, root, normal, side, el, rs, length, clearance, front_lock):
+def grow_strand(bvh, root, normal, side, el, rs, length, clearance, kind="back"):
     """Grow one guide path. `clearance` is the height it floats above the body
-    once away from the root (upstream guides float higher so they lie on top)."""
+    once away from the root (upstream guides float higher so they lie on top).
+    kind: "back" (swept back), "front" (over the front of the shoulder, from
+    behind the ear) or "temple" (falls just in front of the ear)."""
     n_seg = 56
     seg = length / n_seg
     back_sweep = np.array([side * 0.30, 0.92, 0.22])
     fall = np.array([side * 0.40, 0.35, -0.9])
     k = smoothstep(5.0, 30.0, el)
     d0 = back_sweep * k + fall * (1 - k)
-    if front_lock:
+    if kind == "front":
         d0 = np.array([side * 0.55, -0.35, -0.75])
+    elif kind == "temple":
+        d0 = np.array([side * 0.30, 0.12, -0.95])
     d0 = d0 - normal * np.dot(d0, normal)
     d = d0 / (np.linalg.norm(d0) + 1e-9)
     p = root - normal * 0.002  # bury the root end in the scalp
@@ -110,11 +119,13 @@ def grow_strand(bvh, root, normal, side, el, rs, length, clearance, front_lock):
         cl = 0.0015 + (clearance - 0.0015) * smoothstep(0.04, 0.30, i / n_seg)
         grav = 0.10 + 0.9 * smoothstep(0.0, 0.35, i / n_seg)
         d = d + np.array([0, 0, -1.0]) * grav * 0.35
-        if front_lock:
+        if kind == "front":
             d = d + np.array([side * 0.02, -0.06, 0.0])
+        elif kind == "temple":
+            d = d + np.array([side * 0.015, -0.01, 0.0])
         d /= np.linalg.norm(d)
         q = p + d * seg
-        q = _push_behind_ears(q)
+        q = _push_around_ears(q, in_front=(kind == "temple"))
         q, _ = _push_out(bvh, q, cl + 0.002 * i / n_seg)
         step = q - p
         sl = np.linalg.norm(step)
@@ -212,12 +223,18 @@ def grow_guides(bvh, settings, rs):
         back = abs(az) > 110
         length = rs.uniform(0.56, 0.66) if back else rs.uniform(0.48, 0.60)
         # locks over the front of the shoulders start behind the ears so the
-        # pointed ears stay visible as in the reference
-        front_lock = (100 < abs(az) < 135) and el < 20 and rs.random() < 0.45
-        if front_lock:
+        # pointed ears stay visible as in the reference; a few temple locks
+        # come down just in front of the ears and frame the face
+        kind = "back"
+        if (100 < abs(az) < 135) and el < 20 and rs.random() < 0.45:
+            kind = "front"
             length = rs.uniform(0.40, 0.50)
+        elif (68 < abs(az) < 98) and el - float(np.interp(abs(az), _HAIRLINE_AZ, _HAIRLINE_EL)) < 9.0 \
+                and rs.random() < 0.45:
+            kind = "temple"
+            length = rs.uniform(0.30, 0.42)
         clearance = 0.003 + 0.010 * rk + rs.uniform(0.0, 0.002)
-        pts = grow_strand(bvh, root, normal, side, el, rs, length, clearance, front_lock)
+        pts = grow_strand(bvh, root, normal, side, el, rs, length, clearance, kind)
         pts = add_volume(bvh, pts, clearance, rs)
         pts = wave_guide(bvh, pts, locks[lid], clearance)
         pts, _ = L.smooth_path(pts, 60)

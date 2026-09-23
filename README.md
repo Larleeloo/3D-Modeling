@@ -14,7 +14,7 @@ output/screenshots/00_feedback_sheet.png   <- upload this for review
 
 | Collection | Contents |
 |---|---|
-| `TieflingRogue/Body` | Body (voxel-fused lofted anatomy + procedural sculpt, vertex-painted skin), eyes, pointed ears, eyebrows, ridged horns, tail |
+| `TieflingRogue/Body` | Body (voxel-fused lofted anatomy + procedural sculpt, vertex-painted skin, lips on their own material slot), eyes (sclera / iris / pupil slots), pointed ears, eyebrows, ridged horns, tail |
 | `TieflingRogue/Hair` | `Hair`: ~23k strands of soft wavy hair (Blender hair curves) grouped into wavy locks; `HairBase`: mesh ribbons along the guide strands as a dense underlayer / mesh fallback; `HairCap`: scalp shell |
 | `TieflingRogue/Clothing` | Laced crop top (with straps, lacing and a bow), shorts with fringed hems, belt with a brass O-ring buckle and tongue, tattered hip skirt, frilled arm bands, bracers / fingerless gloves, knee boots with folded cuffs, laces and soles |
 | `Props` | Backpack (body, flap, pockets, bedroll, red cloth, straps, lantern), bedroll, spare belt with rings, coin purse and coins, satchel, map, belt pouch, lanterns, potion, dagger, drinking horn |
@@ -134,9 +134,9 @@ labels are stable between builds so comments can refer to them.
 |---|---|
 | `blender/charlib/config.py` | Palette, `LEG_STRETCH`, quality settings (`--quick`) |
 | `blender/charlib/body.py` | Body proportions: cross-section tables for torso, arms, legs, feet, hands; pose (A-pose angles) |
-| `blender/charlib/skull.py` | Head and neck masses: cranium, forehead, lofted face mask (`FACE_MASK` widths/depths), muzzle, jaw, chin, neck and neck cords |
+| `blender/charlib/skull.py` | Head and neck masses: cranium, forehead, lofted face mask (`FACE_MASK` widths/depths), muzzle, jaw line (`CHIN`, `JAW_ANGLE`, `RAMUS_TOP`), chin, neck and neck cords |
 | `blender/charlib/sculpt.py` | Breasts, glutes, abs, collarbones, knees (displacement kernels) |
-| `blender/charlib/head.py` | Facial features on top of the skull: eye size, spacing and tilt (`EYE_*`, `IRIS_R`, `ALMOND_*`, `CAT_TILT`), nose (`NOSE_*`), lips (`MOUTH_*`, `lip_upper_border`, `lip_lower_border`), brows (`BROW_CTRL`), lashes, liner, lip gloss and skin painting, ears |
+| `blender/charlib/head.py` | Facial features on top of the skull: eye size, spacing and tilt (`EYE_*`, `IRIS_R`, `ALMOND_*`, `CAT_TILT`), nose shape (`NOSE_PROFILE` projection, `NOSE_WIDTH`, `ALA` wings, `NOSE_*_Z`), lips (`MOUTH_*`, `lip_upper_border`, `lip_lower_border`), cheekbones, chin and jaw line, brows (`BROW_CTRL`), lashes, liner, lip gloss and skin painting, ears |
 | `blender/charlib/horns_tail.py` | Horn and tail curves / thickness |
 | `blender/charlib/hair.py` | Hairline, part, length, volume, waves (`WAVELENGTH`, `AMPLITUDE`, `WAVE_START_Z`, `GUIDES_PER_LOCK`), strand thickness; guide / strand counts are in `config.py` (`hair_clumps`, `hair_strands_per_guide`) |
 | `blender/charlib/garments.py` | Every garment pattern and its cloth settings |
@@ -144,6 +144,16 @@ labels are stable between builds so comments can refer to them.
 | `blender/charlib/props.py` | Gear & props |
 | `blender/charlib/materials.py` | Materials |
 | `blender/render_feedback.py` | Screenshot list, camera angles, sheet layout |
+
+### Colours in the .blend
+Everything is stored in the file; there are no external textures. The skin
+colouring (lips, blush, eyeliner) is a vertex-colour attribute (`SkinColor`)
+read by the `Skin` material, and the iris / pupil come from the procedural
+`Eye` shader. The file opens in **Material Preview**, which shows all of it.
+The **Solid** viewport shows each material's viewport colour instead, so the
+lips (`Lips` material) and the iris and pupil (`Eye_Iris`, `Eye_Pupil`) have
+their own material slots and show in Solid mode as well; the eyeliner and
+blush only show in Material Preview / Rendered.
 
 ## Known limitations of this first pass
 

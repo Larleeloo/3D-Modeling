@@ -1,7 +1,10 @@
 """Principled-BSDF materials with light procedural detail.
 
 Every material also sets `diffuse_color` so Workbench (solid) renders and the
-viewport show the palette colour.
+viewport show the palette colour. Colours that the render gets from vertex
+colours or procedural textures (lips, iris, pupil) also have their own
+material slots with matching `diffuse_color`, so they show in every viewport
+mode, not only in Material Preview / Rendered.
 """
 import math
 
@@ -156,6 +159,21 @@ def eye_material():
     return mat
 
 
+def solid_view_variant(base, name, color):
+    """Copy of a material (same shader) whose viewport colour is `color`.
+
+    Used for faces that the shader colours through vertex colours or
+    procedural textures, which the Solid viewport does not show."""
+    mat = base.copy()
+    old = bpy.data.materials.get(name)
+    if old is not None:  # rebuilding in an existing file: hand its users over
+        old.user_remap(mat)
+        bpy.data.materials.remove(old)
+    mat.name = name
+    mat.diffuse_color = color
+    return mat
+
+
 def hair_strand_material():
     """Strand hair (Curves): darker roots, warmer lighter tips, per-strand variation."""
     mat, nt, bsdf = _new_material("Hair_Strands")
@@ -207,7 +225,10 @@ def horn_material():
 def build_materials():
     m = {}
     m["skin"] = skin_material()
+    m["lips"] = solid_view_variant(m["skin"], "Lips", EXTRA["lips"])
     m["eye"] = eye_material()
+    m["eye_iris"] = solid_view_variant(m["eye"], "Eye_Iris", EXTRA["iris"])
+    m["eye_pupil"] = solid_view_variant(m["eye"], "Eye_Pupil", (0.01, 0.01, 0.01, 1.0))
     m["horn"] = horn_material()
     m["hair"] = hair_strand_material()
     m["hair_base"] = principled("Hair_Base", (0.055, 0.026, 0.016, 1.0),

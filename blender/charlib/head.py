@@ -5,8 +5,8 @@ the facial features on top of them with displacement kernels (see
 sculpt.Sculptor). Feature heights and widths were measured from the
 reference sheet (front and profile views) and scaled to the model:
 
-    chin 1.482 | mouth 1.521 | nose base 1.538 | nose tip 1.549
-    eyes 1.594 | brow peak 1.624 | hairline ~1.664 | crown 1.708
+    chin 1.495 | mouth 1.534 | nose base 1.551 | nose tip 1.558
+    eyes 1.593 | brow peak 1.624 | hairline ~1.662 | crown 1.708
 """
 import math
 
@@ -25,10 +25,10 @@ EYE_X = 0.0325         # eye centres; inner corners sit ~37 mm apart
 EYE_R = 0.0150         # stylised, slightly large eyeball so the whole almond opens
 IRIS_R = 0.0063        # iris ~ 0.43 of the eye opening width, as in the reference
 PUPIL_R = 0.0022
-MOUTH_Z = 1.5185
-MOUTH_HALF = 0.0220    # mouth width ~ 0.30 of the face width
-NOSE_TIP_Z = 1.545
-NOSE_BASE_Z = 1.535
+MOUTH_Z = 1.5340
+MOUTH_HALF = 0.0215    # mouth width ~ 0.30 of the face width
+NOSE_TIP_Z = 1.5580
+NOSE_BASE_Z = 1.5510
 
 # Eye opening (almond) in eye-local coordinates: u lateral (outward), v up
 ALMOND_IN = 0.0135     # centre -> inner corner
@@ -36,6 +36,27 @@ ALMOND_OUT = 0.0160    # centre -> outer corner
 ALMOND_TOP = 0.0049    # upper lid crosses the top of the iris (hooded, sultry look)
 ALMOND_BOT = 0.0040
 CAT_TILT = 0.0030      # outer corner raised (upturned "cat" eyes)
+
+
+# Nose as a height field in front of the face: projection along the midline
+# (z -> metres forward) and the half width that projection falls off over.
+# Straight, slim bridge; the tip is the fullest, roundest part and turns up a
+# little; the underside slopes back to the lip.
+NOSE_PROFILE = ([1.5490, 1.5515, 1.5545, 1.5575, 1.5610, 1.5680, 1.5800, 1.5950, 1.6070, 1.6140],
+                [0.0000, 0.0050, 0.0155, 0.0195, 0.0184, 0.0142, 0.0090, 0.0038, 0.0008, 0.0000])
+NOSE_WIDTH = ([1.5490, 1.5540, 1.5590, 1.5670, 1.5800, 1.5950, 1.6070, 1.6140],
+              [0.0115, 0.0112, 0.0102, 0.0088, 0.0076, 0.0070, 0.0084, 0.0096])
+ALA = (0.0098, 0.0062, 0.0050, 0.0058)   # wing centre x, half width, half height, height
+
+
+def nose_height(x, z):
+    inside = (z > NOSE_PROFILE[0][0]) & (z < NOSE_PROFILE[0][-1])
+    zc = np.clip(z, NOSE_PROFILE[0][0], NOSE_PROFILE[0][-1])
+    hm = L.pchip(*NOSE_PROFILE, zc) * inside
+    t = np.clip(np.abs(x) / L.pchip(*NOSE_WIDTH, zc), 0.0, 1.0)
+    h = hm * (1.0 - t * t) ** 2
+    q = ((np.abs(x) - ALA[0]) / ALA[1]) ** 2 + ((z - NOSE_BASE_Z - 0.0035) / ALA[2]) ** 2
+    return np.maximum(h, ALA[3] * np.clip(1.0 - q, 0.0, 1.0) ** 1.5)
 
 
 def lip_upper_border(x):
@@ -89,7 +110,7 @@ def subdivide_detail(obj, eyes):
         p = np.array(co)
         if any(np.linalg.norm(p - c) < 0.029 and p[1] < c[1] for c in cs):
             return True
-        return (abs(p[0]) < 0.034 and MOUTH_Z - 0.022 < p[2] < NOSE_BASE_Z + 0.006 and p[1] < -0.05)
+        return (abs(p[0]) < 0.034 and MOUTH_Z - 0.022 < p[2] < NOSE_TIP_Z + 0.012 and p[1] < -0.05)
 
     edges = [e for e in bm.edges if inside(e.verts[0].co) and inside(e.verts[1].co)]
     bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=True, smooth=0.0)
@@ -130,11 +151,19 @@ def sculpt_face(obj):
     # --- brow, temples, cheeks ----------------------------------------------------
     s.bump(s.front(0.030, 1.621), F, (0.024, 0.030, 0.007, 0.012, 0.03, 0.03), 0.0024, mask=F, sym=True)
     s.bump(s.front(0.0, 1.620), F, (0.012, 0.012, 0.010, 0.014, 0.03, 0.03), 0.0012, mask=F)  # glabella
-    # high cheekbones with a soft hollow underneath
-    s.bump(s.front(0.051, 1.576), (0.6, -1, 0.1), (0.022, 0.026, 0.014, 0.012, 0.03, 0.03), 0.0026,
+    # high, defined cheekbones: the zygoma under the outer eye, running back
+    # towards the ear, and a soft rounded "apple" under the eye
+    s.bump(s.front(0.052, 1.574), (0.7, -1, 0.1), (0.018, 0.024, 0.011, 0.010, 0.03, 0.03), 0.0024,
            mask=(0.6, -1, 0), sym=True)
-    s.bump(s.front(0.047, 1.548), (0.6, -1, 0), (0.018, 0.020, 0.016, 0.012, 0.03, 0.03), -0.0018,
-           mask=(0.6, -1, 0), sym=True)
+    s.bump(s.front(0.034, 1.566), F, (0.014, 0.014, 0.010, 0.009, 0.03, 0.03), 0.0010, mask=F, sym=True)
+    s.commit()
+    # broad, shallow hollow below the cheekbone so the cheek turns in towards
+    # the jaw instead of puffing out
+    for sx in (1, -1):
+        c = surface_out(s, sx * 0.049, -0.026, 1.550)
+        s.bump(c, (sx * 0.8, -1, 0), (0.020, 0.020, 0.011, 0.012, 0.03, 0.03), -0.0017, along="normal",
+               mask=(sx * 0.8, -1, 0), mask_min=0.0)
+    s.commit(smooth_iters=2)
     # shallow eye sockets; the face mask already sets the eyes back under the
     # brow, and conform_eyelids wraps the lids onto the eyeballs (a deep carve
     # here would stretch the lid mesh and open the eyes too wide)
@@ -142,17 +171,14 @@ def sculpt_face(obj):
            power=2.0, mask=F, mask_min=-0.4, sym=True, up=(0.2, 0, 1))
     s.commit(smooth_iters=1)
 
-    # --- nose: straight bridge, soft lower-nose volume, slightly upturned tip -------
-    nose = [s.front(0.0, z) for z in (1.606, 1.590, 1.568, NOSE_TIP_Z + 0.002)]
-    s.ridge(nose, [0.0068, 0.0076, 0.0090, 0.0100], [0.0010, 0.0032, 0.0076, 0.0148],
-            direction=F, mask=F, power=1.8)
-    s.commit()
-    s.bump(s.front(0.0, NOSE_BASE_Z + 0.0065), F, (0.0115, 0.0115, 0.0065, 0.0085, 0.04, 0.04), 0.0038,
-           power=1.8, mask=F)                                                                 # lower nose
-    s.bump(s.front(0.0, NOSE_TIP_Z), (0, -1, 0.35), (0.0080, 0.0080, 0.0068, 0.0076, 0.04, 0.04), 0.0060,
-           power=1.6, mask=F)                                                                 # rounded tip
-    s.bump(s.front(0.0088, NOSE_BASE_Z + 0.0045), (0.4, -1, 0), (0.0052, 0.0055, 0.0050, 0.0060, 0.04, 0.04),
-           0.0026, mask=(0.3, -1, 0), sym=True)                                               # alae
+    # --- nose: slim straight bridge, round slightly upturned tip, tucked wings -----
+    front = (s.co[:, 1] < -0.05) & (s.nor @ np.array(F) > 0.2)
+    s.co[:, 1] -= nose_height(s.co[:, 0], s.co[:, 2]) * front
+    s.commit(smooth_iters=1)
+    for sx in (1, -1):  # soft crease where the wings meet the cheek
+        crease = [s.front(sx * x, z) for x, z in ((0.0112, NOSE_BASE_Z + 0.0095), (0.0160, NOSE_BASE_Z + 0.0055),
+                                                  (0.0165, NOSE_BASE_Z + 0.0010), (0.0128, NOSE_BASE_Z - 0.0022))]
+        s.ridge(crease, [0.0016] * 4, [-0.0004, -0.0007, -0.0007, -0.0004], mask=F)
     s.commit()
     # nostrils: only dent the underside of the nose, invisible from the front
     s.bump(s.front(0.0050, NOSE_BASE_Z + 0.0025) + [0, 0.004, 0], (0, 0, -1),
@@ -186,11 +212,38 @@ def sculpt_face(obj):
     xm = np.linspace(-hw, hw, 9)
     s.ridge([s.front(x, mz + mouth_line(x)) for x in xm], [0.0015] * len(xm), [-0.0018] * len(xm), mask=F)
     s.ball(s.front(hw + 0.0016, mz + 0.0013), 0.0036, -0.0009, mask=F, sym=True)
-    s.groove(s.front(-0.010, mz - 0.0150), s.front(0.010, mz - 0.0150), 0.0050, -0.0006, mask=F)  # sulcus
+    s.groove(s.front(-0.010, mz - 0.0150), s.front(0.010, mz - 0.0150), 0.0050, -0.0008, mask=F)  # sulcus
+    s.commit(smooth_iters=1)
+
+    # --- chin and jaw line -------------------------------------------------------------
+    # chin pad pushed forward and up, so the small chin points up at the front
+    s.bump(s.front(0.0, 1.5055), (0, -1, 0.55), (0.0105, 0.0105, 0.0085, 0.0080, 0.03, 0.03), 0.0040,
+           power=1.6, mask=(0, -1, -0.3))
+    # crisp jaw line from the chin to just under the ear lobe, with a slight
+    # undercut below it so the edge reads against the neck
+    from .skull import JAW_ANGLE, RAMUS_TOP
+    for sx in (1, -1):
+        jaw = [(0.012, -0.068, 1.5015), (0.024, -0.047, 1.5070), (0.037, -0.020, 1.5185),
+               (JAW_ANGLE[0], JAW_ANGLE[1], JAW_ANGLE[2]), (RAMUS_TOP[0] - 0.001, RAMUS_TOP[1] - 0.004, 1.556)]
+        edge = [surface_out(s, sx * x, y, z) for x, y, z in jaw]
+        s.ridge(edge, [0.0070, 0.0080, 0.0085, 0.0085, 0.0070], [0.0006, 0.0010, 0.0011, 0.0010, 0.0003])
     s.commit(smooth_iters=1)
 
     conform_eyelids(s, eyes)
     return s, eyes
+
+
+def surface_out(s, x, y, z, direction=None):
+    """Surface point near (x, y, z): cast from inside the head outwards (sideways
+    and to the front by default)."""
+    p = np.array([x, y, z], dtype=np.float64)
+    if direction is None:
+        d = np.array([x, min(y, 0.0) - 0.010, 0.0])
+        d /= np.linalg.norm(d) + 1e-9
+    else:
+        d = np.asarray(direction, dtype=np.float64)
+    hit = s.surface(p - d * 0.03, d, fallback=p)
+    return hit if np.linalg.norm(hit - p) < 0.02 else p
 
 
 def conform_eyelids(s, eyes):
@@ -210,7 +263,10 @@ def conform_eyelids(s, eyes):
         r = np.linalg.norm(rel, axis=1)
         lid_th = 0.0017 + 0.0012 * smoothstep(0.0, 0.006, -d_edge)
         target = np.where(inside, EYE_R - 0.0020, EYE_R + lid_th)
-        falloff = np.clip(1.0 - region, 0.0, 1.0) ** 0.6
+        # full effect on the lids only (up to ~3.5 mm from the opening), fading
+        # out smoothly so the cheek under the eye keeps its own shape (no bags,
+        # no ring-shaped crease where the wrap ends)
+        falloff = smoothstep(0.0100, 0.0035, -d_edge) * smoothstep(1.0, 0.4, region)
         new_r = np.where(inside, np.minimum(r, target), r + (target - r) * falloff)
         new_r = np.where(cand, new_r, r)
         scale = np.where(r > 1e-9, new_r / r, 1.0)
@@ -238,11 +294,52 @@ def conform_eyelids(s, eyes):
 # ---------------------------------------------------------------------------
 # Separate head parts
 # ---------------------------------------------------------------------------
-def build_eyes(eyes, mat, col):
+def eyeball_mesh(n_u=48):
+    """Sphere of radius EYE_R around the gaze axis (-Y) with rings on the pupil
+    and iris edges. Returns verts, faces and a part index per face
+    (0 sclera, 1 iris, 2 pupil)."""
+    tp, ti = math.asin(PUPIL_R / EYE_R), math.asin(IRIS_R / EYE_R)
+    rings = np.concatenate([np.linspace(0, tp, 4)[1:], np.linspace(tp, ti, 6)[1:],
+                            np.linspace(ti, np.pi, 22)[1:-1]])
+    phi = np.linspace(0, 2 * np.pi, n_u, endpoint=False)
+    verts = [(0.0, -EYE_R, 0.0)]
+    for th in rings:
+        r = EYE_R * math.sin(th)
+        verts += [(r * math.cos(p), -EYE_R * math.cos(th), r * math.sin(p)) for p in phi]
+    verts.append((0.0, EYE_R, 0.0))
+    faces, part = [], []
+
+    def kind(th):
+        return 2 if th < tp else (1 if th < ti else 0)
+
+    for j in range(n_u):
+        faces.append([0, 1 + j, 1 + (j + 1) % n_u])
+        part.append(kind(rings[0] / 2))
+    for i in range(len(rings) - 1):
+        a, b = 1 + i * n_u, 1 + (i + 1) * n_u
+        for j in range(n_u):
+            j1 = (j + 1) % n_u
+            faces.append([a + j, b + j, b + j1, a + j1])
+            part.append(kind((rings[i] + rings[i + 1]) / 2))
+    last, top = 1 + (len(rings) - 1) * n_u, len(verts) - 1
+    for j in range(n_u):
+        faces.append([top, last + (j + 1) % n_u, last + j])
+        part.append(0)
+    return np.array(verts), faces, np.array(part)
+
+
+def build_eyes(eyes, mats, col):
+    """mats: (sclera, iris, pupil) materials. All three share the procedural
+    eye shader; the separate slots only give the Solid viewport its colours."""
+    v, f, part = eyeball_mesh()
     objs = []
     for side, c in zip(("L", "R"), eyes):
-        v, f = L.ellipsoid((0, 0, 0), (EYE_R, EYE_R, EYE_R), rot=L.rot_xyz(90, 0, 0), n_u=32, n_v=20)
-        obj = new_mesh_object(f"Eye.{side}", v, f, col, material=mat)
+        obj = new_mesh_object(f"Eye.{side}", v, f, col, material=mats[0])
+        for m in mats[1:]:
+            obj.data.materials.append(m)
+        obj.data.polygons.foreach_set("material_index", part.astype(np.int32))
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
         obj.location = Vector(c)
         objs.append(obj)
     return objs
@@ -349,7 +446,10 @@ def build_eyelashes(eyes, mat, col):
 # ---------------------------------------------------------------------------
 # Skin colour (vertex colour attribute used by the skin material)
 # ---------------------------------------------------------------------------
-def paint_skin(obj, eyes, base, lips, dark):
+def paint_skin(obj, eyes, base, lips, dark, lip_material=None):
+    """Paint the SkinColor / Gloss vertex colours. With `lip_material` the lip
+    faces also get their own material slot (same shader), so the lip colour
+    shows in the Solid viewport too."""
     me = obj.data
     co = get_co(me)
     col = np.tile(np.array(base[:3]), (len(co), 1))
@@ -407,4 +507,15 @@ def paint_skin(obj, eyes, base, lips, dark):
     attr.data.foreach_set("color", rgba.ravel())
     g = me.color_attributes.get("Gloss") or me.color_attributes.new("Gloss", "FLOAT_COLOR", "POINT")
     g.data.foreach_set("color", np.repeat(np.clip(gloss, 0, 1)[:, None], 4, axis=1).astype(np.float32).ravel())
+    me.color_attributes.active_color = attr
+    if lip_material is not None:
+        if lip_material.name not in me.materials:
+            me.materials.append(lip_material)
+        slot = list(me.materials).index(lip_material)
+        idx = np.zeros(len(me.polygons), dtype=np.int32)
+        me.polygons.foreach_get("material_index", idx)
+        for poly in me.polygons:
+            if np.mean(lipmask[list(poly.vertices)]) > 0.5:
+                idx[poly.index] = slot
+        me.polygons.foreach_set("material_index", idx)
     return attr

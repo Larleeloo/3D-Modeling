@@ -65,8 +65,9 @@ def build(args):
     body_obj, rig = body.build_body(settings, mats["skin"], c_body)
     sculpt.sculpt_body(body_obj, rig)
     sf, eye_centres = head.sculpt_face(body_obj)
-    head.paint_skin(body_obj, eye_centres, config.PALETTE["skin"], config.EXTRA["lips"], (0.10, 0.03, 0.03, 1))
-    head.build_eyes(eye_centres, mats["eye"], c_body)
+    head.paint_skin(body_obj, eye_centres, config.PALETTE["skin"], config.EXTRA["lips"], (0.10, 0.03, 0.03, 1),
+                    lip_material=mats["lips"])
+    head.build_eyes(eye_centres, (mats["eye"], mats["eye_iris"], mats["eye_pupil"]), c_body)
     for side in ("L", "R"):
         ear = head.build_ear(side, mats["skin"], c_body)
         util.fill_color_attribute(ear, "SkinColor", config.PALETTE["skin"])
