@@ -6,7 +6,7 @@ unchanged. Because it runs after draping, clothing, hair and the un-simulated
 cloth patterns are warped identically and stay fitted.
 """
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 from .util import get_co, log, set_co, smoothstep
 
@@ -38,10 +38,12 @@ def stretch_legs(objects, d, height):
         if np.allclose(mw, np.eye(4)):
             set_co(o.data, warp_points(get_co(o.data), d, height))
             continue
-        # objects with a transform (eyes): move the origin, scale via the object so
-        # object-space shading (the iris) is unaffected
-        old = o.matrix_world.translation.copy()
-        new_loc = warp_points(np.array(old)[None, :], d, height)[0]
+        # objects with a transform (eyes, moved ears): move the object by where
+        # its geometry goes (not its origin, which may be far from it) and scale
+        # via the object, so object-space shading (the iris) is unaffected
+        co = get_co(o.data)
+        ref = mw[:3, :3] @ ((co.min(0) + co.max(0)) / 2) + mw[:3, 3] if len(co) else mw[:3, 3]
+        new_ref = warp_points(ref[None, :], d, height)[0]
         s = height / (height + d)
-        o.matrix_world = (Matrix.Translation(new_loc) @ Matrix.Scale(s, 4)
-                          @ Matrix.Translation(-old) @ o.matrix_world)
+        o.matrix_world = (Matrix.Translation(Vector(new_ref)) @ Matrix.Scale(s, 4)
+                          @ Matrix.Translation(Vector(-ref)) @ o.matrix_world)
