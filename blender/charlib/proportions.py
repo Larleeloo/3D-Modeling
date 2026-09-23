@@ -19,7 +19,7 @@ from mathutils import Matrix, Vector
 from .util import get_co, log, set_co, smoothstep
 
 LEG_Z0, LEG_Z1 = 0.05, 0.82   # leg warp band: ankles .. crotch
-NECK_Z0, NECK_Z1 = 1.39, 1.475  # the torso lift fades out over the neck
+NECK_Z0, NECK_Z1 = 1.40, 1.50   # the torso lift fades out over the neck (below the chin)
 
 
 def lift_weight(z):

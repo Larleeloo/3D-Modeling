@@ -35,7 +35,7 @@ TORSO_Z0, TORSO_Z1 = 0.785, 1.480
 # proportions.lift_torso later raises the torso by TORSO_LIFT relative to the
 # head (shorter neck, longer legs).
 # Landmarks: crotch 0.80 | hip (widest) 0.87 | iliac crest 0.975 | navel 1.075
-#            waist 1.11 | underbust 1.20 | bust 1.27 | armpit 1.31 | shoulder 1.36
+#            waist 1.11 | underbust 1.20 | bust 1.27 | armpit 1.33 | shoulder 1.39
 # z, hw, front, back, exponent, cy(front offset)
 TORSO_TABLE = [
     (0.785, 0.040, 0.026, 0.030, 2.0, 0.000),
@@ -54,15 +54,19 @@ TORSO_TABLE = [
     (1.300, 0.128, 0.090, 0.097, 2.3, 0.003),
     # the shoulders are part of the torso: the sections widen above the armpit
     # into rounded shoulder caps, so chest, shoulder and back are one surface
-    (1.320, 0.137, 0.086, 0.094, 2.3, 0.001),
-    (1.340, 0.150, 0.080, 0.089, 2.3, 0.000),
-    (1.358, 0.153, 0.071, 0.082, 2.3, -0.002),
-    (1.376, 0.141, 0.062, 0.074, 2.2, -0.004),
-    (1.393, 0.121, 0.055, 0.066, 2.2, -0.006),
-    (1.408, 0.097, 0.050, 0.060, 2.1, -0.007),
-    (1.420, 0.077, 0.046, 0.054, 2.1, -0.008),
-    (1.432, 0.060, 0.045, 0.050, 2.0, -0.007),
-    (1.445, 0.050, 0.044, 0.043, 2.0, -0.006),
+    (1.325, 0.134, 0.085, 0.093, 2.3, 0.002),
+    (1.348, 0.143, 0.076, 0.086, 2.3, 0.000),
+    (1.367, 0.151, 0.066, 0.078, 2.3, -0.002),
+    (1.385, 0.152, 0.058, 0.070, 2.3, -0.003),
+    # shoulder tops only a little below the pit of the neck, a short, gently
+    # concave trapezius slope into the neck (low, sloping shoulders make the
+    # neck look long)
+    (1.400, 0.141, 0.053, 0.063, 2.2, -0.005),
+    (1.412, 0.121, 0.049, 0.058, 2.2, -0.006),
+    (1.422, 0.097, 0.046, 0.054, 2.1, -0.007),
+    (1.431, 0.076, 0.045, 0.050, 2.1, -0.007),
+    (1.439, 0.060, 0.0445, 0.046, 2.0, -0.007),
+    (1.449, 0.050, 0.044, 0.042, 2.0, -0.006),
     (1.465, 0.045, 0.036, 0.034, 2.0, -0.007),
     (1.480, 0.042, 0.030, 0.029, 2.0, -0.008),
 ]
@@ -130,7 +134,7 @@ PALM_STATIONS = [  # hw = thickness (lateral), f/b = width (front/back)
 # Relaxed natural stance: arms hang down beside the body (just clear of the
 # ribcage), elbows slightly bent, palms towards the thighs; low, sloped
 # shoulders.
-SHOULDER = np.array([0.130, 0.028, 1.338])
+SHOULDER = np.array([0.130, 0.028, 1.362])
 UPPER_ARM_LEN, FOREARM_LEN, PALM_LEN = 0.285, 0.245, 0.094
 ARM_ABDUCTION, FOREARM_ABDUCTION, ELBOW_FLEX = 14.0, 10.0, 12.0
 ARM_BACK = 0.0        # (negative: forwards) the arms hang straight down at the side
@@ -158,7 +162,7 @@ def arm_geometry():
 def build_torso(offset=0.0):
     st = _table_to_stations(TORSO_TABLE, TORSO_Z0, TORSO_Z1)
     cps = [(0, 0.000, TORSO_Z0), (0, 0.000, 1.0), (0, 0.004, 1.25), (0, 0.024, TORSO_Z1)]
-    return L.loft_stations(cps, st, n_rings=70, ring_n=64, offset=offset)
+    return L.loft_stations(cps, st, n_rings=110, ring_n=64, offset=offset)
 
 
 def build_arm(offset=0.0):

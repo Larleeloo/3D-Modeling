@@ -426,9 +426,9 @@ def sculpt_body(obj, rig):
     _glutes(s)
 
     # Collarbones (soft ridge with a hollow below) and the pit of the neck.
-    s.groove(s.front(0.018, 1.432) + [0, 0.004, 0], s.front(0.118, 1.410) + [0, 0.004, 0],
+    s.groove(s.front(0.018, 1.432) + [0, 0.004, 0], s.front(0.118, 1.428) + [0, 0.004, 0],
              0.015, 0.0020, mask=(0, -1, 0.3), sym=True)
-    s.groove(s.front(0.028, 1.410), s.front(0.105, 1.392), 0.015, -0.0012, mask=(0, -1, 0.3), sym=True)
+    s.groove(s.front(0.028, 1.412), s.front(0.105, 1.408), 0.015, -0.0012, mask=(0, -1, 0.3), sym=True)
     s.ball(s.front(0.0, 1.440), 0.017, -0.0024, mask=(0, -1, 0.2))
 
     # Abdomen: soft and feminine - navel, a faint centre line, a gentle lower
@@ -441,7 +441,8 @@ def sculpt_body(obj, rig):
     # Back: soft spine groove, shoulder blades, lower back dimples.
     # the spine groove is shallow between the shoulder blades and deepens over
     # the lower back, between the two long columns of the back muscles
-    s.groove(s.back(0.0, 1.380), s.back(0.0, 1.200), 0.013, -0.0010, mask=(0, 1, 0))
+    s.ridge([s.back(0.0, 1.370), s.back(0.0, 1.310), s.back(0.0, 1.200)], [0.010, 0.013, 0.013],
+            [0.0, -0.0010, -0.0010], mask=(0, 1, 0))
     s.ridge([s.back(0.0, 1.230), s.back(0.0, 1.110), s.back(0.0, 0.990)], [0.016, 0.020, 0.017],
             [-0.0010, -0.0030, -0.0014], mask=(0, 1, 0))
     for sx in (1, -1):
