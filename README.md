@@ -15,7 +15,7 @@ output/screenshots/00_feedback_sheet.png   <- upload this for review
 | Collection | Contents |
 |---|---|
 | `TieflingRogue/Body` | Body (voxel-fused lofted anatomy + procedural sculpt, vertex-painted skin), eyes, pointed ears, eyebrows, ridged horns, tail |
-| `TieflingRogue/Hair` | Long wavy hair made of ~480 mesh clumps, plus a scalp cap |
+| `TieflingRogue/Hair` | `Hair`: ~23k strands of soft wavy hair (Blender hair curves) grouped into wavy locks; `HairBase`: mesh ribbons along the guide strands as a dense underlayer / mesh fallback; `HairCap`: scalp shell |
 | `TieflingRogue/Clothing` | Laced crop top (with straps, lacing and a bow), shorts with fringed hems, belt with a brass O-ring buckle and tongue, tattered hip skirt, frilled arm bands, bracers / fingerless gloves, knee boots with folded cuffs, laces and soles |
 | `Props` | Backpack (body, flap, pockets, bedroll, red cloth, straps, lantern), bedroll, spare belt with rings, coin purse and coins, satchel, map, belt pouch, lanterns, potion, dagger, drinking horn |
 | `Reference` | 1.83 m grey mannequin for the scale shot (excluded from the view layer by default) |
@@ -136,9 +136,9 @@ labels are stable between builds so comments can refer to them.
 | `blender/charlib/body.py` | Body proportions: cross-section tables for torso, arms, legs, feet, hands; pose (A-pose angles) |
 | `blender/charlib/skull.py` | Head and neck masses: cranium, forehead, lofted face mask (`FACE_MASK` widths/depths), muzzle, jaw, chin, neck and neck cords |
 | `blender/charlib/sculpt.py` | Breasts, glutes, abs, collarbones, knees (displacement kernels) |
-| `blender/charlib/head.py` | Facial features on top of the skull: eye size/tilt (`ALMOND_*`, `CAT_TILT`), nose, lips, brows (`BROW_CTRL`), lashes, liner and skin painting, ears |
+| `blender/charlib/head.py` | Facial features on top of the skull: eye size, spacing and tilt (`EYE_*`, `IRIS_R`, `ALMOND_*`, `CAT_TILT`), nose (`NOSE_*`), lips (`MOUTH_*`, `lip_upper_border`, `lip_lower_border`), brows (`BROW_CTRL`), lashes, liner, lip gloss and skin painting, ears |
 | `blender/charlib/horns_tail.py` | Horn and tail curves / thickness |
-| `blender/charlib/hair.py` | Hairline, part, length, waves, clump count/size |
+| `blender/charlib/hair.py` | Hairline, part, length, volume, waves (`WAVELENGTH`, `AMPLITUDE`, `WAVE_START_Z`, `GUIDES_PER_LOCK`), strand thickness; guide / strand counts are in `config.py` (`hair_clumps`, `hair_strands_per_guide`) |
 | `blender/charlib/garments.py` | Every garment pattern and its cloth settings |
 | `blender/charlib/cloth.py` | Cloth presets (leather, soft leather, fabric, paper) and the simulation runner |
 | `blender/charlib/props.py` | Gear & props |
@@ -155,5 +155,6 @@ labels are stable between builds so comments can refer to them.
   and calibrated against measurements of the reference's front and profile
   views; `04_face_vs_reference.png` shows the current match. Expressions
   still need a facial rig / shape keys.
-* Hair is a set of mesh clumps (game-style), not particle/curve hair.
+* Hair strands are Blender hair curves (render in EEVEE / Cycles / Workbench).
+  For a game-style mesh-only version hide `Hair` and keep `HairBase`.
 * Boots are closed-toe (the boot close-up on the sheet shows a closed toe).

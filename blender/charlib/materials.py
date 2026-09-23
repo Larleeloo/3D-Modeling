@@ -3,6 +3,8 @@
 Every material also sets `diffuse_color` so Workbench (solid) renders and the
 viewport show the palette colour.
 """
+import math
+
 import bpy
 
 from .config import EXTRA, PALETTE
@@ -105,12 +107,23 @@ def skin_material():
     attr.layer_name = "SkinColor"
     attr.location = (-400, 200)
     nt.links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
+    # lips are glossier: roughness = 0.48 - 0.24 * Gloss
+    gloss = nt.nodes.new("ShaderNodeVertexColor")
+    gloss.layer_name = "Gloss"
+    bw = nt.nodes.new("ShaderNodeRGBToBW")
+    nt.links.new(gloss.outputs["Color"], bw.inputs[0])
+    rough = nt.nodes.new("ShaderNodeMath")
+    rough.operation = "MULTIPLY_ADD"
+    rough.inputs[1].default_value = -0.24
+    rough.inputs[2].default_value = 0.48
+    nt.links.new(bw.outputs[0], rough.inputs[0])
+    nt.links.new(rough.outputs[0], bsdf.inputs["Roughness"])
     return mat
 
 
 def eye_material():
     """Sclera / hazel-green iris / pupil from object space (-Y is the gaze)."""
-    from .head import EYE_R
+    from .head import EYE_R, IRIS_R, PUPIL_R
     mat, nt, bsdf = _new_material("Eye")
     _set(bsdf, "Roughness", 0.08)
     _set(bsdf, ["Coat Weight", "Clearcoat"], 1.0)
@@ -126,15 +139,49 @@ def eye_material():
     cr.interpolation = "EASE"
     cr.elements[0].position = 0.0
     cr.elements[0].color = (0.80, 0.76, 0.74, 1)
-    cr.elements[1].position = 0.812
     cr.elements[1].color = (0.78, 0.73, 0.70, 1)
     # hazel-green iris: dark limbal ring, green body, golden-brown ring round the pupil
-    for pos, c in ((0.832, (0.04, 0.05, 0.02, 1)), (0.848, EXTRA["iris"]), (0.93, (0.30, 0.36, 0.13, 1)),
-                   (0.955, (0.36, 0.24, 0.08, 1)), (0.966, (0.02, 0.02, 0.02, 1)), (1.0, (0.0, 0.0, 0.0, 1))):
+    def at(radius):  # ramp position (cos of the angle from the gaze axis) for a radius on the eyeball
+        return math.cos(math.asin(min(radius / EYE_R, 1.0)))
+
+    limbus, pupil = at(IRIS_R), at(PUPIL_R)
+    cr.elements[1].position = at(IRIS_R + 0.0008)
+    for pos, c in ((limbus - 0.004, (0.04, 0.05, 0.02, 1)), (limbus + 0.006, EXTRA["iris"]),
+                   (at(PUPIL_R + 0.0022), (0.30, 0.36, 0.13, 1)), (at(PUPIL_R + 0.0006), (0.36, 0.24, 0.08, 1)),
+                   (pupil, (0.02, 0.02, 0.02, 1)), (1.0, (0.0, 0.0, 0.0, 1))):
         cr.elements.new(pos).color = c
     nt.links.new(norm.outputs[0], ramp.inputs["Fac"])
     nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
     mat.diffuse_color = (0.85, 0.82, 0.8, 1)
+    return mat
+
+
+def hair_strand_material():
+    """Strand hair (Curves): darker roots, warmer lighter tips, per-strand variation."""
+    mat, nt, bsdf = _new_material("Hair_Strands")
+    _set(bsdf, "Roughness", 0.38)
+    _set(bsdf, ["Specular IOR Level", "Specular"], 0.45)
+    info = nt.nodes.new("ShaderNodeHairInfo")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    cr = ramp.color_ramp
+    cr.elements[0].position = 0.0
+    cr.elements[0].color = (0.030, 0.014, 0.009, 1)
+    cr.elements[1].position = 1.0
+    cr.elements[1].color = (0.24, 0.105, 0.052, 1)
+    cr.elements.new(0.35).color = (0.075, 0.034, 0.020, 1)
+    nt.links.new(info.outputs["Intercept"], ramp.inputs["Fac"])
+    # per-strand brightness variation 0.75 .. 1.25
+    rnd = nt.nodes.new("ShaderNodeMath")
+    rnd.operation = "MULTIPLY_ADD"
+    rnd.inputs[1].default_value = 0.5
+    rnd.inputs[2].default_value = 0.75
+    nt.links.new(info.outputs["Random"], rnd.inputs[0])
+    mix = nt.nodes.new("ShaderNodeVectorMath")
+    mix.operation = "SCALE"
+    nt.links.new(ramp.outputs["Color"], mix.inputs[0])
+    nt.links.new(rnd.outputs[0], mix.inputs["Scale"])
+    nt.links.new(mix.outputs["Vector"], bsdf.inputs["Base Color"])
+    mat.diffuse_color = PALETTE["hair"]
     return mat
 
 
@@ -162,7 +209,9 @@ def build_materials():
     m["skin"] = skin_material()
     m["eye"] = eye_material()
     m["horn"] = horn_material()
-    m["hair"] = principled("Hair", PALETTE["hair"], roughness=0.55, specular=0.3, bump=0.3, bump_scale=300)
+    m["hair"] = hair_strand_material()
+    m["hair_base"] = principled("Hair_Base", (0.055, 0.026, 0.016, 1.0),
+                                roughness=0.55, specular=0.3, bump=0.3, bump_scale=300)
     m["brow"] = principled("Eyebrow", (0.045, 0.024, 0.017, 1), roughness=0.7)
     m["leather_dark"] = principled("Leather_Dark", PALETTE["leather_dark"], roughness=0.62, bump=0.35, bump_scale=180)
     m["leather_taupe"] = principled("Leather_Taupe", PALETTE["leather_taupe"], roughness=0.66, bump=0.35, bump_scale=180)

@@ -24,6 +24,14 @@ def stretch_legs(objects, d, height):
         return
     log(f"proportions: legs +{d * 100:.1f} cm (height kept at {height:.3f} m)")
     for o in objects:
+        if o.type == "CURVES":  # strand hair
+            cv = o.data
+            pos = np.empty(len(cv.points) * 3, dtype=np.float32)
+            cv.position_data.foreach_get("vector", pos)
+            pos = warp_points(pos.reshape(-1, 3), d, height).astype(np.float32)
+            cv.position_data.foreach_set("vector", pos.ravel())
+            cv.update_tag()
+            continue
         if o.type != "MESH":
             continue
         mw = np.array(o.matrix_world)

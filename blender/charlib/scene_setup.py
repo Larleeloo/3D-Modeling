@@ -76,6 +76,16 @@ def studio_lights(col, center=(0, 0, 0.95), scale=1.0):
     return lights
 
 
+def configure_hair_render(scene):
+    """Strand hair drawn as camera-facing strips, subdivided once for smooth waves."""
+    for attr, val in (("hair_type", "STRIP"), ("hair_subdiv", 1)):
+        if hasattr(scene.render, attr):
+            try:
+                setattr(scene.render, attr, val)
+            except (TypeError, ValueError):
+                pass
+
+
 def setup_scene():
     scene = bpy.context.scene
     col = collection("Studio")
@@ -90,6 +100,7 @@ def setup_scene():
     cam.rotation_euler = look_rotation(Vector((0, 0, 0.95)) - cam.location).to_euler()
     scene.camera = cam
     set_engine(scene, "EEVEE")
+    configure_hair_render(scene)
     scene.render.resolution_x = 1080
     scene.render.resolution_y = 1920
     # Standard keeps the palette colours true (AgX/Filmic desaturate them)

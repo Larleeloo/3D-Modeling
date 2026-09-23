@@ -93,12 +93,13 @@ class BuildSettings:
     voxel_body: float = 0.0032     # body union remesh resolution
     voxel_proxy: float = 0.008     # collision / garment shell resolution
     sim_scale: float = 1.0         # multiplies cloth frame counts
-    hair_clumps: int = 460
+    hair_clumps: int = 600          # hair guides (each also a ribbon in the underlayer)
+    hair_strands_per_guide: int = 36
     props: bool = True
 
     @classmethod
     def make(cls, quick=False, seed=7, props=True):
         if quick:
             return cls(quick=True, seed=seed, voxel_body=0.006, voxel_proxy=0.011,
-                       sim_scale=0.5, hair_clumps=200, props=props)
+                       sim_scale=0.5, hair_clumps=220, hair_strands_per_guide=10, props=props)
         return cls(seed=seed, props=props)

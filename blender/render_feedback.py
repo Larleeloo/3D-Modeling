@@ -47,7 +47,7 @@ DETAILS = [  # label, objects, azimuth, elevation
     ("BOOT DETAIL", ["Boot.L", "BootCuff.L", "BootSole.L", "BootLaces.L"], 25, 10),
     ("TAIL DETAIL", ["Tail"], 110, 5),
     ("HORN DETAIL", ["Horn.L", "Ear.L"], 75, 10),
-    ("HAIR BACK", ["Hair", "HairCap"], 180, 10),
+    ("HAIR BACK", ["HairBase", "HairCap"], 180, 10),
     ("HAND DETAIL", ["Bracer.L"], 35, 5),
 ]
 
@@ -93,6 +93,7 @@ class Shooter:
     # -- engine ---------------------------------------------------------------
     def _configure_engine(self):
         sc = self.scene
+        scene_setup.configure_hair_render(sc)
         sc.render.film_transparent = False
         sc.render.image_settings.file_format = "PNG"
         sc.render.image_settings.color_mode = "RGB"

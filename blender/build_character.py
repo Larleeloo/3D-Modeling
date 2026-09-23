@@ -83,7 +83,7 @@ def build(args):
 
     # --- hair ------------------------------------------------------------------
     hair_bvh = util.bvh_from_objects([body_obj, clothes["Top"]])
-    hair.build_hair(hair_bvh, body_obj, settings, mats["hair"], c_hair)
+    hair.build_hair(hair_bvh, body_obj, settings, mats, c_hair)
 
     # --- proportions (legs), applied to everything that belongs to the character --
     warp = list(root.all_objects) + list(c_pat.all_objects) + list(c_sim.all_objects)

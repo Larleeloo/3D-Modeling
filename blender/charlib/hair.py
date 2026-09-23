@@ -1,14 +1,24 @@
-"""Long wavy hair built from flattened mesh clumps plus a scalp cap.
+"""Long, soft wavy hair: strand hair (Blender hair curves) over a mesh underlayer.
 
-Each clump is grown from a root on the scalp: it starts along the hair flow
-(swept back from the forehead, away from a slight side part), bends under
-gravity, and is pushed out of the body so it rests on the head, shoulders and
-back. A wave pattern is then layered on and the path is swept into a tapered,
-flattened tube. Strands are routed behind the pointed ears.
+1. Guides - ~600 paths grown from roots on the scalp: they start along the
+   hair flow (swept back from the forehead, away from a slight side part),
+   bend under gravity, are pushed out of the body so they rest on the head,
+   shoulders and back, and are routed behind the pointed ears. Strands that
+   start further "upstream" float a little higher so they lie on top.
+2. Locks - guides are grouped into locks (Voronoi cells on the scalp). Each
+   lock shares one soft S-wave (wavelength, phase, amplitude) with a slight
+   3D twist, so neighbouring strands wave together as in the reference. The
+   waves start below ear level; the top of the head stays smooth.
+3. Strands - every guide spawns child strands that fan out from the root,
+   spread through the lengths and gather again towards the tips (clumping),
+   with small individual variation. They are written to a Curves object.
+4. Underlayer - the guides are also swept into flat ribbons (mesh) in a
+   darker tone, which gives the strands a dense backing and a mesh fallback.
 """
 import math
 
 import bmesh
+import bpy
 import numpy as np
 from mathutils import Vector
 
@@ -22,6 +32,13 @@ _HAIRLINE_AZ = [0, 30, 60, 90, 115, 145, 180]
 _HAIRLINE_EL = [30, 27, 20, 14, -12, -34, -42]
 # approximate ear obstacles (centre, radii) - strands are pushed behind them
 EAR_BOXES = [(np.array([0.084, 0.038, 1.614]), np.array([0.032, 0.036, 0.078]))]
+
+WAVE_START_Z = 1.575        # waves begin below about ear level
+WAVELENGTH = (0.110, 0.150)  # per lock, metres
+AMPLITUDE = (0.016, 0.026)   # per lock, metres (grows a little towards the tips)
+GUIDES_PER_LOCK = 8
+STRAND_RADIUS = (0.00032, 0.00009)  # root, tip
+STRAND_POINTS = 24
 
 
 def _az_el(d):
@@ -67,14 +84,16 @@ def _push_behind_ears(p):
     return p
 
 
+# ---------------------------------------------------------------------------
+# Guides
+# ---------------------------------------------------------------------------
 def grow_strand(bvh, root, normal, side, el, rs, length, clearance, front_lock):
-    """Grow one clump path. `clearance` is the height it floats above the body
-    once away from the root (upstream strands float higher so they lie on top)."""
+    """Grow one guide path. `clearance` is the height it floats above the body
+    once away from the root (upstream guides float higher so they lie on top)."""
     n_seg = 56
     seg = length / n_seg
-    # initial flow direction
-    back_sweep = np.array([side * 0.22, 0.92, 0.22])
-    fall = np.array([side * 0.25, 0.35, -0.9])
+    back_sweep = np.array([side * 0.30, 0.92, 0.22])
+    fall = np.array([side * 0.40, 0.35, -0.9])
     k = smoothstep(5.0, 30.0, el)
     d0 = back_sweep * k + fall * (1 - k)
     if front_lock:
@@ -105,44 +124,53 @@ def grow_strand(bvh, root, normal, side, el, rs, length, clearance, front_lock):
     return np.array(pts)
 
 
-def add_waves(bvh, pts, rs, amp=0.017, wavelength=0.15, clearance=0.004):
-    n = len(pts)
-    seglen = np.linalg.norm(np.diff(pts, axis=0), axis=1)
-    s = np.concatenate([[0], np.cumsum(seglen)])
+def surface_frames(bvh, pts):
+    """Tangent, side (across the hair, along the body surface) and outward normal."""
     T = L.tangents(pts)
-    phase = rs.uniform(0, 2 * np.pi)
-    wl = wavelength * rs.uniform(0.85, 1.2)
-    a = amp * smoothstep(0.10, 0.32, s) * rs.uniform(0.7, 1.15)
+    S = np.zeros_like(pts)
+    N = np.zeros_like(pts)
+    for i, p in enumerate(pts):
+        _, nor, _, _ = bvh.find_nearest(Vector(p))
+        n = np.array(nor) if nor is not None else np.array([0, 1.0, 0])
+        n = n - T[i] * np.dot(n, T[i])
+        n /= np.linalg.norm(n) + 1e-9
+        N[i] = n
+        S[i] = np.cross(T[i], n)
+    return T, S, N
+
+
+def arc_length(pts):
+    return np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+
+
+def add_volume(bvh, pts, clearance, rs):
+    """Let the lengths fan out and lift away from the back below the neck, so
+    the hair falls as a full mass across the shoulder blades (reference back view)."""
     out = pts.copy()
-    for i in range(n):
-        loc, nor, _, _ = bvh.find_nearest(Vector(pts[i]))
-        nrm = np.array(nor) if nor is not None else np.array([0, 1.0, 0])
-        side = np.cross(T[i], nrm)
-        side /= np.linalg.norm(side) + 1e-9
-        w = math.sin(2 * np.pi * s[i] / wl + phase)
-        out[i] = pts[i] + side * a[i] * w + nrm * a[i] * 0.35 * abs(w)
+    w = smoothstep(1.47, 1.28, pts[:, 2])            # 0 above the neck -> 1 by the shoulder blades
+    horiz = pts[:, :2] - np.array([0.0, 0.03])
+    horiz /= np.linalg.norm(horiz, axis=1)[:, None] + 1e-9
+    spread = 0.030 * rs.uniform(0.7, 1.2)
+    out[:, 0] += horiz[:, 0] * spread * w * (0.6 + 0.4 * np.abs(horiz[:, 0]))
+    out[:, 1] += horiz[:, 1] * spread * w * 0.6
+    for i in range(len(out)):
         out[i], _ = _push_out(bvh, out[i], clearance)
     return out
 
 
-def clump_mesh(bvh, pts, width, thick):
-    n = len(pts)
-    T = L.tangents(pts)
-    X = np.zeros_like(pts)
-    Y = np.zeros_like(pts)
-    for i in range(n):
-        loc, nor, _, _ = bvh.find_nearest(Vector(pts[i]))
-        nrm = np.array(nor) if nor is not None else np.array([0, 1.0, 0])
-        nrm = nrm - T[i] * np.dot(nrm, T[i])
-        nrm /= np.linalg.norm(nrm) + 1e-9
-        Y[i] = nrm
-        X[i] = np.cross(T[i], nrm)
-    t = np.linspace(0, 1, n)
-    w = L.pchip([0, 0.10, 0.25, 0.6, 0.9, 1.0],
-                [width * 0.45, width * 0.80, width, width * 0.95, width * 0.5, width * 0.08], t)
-    th = L.pchip([0, 0.10, 0.3, 0.6, 1.0], [thick * 0.25, thick * 0.6, thick, thick * 1.1, thick * 0.3], t)
-    sec = {"hw": w, "f": th, "b": th, "e": np.full(n, 2.0), "cx": np.zeros(n), "cy": np.zeros(n)}
-    return L.loft(pts, X, Y, sec, ring_n=8, cap_start=True, cap_end=True)
+def wave_guide(bvh, pts, lock, clearance):
+    """Soft S-wave shared by every guide of a lock, starting below ear level."""
+    s = arc_length(pts)
+    below = np.nonzero(pts[:, 2] < WAVE_START_Z)[0]
+    s0 = s[below[0]] if len(below) else s[-1]
+    _, S, N = surface_frames(bvh, pts)
+    ramp = smoothstep(s0 - 0.02, s0 + 0.07, s) * (1.0 + 0.35 * np.clip((s - s0) / 0.4, 0, 1))
+    ang = 2 * np.pi * (s - s0) / lock["wavelength"] + lock["phase"]
+    a = lock["amplitude"] * ramp
+    out = pts + S * (a * np.sin(ang))[:, None] + N * (0.22 * a * (1 + np.cos(ang)))[:, None]
+    for i in range(len(out)):
+        out[i], _ = _push_out(bvh, out[i], clearance)
+    return out
 
 
 def scalp_roots(bvh, count):
@@ -157,8 +185,112 @@ def scalp_roots(bvh, count):
     return roots
 
 
+def make_locks(dirs, rs):
+    n_locks = max(8, len(dirs) // GUIDES_PER_LOCK)
+    centres = dirs[rs.choice(len(dirs), n_locks, replace=False)]
+    ids = np.argmax(dirs @ centres.T, axis=1)
+    locks = [dict(phase=rs.uniform(0, 2 * np.pi), wavelength=rs.uniform(*WAVELENGTH),
+                  amplitude=rs.uniform(*AMPLITUDE)) for _ in range(n_locks)]
+    return ids, locks
+
+
+def grow_guides(bvh, settings, rs):
+    roots = scalp_roots(bvh, settings.hair_clumps)
+    dirs = np.array([d for _, _, d in roots])
+    # "upstream" roots (front hairline / crown) lie on top of the hair they pass over
+    az_all, el_all = _az_el(dirs)
+    ups = el_all / 90.0 + 0.6 * np.cos(np.radians(az_all))
+    rank = np.argsort(np.argsort(ups)) / max(len(ups) - 1, 1)
+    lock_ids, locks = make_locks(dirs, rs)
+    guides = []
+    for (root, normal, d), rk, lid in zip(roots, rank, lock_ids):
+        az, el = _az_el(d)
+        side = 1.0 if root[0] > PART_X else -1.0
+        back = abs(az) > 110
+        length = rs.uniform(0.56, 0.66) if back else rs.uniform(0.48, 0.60)
+        # locks over the front of the shoulders start behind the ears so the
+        # pointed ears stay visible as in the reference
+        front_lock = (100 < abs(az) < 135) and el < 20 and rs.random() < 0.45
+        if front_lock:
+            length = rs.uniform(0.40, 0.50)
+        clearance = 0.003 + 0.010 * rk + rs.uniform(0.0, 0.002)
+        pts = grow_strand(bvh, root, normal, side, el, rs, length, clearance, front_lock)
+        pts = add_volume(bvh, pts, clearance, rs)
+        pts = wave_guide(bvh, pts, locks[lid], clearance)
+        pts, _ = L.smooth_path(pts, 60)
+        near_line = el - float(np.interp(abs(az), _HAIRLINE_AZ, _HAIRLINE_EL)) < 12.0
+        guides.append(dict(pts=pts, clearance=clearance, near_line=near_line, lock=lid))
+    return guides
+
+
+# ---------------------------------------------------------------------------
+# Strands
+# ---------------------------------------------------------------------------
+def _resample(pts, n, frac=1.0):
+    s = arc_length(pts)
+    sq = np.linspace(0, s[-1] * frac, n)
+    return np.stack([np.interp(sq, s, pts[:, k]) for k in range(3)], axis=1)
+
+
+def make_strands(bvh, guides, per_guide, rs):
+    """Child strands around each guide: fan out, then clump towards the tips."""
+    strands = []
+    for g in guides:
+        P = g["pts"]
+        _, S, N = surface_frames(bvh, P)
+        t = np.linspace(0, 1, len(P))
+        spread = L.pchip([0, 0.08, 0.3, 0.65, 1.0], [0.0035, 0.006, 0.011, 0.012, 0.0055], t)
+        for _ in range(per_guide):
+            r = math.sqrt(rs.random())
+            ang = rs.uniform(0, 2 * np.pi)
+            a = r * math.cos(ang)
+            b = r * math.sin(ang)
+            b = 0.35 * b + 0.25 * abs(b)          # mostly spread sideways, a little outward
+            wobble_s = rs.uniform(0.0008, 0.0025) * np.sin(2 * np.pi * t * rs.uniform(1.5, 3.5) + rs.uniform(0, 6.3))
+            wobble_n = rs.uniform(0.0005, 0.0015) * np.sin(2 * np.pi * t * rs.uniform(1.5, 3.5) + rs.uniform(0, 6.3))
+            off = S * (a * spread + wobble_s * t)[:, None] + N * (b * spread + wobble_n * t)[:, None]
+            strands.append(_resample(P + off, STRAND_POINTS, rs.uniform(0.86, 1.0)))
+    # keep strands out of the body
+    out = []
+    for c in strands:
+        for i in range(1, len(c)):
+            c[i], _ = _push_out(bvh, c[i], 0.0015)
+        out.append(c)
+    return out
+
+
+def build_strand_curves(name, strands, mat, col):
+    cv = bpy.data.hair_curves.new(name)
+    n = len(strands)
+    k = STRAND_POINTS
+    cv.add_curves([k] * n)
+    pos = np.concatenate(strands).astype(np.float32)
+    cv.position_data.foreach_set("vector", pos.ravel())
+    rad = cv.attributes.get("radius") or cv.attributes.new("radius", "FLOAT", "POINT")
+    taper = np.linspace(STRAND_RADIUS[0], STRAND_RADIUS[1], k) ** 1.0
+    rad.data.foreach_set("value", np.tile(taper, n).astype(np.float32))
+    cv.materials.append(mat)
+    obj = bpy.data.objects.new(name, cv)
+    col.objects.link(obj)
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# Mesh underlayer and scalp
+# ---------------------------------------------------------------------------
+def ribbon_mesh(bvh, pts, width, thick):
+    _, X, Y = surface_frames(bvh, pts)   # X across the hair, Y away from the body
+    n = len(pts)
+    t = np.linspace(0, 1, n)
+    w = L.pchip([0, 0.10, 0.25, 0.6, 0.9, 1.0],
+                [width * 0.45, width * 0.80, width, width * 0.95, width * 0.5, width * 0.08], t)
+    th = L.pchip([0, 0.10, 0.3, 0.6, 1.0], [thick * 0.25, thick * 0.6, thick, thick * 1.1, thick * 0.3], t)
+    sec = {"hw": w, "f": th, "b": th, "e": np.full(n, 2.0), "cx": np.zeros(n), "cy": np.zeros(n)}
+    return L.loft(pts, X, Y, sec, ring_n=6, cap_start=True, cap_end=True)
+
+
 def build_scalp_cap(body_obj, mat, col, offset=0.0035):
-    """Hair-coloured shell over the scalp so no skin shows between clumps."""
+    """Hair-coloured shell over the scalp so no skin shows between strands."""
     bm = bmesh.new()
     bm.from_mesh(body_obj.data)
     keep = set()
@@ -183,41 +315,24 @@ def build_scalp_cap(body_obj, mat, col, offset=0.0035):
     return obj
 
 
-def build_hair(bvh, body_obj, settings, mat, col):
-    log(f"hair: growing ~{settings.hair_clumps} clumps")
+def build_hair(bvh, body_obj, settings, mats, col):
+    """mats: dict with 'hair' (strands), 'hair_base' (underlayer / cap)."""
     rs = rng(settings.seed + 11)
-    roots = scalp_roots(bvh, settings.hair_clumps)
-    # "upstream" roots (front hairline / crown) must lie on top of the hair they
-    # pass over, so clearance follows the rank of an upstream score.
-    ups = np.array([_az_el(d)[1] / 90.0 + 0.6 * math.cos(math.radians(_az_el(d)[0])) for _, _, d in roots])
-    rank = np.argsort(np.argsort(ups)) / max(len(ups) - 1, 1)
+    log(f"hair: growing ~{settings.hair_clumps} guides")
+    guides = grow_guides(bvh, settings, rs)
     parts = []
-    for (root, normal, d), rk in zip(roots, rank):
-        az, el = _az_el(d)
-        side = 1.0 if root[0] > PART_X else -1.0
-        back = abs(az) > 110
-        length = rs.uniform(0.50, 0.60) if back else rs.uniform(0.44, 0.55)
-        # locks that fall over the front of the shoulders start behind the ears,
-        # so the pointed ears stay visible as in the reference
-        front_lock = (100 < abs(az) < 135) and el < 20 and rs.random() < 0.45
-        if front_lock:
-            length = rs.uniform(0.36, 0.46)
-        clearance = 0.003 + 0.010 * rk + rs.uniform(0.0, 0.002)
-        pts = grow_strand(bvh, root, normal, side, el, rs, length, clearance, front_lock)
-        pts = add_waves(bvh, pts, rs, clearance=clearance)
-        pts, _ = L.smooth_path(pts[::3], 40)
-        # finer clumps along the hairline, fuller ones behind
-        near_line = el - float(np.interp(abs(az), _HAIRLINE_AZ, _HAIRLINE_EL)) < 12.0
-        width = rs.uniform(0.010, 0.014) if near_line else rs.uniform(0.014, 0.020)
-        v, f = clump_mesh(bvh, pts, width, width * 0.19)
-        parts.append((v, f))
-    verts, faces = [], []
-    off = 0
+    for g in guides:
+        width = rs.uniform(0.010, 0.014) if g["near_line"] else rs.uniform(0.014, 0.019)
+        parts.append(ribbon_mesh(bvh, g["pts"], width, width * 0.19))
+    verts, faces, off = [], [], 0
     for v, f in parts:
         verts.append(v)
         faces.extend([[i + off for i in face] for face in f])
         off += len(v)
-    hair = new_mesh_object("Hair", np.concatenate(verts), faces, col, material=mat)
-    cap = build_scalp_cap(body_obj, mat, col)
-    log(f"hair: {len(parts)} clumps, {len(hair.data.vertices)} verts")
-    return hair, cap
+    base = new_mesh_object("HairBase", np.concatenate(verts), faces, col, material=mats["hair_base"])
+    cap = build_scalp_cap(body_obj, mats["hair_base"], col)
+    log(f"hair: {len(guides)} guides in {len(set(g['lock'] for g in guides))} wavy locks")
+    strands = make_strands(bvh, guides, settings.hair_strands_per_guide, rs)
+    hair = build_strand_curves("Hair", strands, mats["hair"], col)
+    log(f"hair: {len(strands)} strands")
+    return hair, base, cap

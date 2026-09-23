@@ -20,19 +20,36 @@ from .util import crease_fill, get_co, log, new_mesh_object, smoothstep, taubin_
 
 F = (0, -1, 0)
 
-EYE_Z = 1.594
-EYE_X = 0.034          # wide-set, large eyes as in the reference
-EYE_R = 0.0125
-MOUTH_Z = 1.521
-NOSE_TIP_Z = 1.549
-NOSE_BASE_Z = 1.538
+EYE_Z = 1.593
+EYE_X = 0.0325         # eye centres; inner corners sit ~37 mm apart
+EYE_R = 0.0150         # stylised, slightly large eyeball so the whole almond opens
+IRIS_R = 0.0063        # iris ~ 0.43 of the eye opening width, as in the reference
+PUPIL_R = 0.0022
+MOUTH_Z = 1.5185
+MOUTH_HALF = 0.0220    # mouth width ~ 0.30 of the face width
+NOSE_TIP_Z = 1.545
+NOSE_BASE_Z = 1.535
 
 # Eye opening (almond) in eye-local coordinates: u lateral (outward), v up
 ALMOND_IN = 0.0135     # centre -> inner corner
 ALMOND_OUT = 0.0160    # centre -> outer corner
-ALMOND_TOP = 0.0050    # upper lid crosses the top of the iris (hooded, sultry look)
-ALMOND_BOT = 0.0038
+ALMOND_TOP = 0.0049    # upper lid crosses the top of the iris (hooded, sultry look)
+ALMOND_BOT = 0.0040
 CAT_TILT = 0.0030      # outer corner raised (upturned "cat" eyes)
+
+
+def lip_upper_border(x):
+    """Height of the upper lip's border above the mouth line (cupid's bow)."""
+    return L.pchip([0, 0.0045, 0.013, MOUTH_HALF], [0.0070, 0.0080, 0.0060, 0.0012], np.abs(x))
+
+
+def lip_lower_border(x):
+    return L.pchip([0, 0.008, 0.016, MOUTH_HALF], [-0.0110, -0.0100, -0.0068, 0.0005], np.abs(x))
+
+
+def mouth_line(x):
+    """The mouth line lifts slightly towards the corners."""
+    return L.pchip([0, 0.012, MOUTH_HALF], [0.0, 0.0002, 0.0011], np.abs(x))
 
 
 def subdivide_face(obj):
@@ -61,6 +78,26 @@ def subdivide_face(obj):
     taubin_smooth(me, iterations=6, weights=w)
 
 
+def subdivide_detail(obj, eyes):
+    """Double the resolution again (~0.8 mm) around the eyes and the mouth."""
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    cs = [np.array(c) for c in eyes]
+
+    def inside(co):
+        p = np.array(co)
+        if any(np.linalg.norm(p - c) < 0.029 and p[1] < c[1] for c in cs):
+            return True
+        return (abs(p[0]) < 0.034 and MOUTH_Z - 0.022 < p[2] < NOSE_BASE_Z + 0.006 and p[1] < -0.05)
+
+    edges = [e for e in bm.edges if inside(e.verts[0].co) and inside(e.verts[1].co)]
+    bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=True, smooth=0.0)
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+
+
 def lid_curves(u):
     """Upper and lower lid heights (v) for lateral offsets u (outward positive)."""
     a = np.where(u < 0, ALMOND_IN, ALMOND_OUT)
@@ -86,6 +123,9 @@ def sculpt_face(obj):
     s = Sculptor(obj)
     # unsculpted eye surface decides the eyeball depth
     eye_surface = [s.front(side * EYE_X, EYE_Z) for side in (1, -1)]
+    eyes = [surf + np.array([0.0, EYE_R + 0.0003, 0.0]) for surf in eye_surface]
+    subdivide_detail(obj, eyes)
+    s.refresh()
 
     # --- brow, temples, cheeks ----------------------------------------------------
     s.bump(s.front(0.030, 1.621), F, (0.024, 0.030, 0.007, 0.012, 0.03, 0.03), 0.0024, mask=F, sym=True)
@@ -103,41 +143,52 @@ def sculpt_face(obj):
     s.commit(smooth_iters=1)
 
     # --- nose: straight bridge, soft lower-nose volume, slightly upturned tip -------
-    nose = [s.front(0.0, z) for z in (1.606, 1.592, 1.572, NOSE_TIP_Z + 0.002)]
-    s.ridge(nose, [0.0060, 0.0068, 0.0082, 0.0095], [0.0010, 0.0034, 0.0080, 0.0150],
+    nose = [s.front(0.0, z) for z in (1.606, 1.590, 1.568, NOSE_TIP_Z + 0.002)]
+    s.ridge(nose, [0.0068, 0.0076, 0.0090, 0.0100], [0.0010, 0.0032, 0.0076, 0.0148],
             direction=F, mask=F, power=1.8)
     s.commit()
-    s.bump(s.front(0.0, NOSE_BASE_Z + 0.0065), F, (0.0100, 0.0100, 0.0065, 0.0080, 0.04, 0.04), 0.0035,
+    s.bump(s.front(0.0, NOSE_BASE_Z + 0.0065), F, (0.0115, 0.0115, 0.0065, 0.0085, 0.04, 0.04), 0.0038,
            power=1.8, mask=F)                                                                 # lower nose
-    s.bump(s.front(0.0, NOSE_TIP_Z), (0, -1, 0.35), (0.0088, 0.0088, 0.0072, 0.0080, 0.04, 0.04), 0.0060,
+    s.bump(s.front(0.0, NOSE_TIP_Z), (0, -1, 0.35), (0.0080, 0.0080, 0.0068, 0.0076, 0.04, 0.04), 0.0060,
            power=1.6, mask=F)                                                                 # rounded tip
-    s.bump(s.front(0.0095, NOSE_BASE_Z + 0.0045), (0.4, -1, 0), (0.0058, 0.0068, 0.0052, 0.0062, 0.04, 0.04),
+    s.bump(s.front(0.0088, NOSE_BASE_Z + 0.0045), (0.4, -1, 0), (0.0052, 0.0055, 0.0050, 0.0060, 0.04, 0.04),
            0.0026, mask=(0.3, -1, 0), sym=True)                                               # alae
     s.commit()
     # nostrils: only dent the underside of the nose, invisible from the front
-    s.bump(s.front(0.0056, NOSE_BASE_Z + 0.0025) + [0, 0.004, 0], (0, 0, -1),
+    s.bump(s.front(0.0050, NOSE_BASE_Z + 0.0025) + [0, 0.004, 0], (0, 0, -1),
            (0.0026, 0.0026, 0.0030, 0.0030, 0.004, 0.004), -0.0014, along="normal", mask=(0, 0.1, -1),
            mask_min=0.3, sym=True)
     s.commit(smooth_iters=1)
 
-    # --- mouth: full lips as tapered ridges along the lip line --------------------------
-    mz = MOUTH_Z
-    s.groove(s.front(0.0, NOSE_BASE_Z), s.front(0.0, mz + 0.008), 0.0036, -0.0008, mask=F)      # philtrum
-    up_xz = [(-0.0235, mz + 0.0006), (-0.0150, mz + 0.0044), (-0.0048, mz + 0.0072), (0.0, mz + 0.0062),
-             (0.0048, mz + 0.0072), (0.0150, mz + 0.0044), (0.0235, mz + 0.0006)]
-    s.ridge([s.front(x, z) for x, z in up_xz], [0.0032, 0.0042, 0.0044, 0.0044, 0.0044, 0.0042, 0.0032],
-            [0.0000, 0.0018, 0.0025, 0.0023, 0.0025, 0.0018, 0.0000], direction=F, mask=F, power=1.6)
-    lo_xz = [(-0.0235, mz - 0.0004), (-0.0130, mz - 0.0050), (0.0, mz - 0.0062), (0.0130, mz - 0.0050),
-             (0.0235, mz - 0.0004)]
-    s.ridge([s.front(x, z) for x, z in lo_xz], [0.0035, 0.0056, 0.0062, 0.0056, 0.0035],
-            [0.0000, 0.0029, 0.0037, 0.0029, 0.0000], direction=F, mask=F, power=1.5)
+    # --- mouth: philtrum columns, cupid's bow, tubercle, two-lobed lower lip -----------
+    mz, hw = MOUTH_Z, MOUTH_HALF
+    s.groove(s.front(0.0, NOSE_BASE_Z - 0.001), s.front(0.0, mz + 0.0072), 0.0030, -0.0007, mask=F)
+    for sx in (1, -1):  # philtral columns
+        s.ridge([s.front(sx * 0.0034, NOSE_BASE_Z - 0.001), s.front(sx * 0.0046, mz + 0.0078)],
+                [0.0016, 0.0018], [0.0003, 0.0005], direction=F, mask=F)
+    xs = np.array([-hw, -0.0140, -0.0045, 0.0, 0.0045, 0.0140, hw])
+    up_z = mz + 0.62 * lip_upper_border(xs) + 0.38 * mouth_line(xs)
+    s.ridge([s.front(x, z) for x, z in zip(xs, up_z)], [0.0026, 0.0034, 0.0036, 0.0036, 0.0036, 0.0034, 0.0026],
+            [0.0000, 0.0016, 0.0023, 0.0021, 0.0023, 0.0016, 0.0000], direction=F, mask=F, power=1.6)
+    s.bump(s.front(0.0, mz + 0.0022), F, (0.0040, 0.0040, 0.0022, 0.0026, 0.04, 0.04), 0.0009, mask=F)  # tubercle
+    xl = np.array([-hw, -0.0120, 0.0, 0.0120, hw])
+    lo_z = mz + 0.55 * lip_lower_border(xl) + 0.45 * mouth_line(xl)
+    s.ridge([s.front(x, z) for x, z in zip(xl, lo_z)], [0.0028, 0.0056, 0.0062, 0.0056, 0.0028],
+            [0.0000, 0.0029, 0.0034, 0.0029, 0.0000], direction=F, mask=F, power=1.5)
+    s.bump(s.front(0.0060, mz - 0.0055), F, (0.0060, 0.0060, 0.0040, 0.0040, 0.04, 0.04), 0.0007,
+           mask=F, sym=True)                                                                  # lower lip lobes
     s.commit()
-    s.groove(s.front(-0.0235, mz), s.front(0.0235, mz), 0.0017, -0.0018, mask=F)             # mouth line
-    s.ball(s.front(0.0240, mz + 0.0003), 0.0050, -0.0008, mask=F, sym=True)                   # corners
-    s.groove(s.front(-0.010, mz - 0.0145), s.front(0.010, mz - 0.0145), 0.0050, -0.0006, mask=F)  # sulcus
+    # crisp vermilion border ("white roll") along the upper lip
+    xb = np.linspace(-hw, hw, 15)
+    s.ridge([s.front(x, mz + lip_upper_border(x)) for x in xb], [0.0011] * len(xb), [0.00035] * len(xb),
+            mask=F, power=2.0)
+    # mouth line curving up into the corners, small dents beside the corners
+    xm = np.linspace(-hw, hw, 9)
+    s.ridge([s.front(x, mz + mouth_line(x)) for x in xm], [0.0015] * len(xm), [-0.0018] * len(xm), mask=F)
+    s.ball(s.front(hw + 0.0016, mz + 0.0013), 0.0036, -0.0009, mask=F, sym=True)
+    s.groove(s.front(-0.010, mz - 0.0150), s.front(0.010, mz - 0.0150), 0.0050, -0.0006, mask=F)  # sulcus
     s.commit(smooth_iters=1)
 
-    eyes = [surf + np.array([0.0, EYE_R + 0.0003, 0.0]) for surf in eye_surface]
     conform_eyelids(s, eyes)
     return s, eyes
 
@@ -307,15 +358,24 @@ def paint_skin(obj, eyes, base, lips, dark):
         m = np.clip(mask, 0, 1)[:, None]
         col[:] = col * (1 - m) + np.array(rgb[:3])[None, :] * m
 
-    # lips
+    # lips: soft-edged fill of the sculpted lip outline, darker towards the mouth
+    # line, a touch lighter at the border; a separate "Gloss" attribute drives
+    # the lips' lower roughness in the skin shader
     mz = MOUTH_Z
-    rel_x = np.abs(co[:, 0])
-    dz = co[:, 2] - mz
-    up_edge = 0.0092 - 0.0040 * (rel_x / 0.022) ** 2 - 0.0012 * np.exp(-(rel_x / 0.0022) ** 2)
-    lo_edge = 0.0112 - 0.0050 * (rel_x / 0.019) ** 2
-    inside = np.where(dz > 0, up_edge - dz, lo_edge + dz)       # metres inside the lip outline
-    lipmask = smoothstep(-0.0006, 0.0010, inside) * smoothstep(0.0240, 0.0190, rel_x) * (co[:, 1] < -0.07)
-    blend(lipmask, lips)
+    x, dz = co[:, 0], co[:, 2] - mz
+    up, lo, ml = lip_upper_border(x), lip_lower_border(x), mouth_line(x)
+    inside = np.where(dz > ml, up - dz, dz - lo)            # metres inside the lip outline
+    front = (co[:, 1] < -0.07) & (np.abs(x) < MOUTH_HALF + 0.002)
+    lipmask = smoothstep(-0.0005, 0.0009, inside) * front
+    lip_rgb = np.array(lips[:3])
+    blend(lipmask, lip_rgb)
+    inner = smoothstep(0.0022, 0.0, np.abs(dz - ml)) * lipmask
+    blend(inner * 0.55, lip_rgb * 0.62)
+    blend(smoothstep(0.0012, 0.0, np.abs(dz - ml)) * front * smoothstep(MOUTH_HALF + 0.003, MOUTH_HALF - 0.004,
+                                                                       np.abs(x)), (0.22, 0.06, 0.06))
+    rim = smoothstep(0.0012, 0.0, np.abs(inside)) * front
+    blend(rim * 0.25, np.array(base[:3]) * 0.5 + lip_rgb * 0.5)
+    gloss = lipmask * (1.0 - 0.6 * inner)
     # lash line, winged liner and a smoky lid shadow
     for side, c in zip((1, -1), eyes):
         rel = co - c
@@ -333,8 +393,9 @@ def paint_skin(obj, eyes, base, lips, dark):
         wing_v = CAT_TILT + wu * 0.45
         wing = front & (wu > -0.003) & (wu < 0.0095) & (np.abs(v - wing_v) < 0.0020 * (1 - wu / 0.0095))
         blend(wing * 0.95, dark)
-        shadow = smoothstep(0.022, 0.008, np.sqrt((u / 1.2) ** 2 + ((v - 0.004) / 0.9) ** 2)) * (-rel[:, 1] > -0.01)
-        blend(shadow * 0.28, dark)
+        # soft shadow on the upper lid only (no dark circles under the eye)
+        shadow = smoothstep(0.016, 0.006, np.sqrt((u / 1.25) ** 2 + ((v - 0.006) / 0.8) ** 2))
+        blend(shadow * smoothstep(-0.001, 0.004, v) * (-rel[:, 1] > -0.01) * 0.2, dark)
     # blush over the cheekbones and a touch on the nose tip (redder, not darker)
     blush = np.array(base[:3]) * np.array([1.0, 0.72, 0.74])
     for x, z, r, k in [(0.047, 1.567, 0.022, 0.28), (0.0, NOSE_TIP_Z, 0.010, 0.2)]:
@@ -344,4 +405,6 @@ def paint_skin(obj, eyes, base, lips, dark):
     attr = me.color_attributes.get("SkinColor") or me.color_attributes.new("SkinColor", "FLOAT_COLOR", "POINT")
     rgba = np.concatenate([col, np.ones((len(col), 1))], axis=1).astype(np.float32)
     attr.data.foreach_set("color", rgba.ravel())
+    g = me.color_attributes.get("Gloss") or me.color_attributes.new("Gloss", "FLOAT_COLOR", "POINT")
+    g.data.foreach_set("color", np.repeat(np.clip(gloss, 0, 1)[:, None], 4, axis=1).astype(np.float32).ravel())
     return attr
