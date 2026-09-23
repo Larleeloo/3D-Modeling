@@ -23,40 +23,48 @@ from .util import crease_fill, get_co, join_arrays, log, new_mesh_object, taubin
 # ---------------------------------------------------------------------------
 TORSO_Z0, TORSO_Z1 = 0.785, 1.480
 
-# Feminine hourglass: sloped shoulders, a narrow ribcage, a high, slim waist
-# and a wide pelvis. The breasts and glutes are added by sculpt.py. The
-# trapezius climbs up the back of the neck (the neck base is higher at the back
-# than at the front). proportions.lift_torso later raises the torso by
-# TORSO_LIFT relative to the head (shorter neck, longer legs).
+# Feminine hourglass: narrow, sloped shoulders, a narrow ribcage, a high, slim
+# waist and a wide pelvis (hips wider than the shoulders). The breasts and
+# glutes are added by sculpt.py.
+# Posture (side view): a natural S-curve - the lower back arches in (deepest
+# at the waist), the upper back rounds out over the shoulder blades (fullest
+# around the bust line) and curves forward again into a forward-leaning neck,
+# and the lower ribs lift slightly forward, so the chest is open. The neck
+# stays a slim column down to the collarbones; only there do the trapezius
+# slopes flare out into the shoulders.
+# proportions.lift_torso later raises the torso by TORSO_LIFT relative to the
+# head (shorter neck, longer legs).
 # Landmarks: crotch 0.80 | hip (widest) 0.87 | iliac crest 0.975 | navel 1.075
-#            waist 1.11 | underbust 1.20 | bust 1.27 | armpit 1.31 | shoulder 1.37
+#            waist 1.11 | underbust 1.20 | bust 1.27 | armpit 1.31 | shoulder 1.36
 # z, hw, front, back, exponent, cy(front offset)
 TORSO_TABLE = [
     (0.785, 0.040, 0.026, 0.030, 2.0, 0.000),
-    (0.800, 0.086, 0.048, 0.058, 2.0, -0.002),
-    (0.825, 0.132, 0.070, 0.080, 2.1, -0.003),
-    (0.850, 0.162, 0.080, 0.090, 2.2, -0.004),
-    (0.880, 0.176, 0.084, 0.093, 2.2, -0.004),
-    (0.925, 0.170, 0.086, 0.089, 2.2, -0.003),
-    (0.975, 0.150, 0.086, 0.082, 2.2, -0.001),
-    (1.030, 0.126, 0.083, 0.073, 2.1, 0.000),
-    (1.075, 0.110, 0.080, 0.066, 2.1, 0.001),
-    (1.110, 0.104, 0.078, 0.064, 2.1, 0.002),
-    (1.160, 0.111, 0.081, 0.071, 2.2, 0.004),
-    (1.200, 0.121, 0.086, 0.083, 2.2, 0.005),
-    (1.250, 0.130, 0.090, 0.091, 2.2, 0.005),
-    (1.300, 0.135, 0.089, 0.093, 2.3, 0.004),
+    (0.800, 0.087, 0.048, 0.058, 2.0, -0.002),
+    (0.825, 0.134, 0.070, 0.080, 2.1, -0.003),
+    (0.850, 0.165, 0.080, 0.090, 2.2, -0.004),
+    (0.880, 0.180, 0.084, 0.093, 2.2, -0.004),
+    (0.925, 0.173, 0.088, 0.090, 2.2, -0.004),
+    (0.975, 0.151, 0.087, 0.078, 2.2, -0.001),
+    (1.030, 0.126, 0.083, 0.064, 2.1, 0.001),
+    (1.075, 0.110, 0.081, 0.056, 2.1, 0.002),
+    (1.110, 0.104, 0.080, 0.057, 2.1, 0.003),
+    (1.160, 0.110, 0.084, 0.069, 2.2, 0.005),
+    (1.200, 0.118, 0.089, 0.083, 2.2, 0.006),
+    (1.250, 0.124, 0.092, 0.095, 2.2, 0.005),
+    (1.300, 0.128, 0.090, 0.097, 2.3, 0.003),
     # the shoulders are part of the torso: the sections widen above the armpit
     # into rounded shoulder caps, so chest, shoulder and back are one surface
-    (1.320, 0.148, 0.086, 0.092, 2.3, 0.003),
-    (1.340, 0.166, 0.080, 0.088, 2.4, 0.002),
-    (1.358, 0.174, 0.072, 0.080, 2.4, 0.001),
-    (1.376, 0.160, 0.063, 0.073, 2.3, -0.002),
-    (1.393, 0.130, 0.056, 0.068, 2.2, -0.004),
-    (1.420, 0.094, 0.046, 0.064, 2.1, -0.006),
-    (1.445, 0.072, 0.046, 0.058, 2.1, -0.004),
-    (1.465, 0.058, 0.036, 0.052, 2.0, -0.006),
-    (1.480, 0.048, 0.030, 0.047, 2.0, -0.008),
+    (1.320, 0.137, 0.086, 0.094, 2.3, 0.001),
+    (1.340, 0.150, 0.080, 0.089, 2.3, 0.000),
+    (1.358, 0.153, 0.071, 0.082, 2.3, -0.002),
+    (1.376, 0.141, 0.062, 0.074, 2.2, -0.004),
+    (1.393, 0.121, 0.055, 0.066, 2.2, -0.006),
+    (1.408, 0.097, 0.050, 0.060, 2.1, -0.007),
+    (1.420, 0.077, 0.046, 0.054, 2.1, -0.008),
+    (1.432, 0.060, 0.045, 0.050, 2.0, -0.007),
+    (1.445, 0.050, 0.044, 0.043, 2.0, -0.006),
+    (1.465, 0.045, 0.036, 0.034, 2.0, -0.007),
+    (1.480, 0.042, 0.030, 0.029, 2.0, -0.008),
 ]
 
 # Limb cross-sections along the loft path (s = 0 at the root, 1 at the wrist /
@@ -65,9 +73,9 @@ TORSO_TABLE = [
 # heights, as real muscle groups do.
 ARM_STATIONS = [  # shoulder 0.03 | elbow 0.55 | wrist 1.0
     dict(s=0.00, hw=0.030, f=0.034, b=0.034),                 # inside the deltoid
-    dict(s=0.05, hw=0.041, f=0.043, b=0.043),                 # humeral head
-    dict(s=0.13, hw=0.041, f=0.042, b=0.042, cx=0.002),       # under the deltoid
-    dict(s=0.22, hw=0.038, f=0.039, b=0.040, cx=0.001),       # deltoid insertion (slight waist)
+    dict(s=0.05, hw=0.039, f=0.042, b=0.042),                 # humeral head
+    dict(s=0.13, hw=0.039, f=0.041, b=0.041, cx=0.001),       # under the deltoid
+    dict(s=0.22, hw=0.037, f=0.039, b=0.040, cx=0.001),       # deltoid insertion (slight waist)
     dict(s=0.30, hw=0.037, f=0.039, b=0.041, cx=-0.001),      # triceps belly (back)
     dict(s=0.38, hw=0.036, f=0.041, b=0.038, cx=-0.001),      # biceps belly (front)
     dict(s=0.46, hw=0.034, f=0.036, b=0.035, cx=-0.001),
@@ -122,10 +130,10 @@ PALM_STATIONS = [  # hw = thickness (lateral), f/b = width (front/back)
 # Relaxed natural stance: arms hang down beside the body (just clear of the
 # ribcage), elbows slightly bent, palms towards the thighs; low, sloped
 # shoulders.
-SHOULDER = np.array([0.146, 0.012, 1.346])
+SHOULDER = np.array([0.130, 0.028, 1.338])
 UPPER_ARM_LEN, FOREARM_LEN, PALM_LEN = 0.285, 0.245, 0.094
-ARM_ABDUCTION, FOREARM_ABDUCTION, ELBOW_FLEX = 16.0, 9.0, 12.0
-ARM_BACK = 3.0        # upper arm hangs slightly behind the side of the chest
+ARM_ABDUCTION, FOREARM_ABDUCTION, ELBOW_FLEX = 14.0, 10.0, 12.0
+ARM_BACK = 0.0        # (negative: forwards) the arms hang straight down at the side
 HIP = np.array([0.088, 0.004, 0.900])
 KNEE = np.array([0.097, -0.008, 0.490])
 ANKLE = np.array([0.105, 0.016, 0.092])
@@ -149,7 +157,7 @@ def arm_geometry():
 
 def build_torso(offset=0.0):
     st = _table_to_stations(TORSO_TABLE, TORSO_Z0, TORSO_Z1)
-    cps = [(0, 0.000, TORSO_Z0), (0, 0.000, 1.0), (0, 0.002, 1.25), (0, 0.012, TORSO_Z1)]
+    cps = [(0, 0.000, TORSO_Z0), (0, 0.000, 1.0), (0, 0.004, 1.25), (0, 0.024, TORSO_Z1)]
     return L.loft_stations(cps, st, n_rings=70, ring_n=64, offset=offset)
 
 
@@ -262,7 +270,7 @@ def build_blobs():
     sculpted as displacements."""
     _, _, d_up, _ = arm_geometry()
     return [
-        L.ellipsoid(SHOULDER + d_up * 0.060 + np.array([0.006, 0.0, 0.0]), (0.037, 0.042, 0.052),
+        L.ellipsoid(SHOULDER + d_up * 0.060 + np.array([0.004, 0.0, 0.0]), (0.034, 0.040, 0.050),
                     rot=L.rot_align((0, 0, -1), d_up)),
     ]
 

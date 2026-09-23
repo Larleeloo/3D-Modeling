@@ -27,7 +27,7 @@ CHIN = (0.0, -0.066, 1.502)            # menton / chin centre of the jaw tube
 JAW_ANGLE = (0.0455, 0.014, 1.540)     # gonion, just under the ear lobe
 RAMUS_TOP = (0.053, 0.026, 1.578)      # jaw joint in front of the ear
 MASTOID = (0.050, 0.038, 1.562)        # behind the ear lobe
-STERNAL = (0.013, -0.028, 1.436)       # SCM insertion beside the sternal notch
+STERNAL = (0.013, -0.018, 1.436)       # SCM insertion beside the sternal notch
 
 
 def _sym(parts):
@@ -70,17 +70,17 @@ def face_mask():
 
 
 def neck():
-    st = [dict(s=0.0, hw=0.050, f=0.047, b=0.056),
-          dict(s=0.45, hw=0.042, f=0.041, b=0.048),
+    st = [dict(s=0.0, hw=0.048, f=0.047, b=0.054),
+          dict(s=0.45, hw=0.040, f=0.041, b=0.046),
           dict(s=1.0, hw=0.037, f=0.037, b=0.044)]
-    v, f, _ = L.loft_stations([(0, 0.028, 1.392), (0, 0.016, 1.468), (0, 0.006, 1.548)], st,
+    v, f, _ = L.loft_stations([(0, 0.029, 1.392), (0, 0.016, 1.468), (0, 0.006, 1.548)], st,
                               n_rings=18, ring_n=40)
     return v, f
 
 
 def sternocleidomastoid():
-    pts, _ = L.smooth_path([MASTOID, (0.041, 0.004, 1.492), (0.026, -0.024, 1.458), STERNAL], 24)
-    r = L.pchip([0, 0.4, 1.0], [0.0082, 0.0066, 0.0050], np.linspace(0, 1, len(pts)))
+    pts, _ = L.smooth_path([MASTOID, (0.041, 0.006, 1.492), (0.026, -0.017, 1.458), STERNAL], 24)
+    r = L.pchip([0, 0.4, 1.0], [0.0078, 0.0062, 0.0048], np.linspace(0, 1, len(pts)))
     return L.tube(pts, r, ring_n=12)
 
 

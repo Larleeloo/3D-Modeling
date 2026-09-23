@@ -14,7 +14,7 @@ output/screenshots/00_feedback_sheet.png   <- upload this for review
 
 | Collection | Contents |
 |---|---|
-| `TieflingRogue/Body` | Body in a relaxed standing pose (voxel-fused lofted anatomy + procedural sculpt: hourglass torso, round breasts with areolae and nipples, rounded glutes; vertex-painted skin, lips and areolae on their own material slots), eyes (sclera / iris / pupil slots), pointed ears, eyebrows, ridged horns, tail |
+| `TieflingRogue/Body` | Body in a relaxed standing pose (voxel-fused lofted anatomy + procedural sculpt: hourglass torso with a natural S-curve spine, teardrop breasts with areolae and nipples, rounded glutes; vertex-painted skin, lips and areolae on their own material slots), eyes (sclera / iris / pupil slots), pointed ears, eyebrows, ridged horns, tail |
 | `TieflingRogue/Hair` | `Hair`: ~23k strands of soft wavy hair (Blender hair curves) grouped into wavy locks; `HairBase`: mesh ribbons along the guide strands as a dense underlayer / mesh fallback; `HairCap`: scalp shell |
 | `TieflingRogue/Clothing` | Laced crop top (with straps, lacing and a bow), shorts with fringed hems, belt with a brass O-ring buckle and tongue, tattered hip skirt, frilled arm bands, bracers / fingerless gloves, knee boots with folded cuffs, laces and soles |
 | `Props` | Backpack (body, flap, pockets, bedroll, red cloth, straps, lantern), bedroll, spare belt with rings, coin purse and coins, satchel, map, belt pouch, lanterns, potion, dagger, drinking horn |
@@ -161,7 +161,7 @@ and object moves. Left/right object moves are averaged so both sides match
 | `blender/charlib/config.py` | Palette, `LEG_STRETCH` (longer legs), `TORSO_LIFT` (torso raised against the head: shorter neck, longer legs), quality settings (`--quick`) |
 | `blender/charlib/body.py` | Body proportions: cross-section tables for the torso incl. shoulders and neck base (`TORSO_TABLE`), arms (`ARM_STATIONS`), legs (`LEG_STATIONS`), feet, hands; pose (`SHOULDER`, `ARM_ABDUCTION`, `FOREARM_ABDUCTION`, `ELBOW_FLEX`, `ARM_BACK`) |
 | `blender/charlib/skull.py` | Head and neck masses: cranium, forehead, lofted face mask (`FACE_MASK` widths/depths), muzzle, jaw line (`CHIN`, `JAW_ANGLE`, `RAMUS_TOP`), chin, neck and neck cords |
-| `blender/charlib/sculpt.py` | Breasts (`BREAST_*`: position, direction, size, projection), areolae and nipples (`AREOLA_R`, `NIPPLE_R`, `NIPPLE_H`), glutes (`GLUTE_*`), abdomen, back, collarbones; arm and leg muscle forms and contour lines (`_limbs`) |
+| `blender/charlib/sculpt.py` | Breasts (`BREAST_*`: position, direction, extents, projection; the shape is set in `breast_profile`), areolae and nipples (`AREOLA_R`, `NIPPLE_R`, `NIPPLE_H`), glutes (`GLUTE_*`), abdomen, back and spine groove, collarbones; arm and leg muscle forms and contour lines (`_limbs`) |
 | `blender/charlib/head.py` | Facial features on top of the skull: eye size, spacing and tilt (`EYE_*`, `IRIS_R`, `ALMOND_*`, `CAT_TILT`), nose shape (`NOSE_PROFILE` projection, `NOSE_WIDTH`, `ALA` wings, `NOSE_*_Z`), lips (`MOUTH_*`, `lip_upper_border`, `lip_lower_border`), cheekbones, chin and jaw line, brows (`BROW_CTRL`), lashes, liner, lip gloss and skin painting, ears |
 | `blender/charlib/horns_tail.py` | Horn and tail curves / thickness |
 | `blender/charlib/hair.py` | Hairline, part, length, volume, waves (`WAVELENGTH`, `AMPLITUDE`, `WAVE_START_Z`, `GUIDES_PER_LOCK`), strand thickness; guide / strand counts are in `config.py` (`hair_clumps`, `hair_strands_per_guide`) |

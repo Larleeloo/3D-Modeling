@@ -217,32 +217,68 @@ def subdivide_region(obj, inside, cuts=1):
     me.update()
 
 
-# Breasts (left side, mirrored): round and perky, the nipple pointing slightly
-# out and up; a soft slope into the upper chest and a crisp fold underneath.
-BREAST_BASE = (0.080, 1.260)                  # x, z of the base point on the ribcage
-BREAST_AXIS = (0.24, -1.0, 0.14)              # ~13 deg outwards, ~8 deg up
-BREAST_RADII = (0.048, 0.068, 0.066)          # along the axis, lateral, vertical
-BREAST_PROJECTION = 0.052                     # apex in front of the ribcage
+# Breasts (left side, mirrored): a shaped height field over the chest, raised
+# along the breast axis - a natural teardrop rather than a ball. The upper pole
+# is a long, gently concave slope that fades into the chest (no outline at the
+# top), the lower pole is full and round and ends in the fold underneath, the
+# outer side fades softly towards the armpit and the inner side rises gently
+# from the sternum, so the two sit close together with a soft cleavage. The
+# extents and the profile change smoothly over the breast (no seams through
+# the nipple). The nipple sits on the axis, low on the mound.
+BREAST_BASE = (0.068, 1.253)                  # x, z of the point on the ribcage behind the nipple
+BREAST_AXIS = (0.12, -1.0, 0.05)              # ~7 deg outwards, ~3 deg up
+BREAST_PROJECTION = 0.056                     # apex in front of the ribcage
+BREAST_EXTENT = (0.058, 0.066, 0.060, 0.096)  # inner, outer, below, above the nipple
 AREOLA_R, NIPPLE_R, NIPPLE_H = 0.0160, 0.0048, 0.0042
 
 # Glutes (left side, mirrored): full and round, crisp fold underneath.
 GLUTE_BASE = (0.058, 0.856)
 GLUTE_AXIS = (0.20, 1.0, -0.05)
 GLUTE_RADII = (0.052, 0.066, 0.080)
-GLUTE_PROJECTION = 0.034
+GLUTE_PROJECTION = 0.037
+
+
+def breast_profile(q, u, v):
+    """Height (0..1) of the breast at normalized distance q from the nipple
+    (1 = edge of the mound); u / v: lateral (outwards) / vertical offset from
+    the nipple in metres. The profile (1 - q^2)^p varies smoothly over the
+    breast: full and round below (p ~ 1: a fold at the edge), a long, gently
+    concave slope above (p ~ 2.3: no rim), a softer fade towards the armpit."""
+    q = np.clip(q, 0.0, 1.0)
+    p = 1.05 + 1.25 * smoothstep(-0.035, 0.075, v) + 0.35 * smoothstep(0.005, 0.05, u)
+    return (1.0 - q * q) ** p
+
+
+def _blend(x, lo, hi, width):
+    """lo for x << 0, hi for x >> 0, smooth in between."""
+    return lo + (hi - lo) * smoothstep(-width, width, x)
 
 
 def _breasts(s):
-    """Soft ellipsoid unions for the breasts, then areolae and nipples on a
-    locally refined mesh. Returns the apex / axis of each breast."""
+    """Breast forms, then areolae and nipples on a locally refined mesh.
+    Returns the apex / axis of each breast."""
     out = []
+    ri, ro, rb, rt = BREAST_EXTENT
     for sx in (1, -1):
         base = s.front(sx * BREAST_BASE[0], BREAST_BASE[1])
-        axis = np.array(BREAST_AXIS) * [sx, 1, 1]
-        c = base + _unit(axis) * (BREAST_PROJECTION - BREAST_RADII[0])
-        apex, frame = s.ellipsoid_union(c, axis, BREAST_RADII, focus=0.034, k_top=0.055, k_side=0.028,
-                                        k_bottom=0.006, mask=(sx * 0.4, -1, 0.1), outward=(sx, 0.3, 0))
-        out.append(dict(apex=apex, axis=frame[0], centre=c))
+        ea = _unit(np.array(BREAST_AXIS) * [sx, 1, 1])
+        el = _unit(np.cross([0.0, 0.0, 1.0], ea))
+        if el[0] * sx < 0:
+            el = -el                                  # lateral axis points outwards
+        ev = np.cross(ea, el)
+        if ev[2] < 0:
+            ev = -ev
+        rel = s.co - base
+        u, v, w = rel @ el, rel @ ev, rel @ ea
+        un = u / _blend(u, ri, ro, 0.02)
+        vn = v / _blend(v, rb, rt, 0.03)
+        q = np.sqrt(un * un + vn * vn)
+        h = BREAST_PROJECTION * breast_profile(q, u, v)
+        # fade out where the chest surface turns away from the breast axis
+        k = (q < 1.0) & (w > -0.07) & (w < 0.03)
+        k = k * smoothstep(-0.15, 0.35, s.nor @ ea)
+        s.co += (h * k)[:, None] * ea
+        out.append(dict(apex=base + ea * BREAST_PROJECTION, axis=ea, centre=base + ea * 0.02))
     s.commit(smooth_iters=2)
     # refine around the apex (areola / nipple need ~1.5 mm resolution)
     apexes = [b["apex"] for b in out]
@@ -382,7 +418,7 @@ def sculpt_body(obj, rig):
     for sx in (1, -1):
         d = np.linalg.norm((co - SHOULDER * [sx, 1, 1]) * [1.0, 1.0, 0.8], axis=1)
         ws = np.maximum(ws, smoothstep(0.095, 0.050, d))
-    taubin_smooth(obj.data, iterations=14, weights=ws * 0.8)
+    taubin_smooth(obj.data, iterations=22, weights=ws * 0.8)
     # finer mesh over the chest for round breasts
     subdivide_region(obj, lambda co: 1.16 < co.z < 1.36 and abs(co.x) < 0.17 and co.y < 0.0)
     s = Sculptor(obj)
@@ -403,7 +439,14 @@ def sculpt_body(obj, rig):
     s.groove(s.front(0.080, 1.130), s.front(0.098, 0.985), 0.022, -0.0009, mask=(0.3, -1, 0), sym=True)
 
     # Back: soft spine groove, shoulder blades, lower back dimples.
-    s.groove(s.back(0.0, 1.370), s.back(0.0, 0.990), 0.018, -0.0016, mask=(0, 1, 0))
+    # the spine groove is shallow between the shoulder blades and deepens over
+    # the lower back, between the two long columns of the back muscles
+    s.groove(s.back(0.0, 1.380), s.back(0.0, 1.200), 0.013, -0.0010, mask=(0, 1, 0))
+    s.ridge([s.back(0.0, 1.230), s.back(0.0, 1.110), s.back(0.0, 0.990)], [0.016, 0.020, 0.017],
+            [-0.0010, -0.0030, -0.0014], mask=(0, 1, 0))
+    for sx in (1, -1):
+        s.ridge([s.back(sx * 0.030, 1.220), s.back(sx * 0.032, 1.110), s.back(sx * 0.028, 1.000)],
+                [0.016, 0.020, 0.016], [0.0, 0.0015, 0.0006], mask=(0, 1, 0))
     s.ball(s.back(0.062, 1.295), 0.050, 0.0022, mask=(0, 1, 0), sym=True)
     s.ball(s.back(0.030, 0.968), 0.013, -0.0014, mask=(0, 1, 0), sym=True)
 
