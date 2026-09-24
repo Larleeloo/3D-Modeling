@@ -298,6 +298,55 @@
       "ortho": false
     },
     {
+      "file": "skin_01.png",
+      "label": "FACE",
+      "azimuth": 0,
+      "elevation": 0,
+      "ortho": false
+    },
+    {
+      "file": "skin_02.png",
+      "label": "FACE 3/4",
+      "azimuth": 35,
+      "elevation": 4,
+      "ortho": false
+    },
+    {
+      "file": "skin_03.png",
+      "label": "EYE MAKE-UP",
+      "azimuth": 15,
+      "elevation": 5,
+      "ortho": false
+    },
+    {
+      "file": "skin_04.png",
+      "label": "LIPS",
+      "azimuth": 12,
+      "elevation": 0,
+      "ortho": false
+    },
+    {
+      "file": "skin_05.png",
+      "label": "STOMACH",
+      "azimuth": 0,
+      "elevation": 0,
+      "ortho": false
+    },
+    {
+      "file": "skin_06.png",
+      "label": "STOMACH 3/4",
+      "azimuth": 30,
+      "elevation": 0,
+      "ortho": false
+    },
+    {
+      "file": "skin_07.png",
+      "label": "BACK",
+      "azimuth": 180,
+      "elevation": 0,
+      "ortho": false
+    },
+    {
       "file": "scale_reference.png",
       "label": "SCALE REFERENCE (1.83 M)",
       "azimuth": 0,
@@ -305,5 +354,5 @@
       "ortho": true
     }
   ],
-  "seconds": 1855.6
+  "seconds": 2100.4
 }
