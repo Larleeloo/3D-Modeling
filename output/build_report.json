@@ -3,7 +3,7 @@
   "blender": "4.2.0",
   "quick": false,
   "seed": 7,
-  "seconds": 247.5,
+  "seconds": 270.4,
   "objects": {
     "ArmBand.L": {
       "verts": 560,
@@ -206,11 +206,11 @@
       "collection": "ClothPatterns"
     },
     "Body": {
-      "verts": 307559,
+      "verts": 307359,
       "collection": "Body"
     },
     "Body_CollisionProxy": {
-      "verts": 32446,
+      "verts": 32464,
       "collection": "SimHelpers"
     },
     "Boot.L": {
@@ -458,11 +458,11 @@
       "collection": "Reference"
     },
     "Shorts": {
-      "verts": 5063,
+      "verts": 5074,
       "collection": "Clothing"
     },
     "Shorts_pattern": {
-      "verts": 5063,
+      "verts": 5074,
       "collection": "ClothPatterns"
     },
     "Skirt": {
@@ -502,7 +502,7 @@
       "collection": "Clothing"
     },
     "Top_Lacing": {
-      "verts": 806,
+      "verts": 682,
       "collection": "Clothing"
     },
     "Top_pattern": {
