@@ -416,6 +416,16 @@ def _set_attrs(me, rest=None):
         ra.data.foreach_set("vector", np.asarray(rest, np.float32).ravel())
 
 
+def _drop_attrs(me):
+    """Remove the bake-only attributes (they would only bloat the .blend)."""
+    ca = me.color_attributes.get("SkinCavity")
+    if ca is not None:
+        me.color_attributes.remove(ca)
+    ra = me.attributes.get("RestPos")
+    if ra is not None:
+        me.attributes.remove(ra)
+
+
 def _bake_data(objects, res, rest=True):
     bk = _Baker(objects)
     maps = {}
@@ -951,6 +961,7 @@ def bake_skin(body_obj, rest_co, eyes_rest, breasts, body_mats, parts, parts_mat
     skin = _Skin(seed=11, features={"body": True, "eyes": [np.asarray(e, np.float32) for e in eyes_rest],
                                     "breasts": breasts})
     imgs = _textures([body_obj], res, bake_res, skin, "Skin", directory)
+    _drop_attrs(body_obj.data)
     for m in body_mats:
         textured_skin(m, imgs)
     log("skin: body textures baked")
@@ -961,6 +972,8 @@ def bake_skin(body_obj, rest_co, eyes_rest, breasts, body_mats, parts, parts_mat
         pres = 512 if quick else 2048
         pimgs = _textures(parts, pres, min(pres, 1024), _Skin(seed=23, features={"ears": False}),
                           "SkinParts", directory, rest=False)
+        for o in parts:
+            _drop_attrs(o.data)
         textured_skin(parts_mat, pimgs)
         for o in parts:
             o.data.materials.clear()
