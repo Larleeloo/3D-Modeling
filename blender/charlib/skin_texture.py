@@ -876,7 +876,9 @@ def _textures(objects, res, bake_res, skin, prefix, directory, rest=True):
     albedo, height, rough, valid = _synthesise(maps, res, skin)
     del maps
     normal = _bake_normal(objects, height, res)
-    normal[~valid & (normal.sum(axis=2) < 0.05)] = (0.5, 0.5, 1.0)   # flat outside the islands
+    baked = normal.sum(axis=2) > 0.05                     # texels the normal bake wrote
+    normal = _fill_invalid(normal, baked, iters=8)          # extend them past the island edges
+    normal[normal.sum(axis=2) < 0.05] = (0.5, 0.5, 1.0)     # flat everywhere else
     albedo = _fill_invalid(_to_srgb(albedo), valid)
     rough = _fill_invalid(rough[..., None], valid)[..., 0]
     return {
