@@ -1,9 +1,17 @@
 # Tiefling Rogue – procedural Blender character (first pass)
 
+> **Moved:** this is the Tiefling Rogue project, which used to be the whole
+> repository. It now lives in `tiefling_rogue/`; every path below (`blender/`,
+> `tools/`, `output/`, `reference/`) is relative to this folder, and terminal
+> commands are run from here (`cd tiefling_rogue`). The IntelliJ run
+> configurations are in `tiefling_rogue/.run/` and still work with the
+> repository root opened as the project. The generic feminine model (the
+> base for the game character) is in `../generic_feminine_model/`.
+
 Python scripts that build the red-skinned tiefling rogue from the character
 sheet in Blender, save it as a `.blend`, and render feedback screenshots
 laid out like the reference sheet. You can run everything from IntelliJ IDEA
-with the run configurations in `.run/`, or from a terminal.
+with the run configurations in `.run/` (i.e. `tiefling_rogue/.run/`), or from a terminal.
 
 ```
 output/tiefling_rogue.blend          <- the model (generated)

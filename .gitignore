@@ -8,7 +8,7 @@ __pycache__/
 *.pyc
 
 # Local machine settings
-tools/blender_path.txt
+tiefling_rogue/tools/blender_path.txt
 .idea/
 *.iml
 .venv/
