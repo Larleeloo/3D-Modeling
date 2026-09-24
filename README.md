@@ -14,7 +14,7 @@ output/screenshots/00_feedback_sheet.png   <- upload this for review
 
 | Collection | Contents |
 |---|---|
-| `TieflingRogue/Body` | Body in a relaxed standing pose (voxel-fused lofted anatomy + procedural sculpt: hourglass torso with a natural S-curve spine, teardrop breasts with areolae and nipples, rounded glutes; vertex-painted skin, lips and areolae on their own material slots), eyes (sclera / iris / pupil slots), pointed ears, eyebrows, ridged horns, tail |
+| `TieflingRogue/Body` | Body in a relaxed standing pose (voxel-fused lofted anatomy + procedural sculpt: hourglass torso with a natural S-curve spine, teardrop breasts with areolae and nipples, rounded glutes; baked skin textures, see below), eyes (sclera / iris / pupil slots), pointed ears, eyebrows, ridged horns, tail |
 | `TieflingRogue/Hair` | `Hair`: ~23k strands of soft wavy hair (Blender hair curves) grouped into wavy locks; `HairBase`: mesh ribbons along the guide strands as a dense underlayer / mesh fallback; `HairCap`: scalp shell |
 | `TieflingRogue/Clothing` | Laced crop top (with straps, lacing and a bow), shorts with fringed hems, belt with a brass O-ring buckle and tongue, tattered hip skirt, frilled arm bands, bracers / fingerless gloves, knee boots with folded cuffs, laces and soles |
 | `Props` | Backpack (body, flap, pockets, bedroll, red cloth, straps, lantern), bedroll, spare belt with rings, coin purse and coins, satchel, map, belt pouch, lanterns, potion, dagger, drinking horn |
@@ -117,7 +117,8 @@ Written to `output/screenshots/`:
 | `03_face_sheet.png` | Larger face views |
 | `04_face_vs_reference.png` | Reference head crops next to the matching renders (only if the sheet is saved as `reference/character_sheet.png/.jpg/.webp`) |
 | `05_body_sheet.png` | The body without clothing and hair: full turnaround plus torso close-ups (form, proportions, breasts) |
-| `turn_*.png`, `face_*.png`, `detail_*.png`, `body_*.png`, `props_*.png`, `silhouette_*.png`, `clay_*.png`, `scale_reference.png` | Individual renders |
+| `06_skin_sheet.png` | The baked skin: face, eye make-up, lips, stomach and back close-ups (no clothing / hair) and the three texture maps |
+| `turn_*.png`, `face_*.png`, `detail_*.png`, `body_*.png`, `skin_*.png`, `props_*.png`, `silhouette_*.png`, `clay_*.png`, `scale_reference.png` | Individual renders |
 | `manifest.json` | Camera angle of every image |
 
 `output/build_report.json` lists every object with its vertex count.
@@ -168,19 +169,41 @@ and object moves. Left/right object moves are averaged so both sides match
 | `blender/charlib/garments.py` | Every garment pattern and its cloth settings |
 | `blender/charlib/cloth.py` | Cloth presets (leather, soft leather, fabric, paper) and the simulation runner |
 | `blender/charlib/props.py` | Gear & props |
+| `blender/charlib/skin_texture.py` | Baked skin textures: skin colours and make-up colours (`SKIN_*`, `LINER`, `SHADOW_*`, `BROW_POWDER`, `LIP*`), tone variation, pores and painted form shading (`_Skin.__call__`), warmer joints and areolae (`_Skin._body`), stomach definition (`_Skin._abdomen`), make-up, contour, blush and lips (`_Skin._face`), texture size and the head's texel density (`HEAD_TEXEL_SCALE`), UV charts (`_body_charts`) |
 | `blender/charlib/materials.py` | Materials |
 | `blender/charlib/edits.py`, `blender/assets/` | Captured hand edits and how they are re-applied (list in `config.HAND_EDITS`) |
 | `blender/render_feedback.py` | Screenshot list, camera angles, sheet layout |
 
-### Colours in the .blend
-Everything is stored in the file; there are no external textures. The skin
-colouring (lips, blush, eyeliner) is a vertex-colour attribute (`SkinColor`)
-read by the `Skin` material, and the iris / pupil come from the procedural
-`Eye` shader. The file opens in **Material Preview**, which shows all of it.
-The **Solid** viewport shows each material's viewport colour instead, so the
-lips (`Lips` material) and the iris and pupil (`Eye_Iris`, `Eye_Pupil`) have
-their own material slots and show in Solid mode as well; the eyeliner and
-blush only show in Material Preview / Rendered.
+### Skin textures and colours in the .blend
+The skin is **baked into image textures** on every build
+(`charlib/skin_texture.py`): a 4096 px base colour, normal and roughness map
+for the body (UV map `SkinUV`; the head has twice the texel density of the
+body) and a 2048 px atlas for the ears and tail (`SkinParts_*`). They hold:
+
+* skin tone variation, pores and fine unevenness, and lightly painted form
+  shading (creases and occluded areas deeper and redder, broad forms warmer),
+  as in the reference art; warmer knees, elbows and hands;
+* make-up after the reference: smoky brown-rose eyeshadow with a deeper
+  crease and outer corner, a winged liner and a soft lower liner, brow
+  powder, blush over the cheekbones, contour and highlight;
+* lips with a darker line, a lighter centre, fine vertical lip lines and a
+  glossy roughness; areolae with small raised glands;
+* the stomach: a centre line, the upper rectus segments and their soft outer
+  borders, the iliac "V" lines, the lower ribs and obliques (colour and
+  normal map).
+
+The features are laid out on the body **before** the hand edits, so they move
+with your sculpt exactly like vertex paint would. The images are **packed into
+the .blend** (nothing to relink) and also written to `output/textures/` for
+use elsewhere. `--quick` builds use 1024 px textures.
+
+The file opens in **Material Preview**, which shows the textures; the iris /
+pupil come from the procedural `Eye` shader. The **Solid** viewport shows
+each material's viewport colour instead, so the lips (`Lips`), areolae
+(`Areola`) and the iris and pupil (`Eye_Iris`, `Eye_Pupil`) have their own
+material slots and show in Solid mode as well (set the Solid viewport's
+colour to *Texture* to see the skin textures there too). The older
+vertex-colour skin paint (`SkinColor`) is still on the mesh as a fallback.
 
 ## Known limitations of this first pass
 

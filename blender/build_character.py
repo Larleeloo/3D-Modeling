@@ -22,7 +22,7 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 
 from charlib import (body, config, edits, garments, hair, head, horns_tail, materials,  # noqa: E402
-                     proportions, props, reference, sculpt, scene_setup, util)
+                     proportions, props, reference, sculpt, scene_setup, skin_texture, util)
 
 
 def parse_args():
@@ -70,6 +70,8 @@ def build(args):
                     lip_material=mats["lips"], breasts=rig["breasts"], areola_material=mats["areola"])
     # hand edits made in Blender (blender/assets, see charlib/edits.py): the face
     # sculpt moves the painted skin with it; eyes and ears move as objects
+    rest_co = util.get_co(body_obj.data)       # the skin textures are laid out on these
+    eyes_rest = [np.array(c) for c in eye_centres]
     hand = edits.HandEdits(config.HAND_EDITS)
     if hand.names:
         moved = hand.apply_mesh(body_obj, "Body")
@@ -86,6 +88,12 @@ def build(args):
     horns_tail.build_horns(mats["horn"], c_body)
     tail = horns_tail.build_tail(mats["skin"], c_body)
     util.fill_color_attribute(tail, "SkinColor", config.PALETTE["skin"])
+
+    # --- baked skin textures (base colour, normal, roughness) -----------------
+    parts_mat = materials.solid_view_variant(mats["skin"], "Skin_Parts", config.PALETTE["skin"])
+    skin_texture.bake_skin(body_obj, rest_co, eyes_rest, rig["breasts"], [mats["skin"], mats["lips"], mats["areola"]],
+                           [bpy.data.objects["Ear.L"], bpy.data.objects["Ear.R"], tail], parts_mat,
+                           os.path.join(os.path.dirname(os.path.abspath(args.out)), "textures"), quick=settings.quick)
 
     # --- clothing (cloth simulated) -------------------------------------------
     proxy = make_proxy(body_obj, settings, c_sim)

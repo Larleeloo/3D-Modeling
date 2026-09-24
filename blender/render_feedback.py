@@ -10,7 +10,7 @@ Options (after the "--"):
     --engine NAME    eevee (default) | workbench (fast, solid colours) | cycles
     --quick          half resolution, fewer samples
     --only LIST      comma separated subset of: turnaround,face,details,props,
-                     silhouette,clay,scale,sheet
+                     silhouette,clay,body,skin,scale,sheet
 
 Produces individual PNGs plus contact sheets; 00_feedback_sheet.png lays the
 views out like the reference character sheet and is the one to upload for
@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 
-from charlib import config, feedback as FB, scene_setup  # noqa: E402
+from charlib import config, feedback as FB, head, proportions, scene_setup  # noqa: E402
 from charlib.util import collection, log  # noqa: E402
 
 TURNAROUND = [  # file, label, azimuth (0 = front, +90 = camera on her left side)
@@ -38,6 +38,11 @@ TURNAROUND = [  # file, label, azimuth (0 = front, +90 = camera on her left side
 ]
 BODY = [("BODY FRONT", 0, 0), ("BODY LEFT 3/4", 45, 0), ("BODY SIDE", 90, 0), ("BODY BACK", 180, 0)]
 TORSO = [("TORSO FRONT", 0, 4), ("TORSO LEFT 3/4", 40, 4), ("TORSO SIDE", 90, 0)]
+SKIN = [  # label, azimuth, elevation, region (clothing and hair hidden)
+    ("FACE", 0, 0, "face"), ("FACE 3/4", 35, 4, "face"), ("EYE MAKE-UP", 15, 5, "eye"), ("LIPS", 12, 0, "lips"),
+    ("STOMACH", 0, 0, "stomach"), ("STOMACH 3/4", 30, 0, "stomach"), ("BACK", 180, 0, "back"),
+]
+SKIN_MAPS = [("Skin_BaseColor", "BASE COLOUR MAP"), ("Skin_Normal", "NORMAL MAP"), ("Skin_Roughness", "ROUGHNESS MAP")]
 FACE = [("FACE FRONT", 0, 0), ("FACE LEFT 3/4", 40, 4), ("FACE PROFILE", 90, 0),
         ("FACE RIGHT 3/4", 320, 4), ("FACE HIGH", 20, 30)]
 DETAILS = [  # label, objects, azimuth, elevation
@@ -292,6 +297,31 @@ def run(args):
         for name in ("Clothing", "Hair"):
             sh._exclude(name, False)
 
+    # skin close-ups (baked skin textures) and the texture maps ------------------------------------
+    if (want("skin") or want("sheet")) and bpy.data.objects.get("Body"):
+        for name in ("Clothing", "Hair"):
+            sh._exclude(name, True)
+        co = np.array([v.co for v in bpy.data.objects["Body"].data.vertices])
+        paths = [sh.render(f"skin_{i + 1:02d}", lab, None, az, el, res=(600, 600), ortho=False, lens=85,
+                           pts=_skin_pts(region, co), margin=1.06) for i, (lab, az, el, region) in enumerate(SKIN)]
+        labels = [s[0] for s in SKIN]
+        for name, lab in SKIN_MAPS:
+            im = bpy.data.images.get(name)
+            if im is None:
+                continue
+            w, h = im.size
+            px = np.empty(w * h * 4, np.float32)
+            im.pixels.foreach_get(px)
+            step = max(1, w // 1024)
+            thumb = px.reshape(h, w, 4)[::-step, ::step].copy()   # top-down
+            path = os.path.join(sh.out, f"skin_map_{name.split('_')[1].lower()}.png")
+            FB.save_image(thumb, path)
+            paths.append(path)
+            labels.append(lab)
+        sheets["skin"] = (paths, labels)
+        for name in ("Clothing", "Hair"):
+            sh._exclude(name, False)
+
     # scale reference ----------------------------------------------------------------------------
     if (want("scale") or want("sheet")) and bpy.data.collections.get("Reference"):
         sh.show(character=True, reference=True)
@@ -315,6 +345,31 @@ def run(args):
                    "blender": bpy.app.version_string, "images": sh.manifest,
                    "seconds": round(time.time() - t0, 1)}, fh, indent=2)
     log(f"feedback renders written to {sh.out} in {time.time() - t0:.0f} s")
+
+
+def _final(p):
+    """Modelling-space points -> the finished character (torso lift, leg stretch)."""
+    p = np.atleast_2d(np.asarray(p, dtype=np.float64))
+    return proportions.warp_points(proportions.lift_points(p, config.TORSO_LIFT), config.LEG_STRETCH, config.Z_CROWN)
+
+
+def _skin_pts(region, co):
+    """Body vertices framing a skin close-up."""
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
+    if region == "face":
+        return _head_pts()
+    if region == "eye":
+        eye = bpy.data.objects.get("Eye.L")
+        c = FB.world_bbox([eye]).mean(0) if eye else _final([(0.0325, -0.06, head.EYE_Z)])[0]
+        return co[np.linalg.norm(co - c, axis=1) < 0.024]
+    if region == "lips":
+        m = _final([(0.0, -0.07, head.MOUTH_Z)])[0]
+        return co[(np.hypot(x - m[0], z - m[2]) < 0.026) & (y < m[1] + 0.04)]
+    if region == "stomach":
+        z0, z1 = _final([(0, 0, 0.93), (0, 0, 1.25)])[:, 2]
+        return co[(np.abs(x) < 0.15) & (z > z0) & (z < z1) & (y < 0.02)]
+    z0, z1 = _final([(0, 0, 0.95), (0, 0, 1.44)])[:, 2]    # back
+    return co[(np.abs(x) < 0.2) & (z > z0) & (z < z1) & (y > -0.02)]
 
 
 def _head_pts(with_ears=False):
@@ -382,6 +437,11 @@ def write_sheets(sh, sheets):
         n = len(BODY)
         FB.save_image(FB.stack([FB.row(imgs[:n], lab[:n], 640), FB.row(imgs[n:], lab[n:], 520)],
                                title="BODY (NO CLOTHING / HAIR)"), os.path.join(out, "05_body_sheet.png"))
+    if "skin" in sheets:
+        p, lab = sheets["skin"]
+        imgs = load(p)
+        FB.save_image(FB.stack([FB.row(imgs[:4], lab[:4], 520), FB.row(imgs[4:], lab[4:], 520)],
+                               title="SKIN (BAKED TEXTURES)"), os.path.join(out, "06_skin_sheet.png"))
     log("contact sheets written")
 
 
