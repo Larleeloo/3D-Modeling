@@ -14,14 +14,20 @@ The working file is **`feminine_model_jump_shirt_clothsim.blend`** (Blender
 5.x). It contains:
 
 * `tripo_node_bae24199` - the body, on `Armature.001` (Mixamo bones plus
-  spring-baked hair chains, soft-tissue jiggle bones and the eye bones
-  `eye.L` / `eye.R`), with the 65-frame jump action `Jump_Feminine`.
+  spring-baked hair chains, soft-tissue jiggle bones, the eye bones
+  `eye.L` / `eye.R` and the `jaw` bone), with the 65-frame jump action
+  `Jump_Feminine`. Its face is rebuilt: smooth, mirror-symmetric (eyes,
+  brows, nose, lips), with clean edge loops round the eyes and the mouth
+  (material `Face_Skin`, textures in
+  [`face_textures/`](generic_feminine_model/face_textures/), packed).
 * `Shirt_ClothSim`, `Pants_ClothSim` - cloth-simulated clothes, skinned to the
   rig (the procedural `Shirt`, `Dress` and `Bralette` are alternatives, hidden).
 * `Hair` (strand curves driven by the hidden `Hair_Strands_Rig` - keep it),
   `HairBase` (ribbon underlayer) and `Hair_Cap` - the Tiefling Rogue's hair.
-* `Eyelids` - lid skin around the eyes (body material), and the collection
-  **`Eyes`** with three eye variants:
+* **The mouth opens**: the lips meet along a real slit and roll into a mouth
+  pocket (material `Mouth_Inside`). Rotate the `jaw` bone about its local X
+  axis to open it - positive opens, about 15-20 degrees is wide open.
+* The collection **`Eyes`** with three eye variants:
 
   | Collection | Look |
   |---|---|
@@ -48,9 +54,11 @@ only need what Blender ships with. In order:
 | 3 | `feminine_model_shirt_clothsim.py` | `feminine_model_jump.blend` → `feminine_model_jump_shirt_clothsim.blend`: the cloth-simulated shirt |
 | 4 | `feminine_model_face_hair_pants.py` | edits that file: flattens the lash rings round the eyes, replaces the hair with the Tiefling Rogue's, adds the cloth-simulated pants |
 | 5 | `feminine_model_eyes.py` | edits that file: eyeballs with iris and pupil, rebuilt eyelids, eye bones, the three eye variants |
+| 6 | `feminine_model_face_rebuild.py` | edits that file (once): replaces the front of the face with clean, symmetric geometry (the lids of step 5 become part of it), re-seats the eyes as mirror images, adds the opening mouth and the `jaw` bone, mirrored face textures |
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
-jump). The `*_preview.mp4` files and the `*.png` sheets show the results.
+jump). The `*_preview.mp4` files and the `*.png` sheets show the results
+(`face_rebuild_before_after.png` for step 6).
 
 To add an eye variant, add an entry to `VARIANTS` in
 `feminine_model_eyes.py` (iris colours, fibre and crypt amounts, pupil shape

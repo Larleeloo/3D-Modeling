@@ -33,7 +33,10 @@ Usage (edits the file in place unless another output path is given):
       --python feminine_model_eyes.py -- feminine_model_jump_shirt_clothsim.blend [variant=A]
 
 On a file that already has the eyes (eye.L / eye.R exist) it only rebuilds
-the variant sets - add a variant to VARIANTS and rerun.
+the variant sets - add a variant to VARIANTS and rerun. (The next step,
+feminine_model_face_rebuild.py, folds the lids into a rebuilt face, removes the
+Eyelids object and re-seats the eyes; rerunning this script after it still only
+rebuilds the variant sets, on the eye bones it left.)
 Spaces: the rig's bone REST space (Z up, +X the character's left, -Y forward).
 """
 
