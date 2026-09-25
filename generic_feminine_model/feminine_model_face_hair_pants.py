@@ -5,7 +5,7 @@ Three edits to the jump + cloth-sim-shirt file:
             face, so only the eyes themselves (the recessed eye surface with the
             painted iris) stay in relief. The brows are left alone.
   2. HAIR   replace the ribbon hair with the Tiefling Rogue's hair (strands,
-            ribbon underlayer and scalp cap from output/tiefling_rogue.blend),
+            ribbon underlayer and scalp cap from tiefling_rogue/output/tiefling_rogue.blend),
             warped onto this head and skinned to the head and the spring-baked
             hair chains, so it moves with the jump like the old hair did.
   3. PANTS  cloth-simulated trousers: a sewn-pattern mesh (waistband, seat,
@@ -15,7 +15,7 @@ Three edits to the jump + cloth-sim-shirt file:
 Usage (edits the file in place unless another output path is given):
   blender -b feminine_model_jump_shirt_clothsim.blend --factory-startup \\
       --python feminine_model_face_hair_pants.py -- feminine_model_jump_shirt_clothsim.blend \\
-      [tiefling=../output/tiefling_rogue.blend] [stages=eyes,hair,pants]
+      [tiefling=../tiefling_rogue/output/tiefling_rogue.blend] [stages=eyes,hair,pants]
 
 Spaces: everything is worked out in the rig's bone REST space (Z up, +X the
 character's left, -Y forward, ~100 units tall), as in feminine_model_jump_build.py.
@@ -1467,7 +1467,7 @@ def main():
         else:
             out_path = os.path.abspath(a)
     stages = opts.get("stages", "eyes,hair,pants").split(",")
-    tiefling = opts.get("tiefling", os.path.join(HERE, "..", "output", "tiefling_rogue.blend"))
+    tiefling = opts.get("tiefling", os.path.join(HERE, "..", "tiefling_rogue", "output", "tiefling_rogue.blend"))
 
     sc = bpy.context.scene
     arm = bpy.data.objects[B.ARM_NAME]

@@ -1,5 +1,5 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="0 Check Blender install" type="PythonConfigurationType" factoryName="Python" folderName="Tiefling character">
+  <configuration default="false" name="6 Open .blend in Blender" type="PythonConfigurationType" factoryName="Python" folderName="Tiefling character">
     <module name="3D-Modeling" />
     <option name="ENV_FILES" value="" />
     <option name="INTERPRETER_OPTIONS" value="" />
@@ -8,12 +8,12 @@
       <env name="PYTHONUNBUFFERED" value="1" />
     </envs>
     <option name="SDK_HOME" value="" />
-    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/tiefling_rogue" />
     <option name="IS_MODULE_SDK" value="true" />
     <option name="ADD_CONTENT_ROOTS" value="true" />
     <option name="ADD_SOURCE_ROOTS" value="true" />
-    <option name="SCRIPT_NAME" value="$PROJECT_DIR$/tools/blender_runner.py" />
-    <option name="PARAMETERS" value="check" />
+    <option name="SCRIPT_NAME" value="$PROJECT_DIR$/tiefling_rogue/tools/blender_runner.py" />
+    <option name="PARAMETERS" value="open" />
     <option name="SHOW_COMMAND_LINE" value="false" />
     <option name="EMULATE_TERMINAL" value="false" />
     <option name="MODULE_MODE" value="false" />
