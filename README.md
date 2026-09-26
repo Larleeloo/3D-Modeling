@@ -5,13 +5,16 @@ projects:
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, the Tiefling Rogue's hair, and swappable eyes. Variations of the character are built from this. |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, the Tiefling Rogue's hair, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes, mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. |
 | [`tiefling_rogue/`](tiefling_rogue/) | The earlier, fully procedural **Tiefling Rogue** character (build scripts, `.blend`, textures, feedback renders, IntelliJ run configurations). It has its own [README](tiefling_rogue/README.md). The feminine model borrows its hair from `tiefling_rogue/output/tiefling_rogue.blend`. |
 
 ## The feminine model (`generic_feminine_model/`)
 
-The working file is **`feminine_model_jump_shirt_clothsim.blend`** (Blender
-5.x). It contains:
+The working file is **`generic_feminine_model.blend`** (Blender 5.x): the
+character with swappable facial features and a rigged, animated face - see
+[Face variants and face rig](#face-variants-and-face-rig) below. It is built from
+`feminine_model_jump_shirt_clothsim.blend`, which holds everything up to the
+rebuilt face (one set of features, no face rig) and contains:
 
 * `tripo_node_bae24199` - the body, on `Armature.001` (Mixamo bones plus
   spring-baked hair chains, soft-tissue jiggle bones, the eye bones
@@ -55,12 +58,63 @@ only need what Blender ships with. In order:
 | 4 | `feminine_model_face_hair_pants.py` | edits that file: flattens the lash rings round the eyes, replaces the hair with the Tiefling Rogue's, adds the cloth-simulated pants |
 | 5 | `feminine_model_eyes.py` | edits that file: eyeballs with iris and pupil, rebuilt eyelids, eye bones, the three eye variants |
 | 6 | `feminine_model_face_rebuild.py` | edits that file (once): replaces the front of the face with clean, symmetric geometry (the lids of step 5 become part of it), re-seats the eyes as mirror images, adds the opening mouth and the `jaw` bone, mirrored face textures |
+| 7 | `feminine_model_face_variants.py` | `feminine_model_jump_shirt_clothsim.blend` → **`generic_feminine_model.blend`**: the mouth, nose and ears become swappable parts with three variants each (plus teeth and tongue), new ears, three eyebrow and three makeup decals, the face texture without painted brows / liner / lipstick (textures in [`face_variants/`](generic_feminine_model/face_variants/)) |
+| 8 | `feminine_model_face_rig.py` | edits that file (can be rerun): the face bones and their weights on every face object, the expression poses, the `Face_Smile` and `Face_Talk` animations |
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
-(`face_rebuild_before_after.png` for step 6).
+(`face_rebuild_before_after.png` for step 6, `face_variants.png` for step 7,
+`face_expressions.png`, `face_smile_preview.mp4` and `face_talk_preview.mp4`
+for step 8).
 
 To add an eye variant, add an entry to `VARIANTS` in
 `feminine_model_eyes.py` (iris colours, fibre and crypt amounts, pupil shape
 and size, sclera tint, glow) and rerun step 5 on the working file - with the
 eyes already in place it only rebuilds the variant sets.
+
+### Face variants and face rig
+
+In `generic_feminine_model.blend` every facial feature comes in three
+variants, each in its own collection (one collection per group is ticked):
+
+| Group | A | B | C |
+|---|---|---|---|
+| `Eyes` | Hazel | IceBlue | AmberSlit |
+| `Mouths` | Full | Wide (wide, thinner lips) | Heart (small, pouty) |
+| `Noses` | Straight | Button (short, upturned) | Aquiline (high bridge) |
+| `Ears` | Round | Pointed (half-elf) | Elven (long, swept back) |
+| `Eyebrows` | Arched | Soft (straighter, brown) | Thin (high arch) |
+| `Makeup` | Noir (black liner and lips) | Rose (bronze liner, rose-gold shadow, blush, rose lips) | Plum (smoky plum shadow and lips) |
+
+To switch, tick the variant's collection in the Outliner and untick the
+others in its group, or run the `face_variants.py` text in the Scripting
+workspace (`set_face_variant("mouth", "B")`, or edit its `LOOK` line). The
+mouths, noses and ears are separate part objects that close the body's cut
+exactly (same edge loop, weights and normals), so any combination is
+seamless; each mouth has its own teeth and tongue. Eyebrows and makeup are
+decal shells over the face. The lipstick is the lip colour of whichever mouth
+is showing, and follows the makeup collection that is ticked (drivers on the
+`Lipstick` node group).
+
+The face rig (bones under `mixamorig:Head`):
+
+| Bones | Use |
+|---|---|
+| `jaw` | rotate about local X: positive opens the mouth |
+| `lip_up`, `lip_up.L/.R`, `lip_lo`, `lip_lo.L/.R` | upper and lower lip (the lower lip bones and `tongue` are children of `jaw`) |
+| `lip_corner.L/.R` | mouth corners: smile, frown, wide, pucker |
+| `cheek.L/.R`, `nostril.L/.R` | cheeks, nostrils |
+| `brow_in`, `brow_mid`, `brow_out` `.L/.R` | eyebrows |
+| `lid_up.L/.R`, `lid_lo.L/.R` | eyelids: rotate about local X (negative closes the upper lid, positive the lower) |
+| `eye.L/.R` | aim the eyes |
+
+Apart from the jaw, the lids and the tongue, the face bones are moved
+(location; local X = the character's right, Y = forward, Z = up). Every face
+object - the body and all the variant parts, teeth, tongue and decals - is
+weighted to them, so expressions work with any combination of variants.
+Expression poses are stored as actions (`Pose_Smile`, `Pose_Blink`,
+`Pose_Surprise`, `Pose_Sad`, `Pose_Angry`, the mouth shapes `Pose_AA`, `EE`,
+`IH`, `OH`, `OO`, `MBP`, `FV`, `L`, ...; marked as assets for the Pose
+Library). The two animations, `Face_Smile` (90 frames) and `Face_Talk`
+(150 frames), sit in NLA tracks on `Armature.001` on top of the jump:
+`Face_Smile` plays; mute it and unmute `Face_Talk` to see the talking.
