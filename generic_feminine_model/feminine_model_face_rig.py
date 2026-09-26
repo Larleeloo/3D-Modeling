@@ -13,7 +13,9 @@ Bones (all under mixamorig:Head; the lower lip and the tongue under "jaw"):
   nostril.L/.R             the nostrils (flare, sneer)
   brow_in / brow_mid / brow_out .L/.R   the eyebrows
   lid_up.L/.R, lid_lo.L/.R the eyelids: they pivot on the eye's centre, rotate
-                           about local X (- closes the upper lid, + the lower)
+                           about local X (- closes the upper lid, + the lower);
+                           Pose_Blink (-58 / +10 degrees) shuts the whole lid
+                           line, into both corners
   tongue                   (child of jaw)
   eye.L/.R                 aim the eyes (made by feminine_model_eyes.py)
 
@@ -69,6 +71,7 @@ BONES = {
     "tongue": ("jaw", None),
 }
 JAW_POOL = ("lip_lo", "lip_lo.L", "lip_lo.R", "tongue")
+BLINK_UP, BLINK_LO = 58.0, 10.0          # Pose_Blink's lid turns (degrees)
 
 
 def mirrored_bones():
@@ -143,18 +146,25 @@ def face_fields(u, z, ze, y, dep, W_eff, eyes):
     left = smoothstep(-0.2, 0.2, u)
     right = 1.0 - left
     out = {}
-    # eyelids: round each opening, the upper and lower halves
+    # eyelids: round each opening, the upper and lower lid; across the eye each
+    # column gets the share of the turn that closes it (lid_profile), so the
+    # lids meet right into the corners, and past the corners the lid line's
+    # band closes like a zip (t) and fades out
     d_eye = np.full(len(u), np.inf)
-    for side, (poly, c) in eyes.items():
+    for side, (poly, prof) in eyes.items():
         pts = np.stack([u, z], 1)
         d = F.dist_to_poly(poly, pts)
         d = np.where(F.inside(poly, pts), -d, d)
         d_eye = np.minimum(d_eye, d)
-        rel = z - c[1]
-        sinr = rel / np.maximum(np.hypot(u - c[0], rel), 0.05)
+        us, z_up, z_lo, g = prof
+        past = np.maximum(np.maximum(us[0] - u, u - us[-1]), 0.0)
+        gv = lid_share(us, g, u, d) * (1 - smoothstep(0.0, 0.35, past))
+        zc = 0.5 * (np.interp(u, us, z_up) + np.interp(u, us, z_lo))
+        hh = np.maximum(0.5 * (np.interp(u, us, z_up) - np.interp(u, us, z_lo)), 0.02 + 0.6 * past)
+        t = np.clip((z - zc + hh) / (2 * hh), 0.0, 1.0)
         near = (y < 0.5)                                    # the face, not the back of the head
-        out[f"lid_up.{side}"] = (1 - smoothstep(0.12, 0.7, d)) * smoothstep(0.08, 0.5, sinr) * near
-        out[f"lid_lo.{side}"] = (1 - smoothstep(0.08, 0.5, d)) * smoothstep(0.08, 0.5, -sinr) * near
+        out[f"lid_up.{side}"] = (1 - smoothstep(0.12, 0.7, d)) * gv * t * near
+        out[f"lid_lo.{side}"] = (1 - smoothstep(0.08, 0.5, d)) * gv * (1 - t) * near
     # eyebrows: three bones along each brow sharing the brow's region
     zb = 43.9 + 0.35 * np.exp(-((au - 2.6) / 1.6) ** 2)
     env = (smoothstep(0.25, 0.9, au) * (1 - smoothstep(5.2, 6.3, au)) * np.exp(-((z - zb) / 0.85) ** 2)
@@ -187,15 +197,87 @@ def face_fields(u, z, ze, y, dep, W_eff, eyes):
     return out
 
 
+def poly_span(poly, x):
+    """Lowest and highest z of a (u, z) outline at u = x."""
+    a, b = poly, np.roll(poly, -1, 0)
+    k = np.nonzero((np.minimum(a[:, 0], b[:, 0]) <= x) & (x <= np.maximum(a[:, 0], b[:, 0]))
+                   & (a[:, 0] != b[:, 0]))[0]
+    if len(k) == 0:
+        j = int(np.argmin(np.abs(poly[:, 0] - x)))
+        return poly[j, 1], poly[j, 1]
+    zz = a[k, 1] + (x - a[k, 0]) / (b[k, 0] - a[k, 0]) * (b[k, 1] - a[k, 1])
+    return zz.min(), zz.max()
+
+
+def lid_profile(arm, body, poly, side):
+    """The lid line of one eye across its width: (us, z_up, z_lo, g), where g
+    is the share of Pose_Blink's turn that brings the upper and lower rim
+    together in that column (the most closed column gets 1). The lids pivot on
+    the eye's centre about X, so a column near a corner, closer to the pivot,
+    needs nearly as much turn as the middle, not less."""
+    A = FH.rest_space(body, arm)
+    co, tri, _e = FH.mesh_arrays(body.data)
+    P = FH.to_rest(A, co)
+    u, z, _r = F.xyz_to_uzr(P)
+    d = F.dist_to_poly(poly, np.stack([u, z], 1))
+    e = np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)
+    ue, cnt = np.unique(e, axis=0, return_counts=True)
+    rim = np.unique(ue[cnt == 1])                      # the opening's rim: edges of one face
+    rim = rim[(d[rim] < 0.12) & (P[rim, 1] < 0.5)]
+    c = np.array(arm.data.bones[f"eye.{side}"].head_local)
+    ur, zr = u[rim], z[rim]
+    mid = np.array([0.5 * sum(poly_span(poly, x)) for x in ur])
+    phi = np.arctan2(P[rim, 2] - c[2], -(P[rim, 1] - c[1]))     # up from straight ahead
+    rho = np.hypot(P[rim, 2] - c[2], P[rim, 1] - c[1])
+    corners = np.isin(np.arange(len(rim)), (np.argmin(ur), np.argmax(ur)))   # on both lids
+    us = np.linspace(ur.min(), ur.max(), 241)
+    ch = {}
+    for key, m in (("up", (zr >= mid) | corners), ("lo", (zr < mid) | corners)):
+        o = np.argsort(ur[m])
+        ch[key] = [np.interp(us, ur[m][o], a[m][o]) for a in (zr, phi, rho)]
+    gs = np.linspace(0.0, 1.0, 201)[None, :]
+    z_up = ch["up"][2][:, None] * np.sin(ch["up"][1][:, None] - math.radians(BLINK_UP) * gs)
+    z_lo = ch["lo"][2][:, None] * np.sin(ch["lo"][1][:, None] + math.radians(BLINK_LO) * gs)
+    over = np.minimum(0.03, 0.15 * (ch["up"][0] - ch["lo"][0]))[:, None]
+    shut = z_up <= z_lo - over                         # met, the upper lid a little over
+    closest = np.argmin(z_up - z_lo, 1)                # where they cannot quite meet
+    g = gs[0, np.where(shut.any(1), np.argmax(shut, 1), closest)]
+    g = np.clip(g / g.max(), 0.0, 1.0)
+    return us, ch["up"][0], ch["lo"][0], g
+
+
+LID_SIG = (0.04, 0.1, 0.2, 0.35, 0.55)
+
+
+def lid_share(us, g, u, d):
+    """A lid profile's share at (u, distance d from the opening): exact on the
+    rim, blurred along u further out, so the lid skin shears smoothly into
+    the corners instead of creasing."""
+    du = us[1] - us[0]
+    cols = []
+    for sig in LID_SIG:
+        pad = int(np.ceil(3 * sig / du)) + 1
+        x = np.concatenate([us[0] - du * np.arange(pad, 0, -1), us, us[-1] + du * np.arange(1, pad + 1)])
+        k = np.exp(-0.5 * (np.arange(-pad, pad + 1) * du / sig) ** 2)
+        gb = np.convolve(np.concatenate([np.zeros(pad), g, np.zeros(pad)]), k / k.sum(), 'same')
+        cols.append(np.interp(u, x, gb))
+    cols = np.stack(cols, 1)
+    lev = np.interp(0.04 + 0.5 * np.clip(d, 0.0, None), LID_SIG, np.arange(len(LID_SIG)))
+    i0 = np.floor(lev).astype(int)
+    i1 = np.minimum(i0 + 1, len(LID_SIG) - 1)
+    f = lev - i0
+    rows = np.arange(len(u))
+    return cols[rows, i0] * (1 - f) + cols[rows, i1] * f
+
+
 def eye_setup(arm, body):
+    """Each eye's opening outline and lid profile (the right one mirrors the
+    left, so the lids stay symmetric)."""
     bd = V.Body(arm, body)
     L_uz, R_uz, _O = F.eye_openings_uz(V.face_r_of(bd))
-    eyes = {}
-    for side, poly in (("L", L_uz), ("R", R_uz)):
-        c = np.array(arm.data.bones[f"eye.{side}"].head_local)
-        cu, cz, _r = F.xyz_to_uzr(c[None])
-        eyes[side] = (poly, (float(cu[0]), float(cz[0])))
-    return eyes
+    us, z_up, z_lo, g = lid_profile(arm, body, L_uz, "L")
+    return {"L": (L_uz, (us, z_up, z_lo, g)),
+            "R": (R_uz, (-us[::-1], z_up[::-1], z_lo[::-1], g[::-1]))}
 
 
 def rig_objects():
@@ -298,7 +380,7 @@ EXPR = {
                   "jaw": 7.0, "lip_up": (0, -0.02, 0.08), "lip_up.L": (0.07, 0.0, 0.11),
                   "lip_lo": (0, -0.02, -0.03), "lip_lo.L": (0.05, 0.0, -0.01),
                   "brow_mid.L": (0, 0, 0.06), "nostril.L": (0.04, 0, 0.05)},
-    "Blink": {"lid_up.L": -58.0, "lid_lo.L": 10.0, "brow_in.L": (0, 0, -0.04), "cheek.L": (0, 0, 0.03)},
+    "Blink": {"lid_up.L": -BLINK_UP, "lid_lo.L": BLINK_LO, "brow_in.L": (0, 0, -0.04), "cheek.L": (0, 0, 0.03)},
     "Surprise": {"brow_in.L": (0, 0, 0.42), "brow_mid.L": (0, 0, 0.5), "brow_out.L": (0, 0, 0.34),
                  "lid_up.L": 8.0, "lid_lo.L": -3.0, "jaw": 11.0, "lip_corner.L": (-0.12, -0.05, 0.0),
                  "lip_up": (0, -0.04, 0.05), "lip_lo": (0, -0.04, -0.02)},

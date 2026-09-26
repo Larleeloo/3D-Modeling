@@ -105,7 +105,7 @@ The face rig (bones under `mixamorig:Head`):
 | `lip_corner.L/.R` | mouth corners: smile, frown, wide, pucker |
 | `cheek.L/.R`, `nostril.L/.R` | cheeks, nostrils |
 | `brow_in`, `brow_mid`, `brow_out` `.L/.R` | eyebrows |
-| `lid_up.L/.R`, `lid_lo.L/.R` | eyelids: rotate about local X (negative closes the upper lid, positive the lower) |
+| `lid_up.L/.R`, `lid_lo.L/.R` | eyelids: rotate about local X (negative closes the upper lid, positive the lower); upper -58 and lower +10 degrees (`Pose_Blink`) shut the eye right into the corners |
 | `eye.L/.R` | aim the eyes |
 
 Apart from the jaw, the lids and the tongue, the face bones are moved
