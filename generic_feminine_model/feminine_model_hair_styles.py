@@ -27,8 +27,8 @@ Hairstyles > HairColors (tick one, or set_face_variant("hair_color", "07")):
 
   natural   HairColor_01_Brown (the long hair's own), 02_Black, 03_Auburn,
             04_Copper, 05_HoneyBlonde
-  dyed      HairColor_06_Platinum, 07_CherryRed, 08_PastelPink,
-            09_ElectricBlue, 10_VioletOmbre (dark roots, violet ends)
+  dyed      HairColor_06_Platinum, 07_CherryRed, 08_Pink, 09_ElectricBlue,
+            10_VioletOmbre (dark roots, violet ends)
 
 The colour collections hold nothing: their checkboxes drive the "Hair_Dye"
 shader group (as the makeup collections drive the lipstick), which every new
@@ -108,28 +108,30 @@ DYE_GROUP = "Hair_Dye"                # the shader node group they drive
 # `ombre` 0 measures that as length from the root (hair_shade, 1 = the long
 # hair's median length: short cuts stay near the root colour, long lengths
 # lighten, like the long hair), 1 as a fraction of each strand's own length
-# (dip-dyed ends on any cut). 01 is the long hair's own colour.
+# (dip-dyed ends on any cut). 01 is the long hair's own colour. The light
+# colours are pushed warm: the scene's AgX view and blue sky light mute
+# yellows towards olive and pale colours towards grey.
 HAIR_COLORS = {
     "01": dict(name="Brown", kind="natural", root=(0.030, 0.014, 0.009), mid=(0.075, 0.034, 0.020),
                tip=(0.240, 0.105, 0.052), base=(0.055, 0.026, 0.016), at=0.35, ombre=0.0),
     "02": dict(name="Black", kind="natural", root=(0.008, 0.0065, 0.006), mid=(0.014, 0.011, 0.010),
                tip=(0.030, 0.024, 0.020), base=(0.008, 0.0065, 0.006), at=0.35, ombre=0.0),
-    "03": dict(name="Auburn", kind="natural", root=(0.040, 0.012, 0.006), mid=(0.115, 0.030, 0.012),
-               tip=(0.260, 0.075, 0.028), base=(0.055, 0.016, 0.008), at=0.30, ombre=0.0),
-    "04": dict(name="Copper", kind="natural", root=(0.150, 0.038, 0.011), mid=(0.330, 0.095, 0.028),
-               tip=(0.480, 0.180, 0.065), base=(0.140, 0.040, 0.013), at=0.30, ombre=0.0),
-    "05": dict(name="HoneyBlonde", kind="natural", root=(0.140, 0.075, 0.030), mid=(0.360, 0.215, 0.095),
-               tip=(0.580, 0.400, 0.190), base=(0.150, 0.085, 0.035), at=0.30, ombre=0.0),
-    "06": dict(name="Platinum", kind="dyed", root=(0.280, 0.250, 0.200), mid=(0.600, 0.580, 0.520),
-               tip=(0.720, 0.710, 0.670), base=(0.300, 0.280, 0.240), at=0.08, ombre=0.0),
-    "07": dict(name="CherryRed", kind="dyed", root=(0.100, 0.004, 0.010), mid=(0.360, 0.012, 0.028),
-               tip=(0.480, 0.030, 0.050), base=(0.110, 0.005, 0.012), at=0.08, ombre=0.0),
-    "08": dict(name="PastelPink", kind="dyed", root=(0.300, 0.090, 0.140), mid=(0.700, 0.300, 0.420),
-               tip=(0.820, 0.460, 0.560), base=(0.280, 0.100, 0.150), at=0.08, ombre=0.0),
+    "03": dict(name="Auburn", kind="natural", root=(0.085, 0.022, 0.010), mid=(0.200, 0.050, 0.018),
+               tip=(0.360, 0.110, 0.040), base=(0.080, 0.022, 0.010), at=0.20, ombre=0.0),
+    "04": dict(name="Copper", kind="natural", root=(0.360, 0.080, 0.018), mid=(0.620, 0.170, 0.035),
+               tip=(0.780, 0.300, 0.090), base=(0.280, 0.065, 0.016), at=0.20, ombre=0.0),
+    "05": dict(name="HoneyBlonde", kind="natural", root=(0.450, 0.200, 0.050), mid=(0.850, 0.440, 0.100),
+               tip=(0.950, 0.660, 0.260), base=(0.380, 0.170, 0.045), at=0.20, ombre=0.0),
+    "06": dict(name="Platinum", kind="dyed", root=(0.550, 0.460, 0.330), mid=(0.920, 0.820, 0.620),
+               tip=(0.950, 0.900, 0.780), base=(0.500, 0.430, 0.320), at=0.08, ombre=0.0),
+    "07": dict(name="CherryRed", kind="dyed", root=(0.200, 0.006, 0.015), mid=(0.550, 0.015, 0.035),
+               tip=(0.660, 0.040, 0.060), base=(0.180, 0.006, 0.014), at=0.08, ombre=0.0),
+    "08": dict(name="Pink", kind="dyed", root=(0.620, 0.070, 0.150), mid=(1.000, 0.170, 0.330),
+               tip=(1.000, 0.320, 0.450), base=(0.520, 0.070, 0.140), at=0.08, ombre=0.0),
     "09": dict(name="ElectricBlue", kind="dyed", root=(0.005, 0.025, 0.150), mid=(0.020, 0.110, 0.520),
                tip=(0.060, 0.280, 0.780), base=(0.008, 0.030, 0.140), at=0.08, ombre=0.0),
-    "10": dict(name="VioletOmbre", kind="dyed", root=(0.020, 0.011, 0.010), mid=(0.045, 0.020, 0.040),
-               tip=(0.330, 0.110, 0.600), base=(0.030, 0.015, 0.018), at=0.40, ombre=1.0),
+    "10": dict(name="VioletOmbre", kind="dyed", root=(0.020, 0.011, 0.010), mid=(0.060, 0.022, 0.050),
+               tip=(0.420, 0.100, 0.660), base=(0.030, 0.015, 0.018), at=0.40, ombre=1.0),
 }
 
 
@@ -1647,9 +1649,15 @@ def color_collections():
     if cg is None:
         cg = bpy.data.collections.new(COLOR_GROUP)
         root.children.link(cg)
-    for key in HAIR_COLORS:
-        if bpy.data.collections.get(color_name(key)) is None:
-            cg.children.link(bpy.data.collections.new(color_name(key)))
+    want = [color_name(key) for key in HAIR_COLORS]
+    if [c.name for c in cg.children] != want:
+        # (re)made in the table's order; colours no longer in it go
+        for c in list(cg.children):
+            cg.children.unlink(c)
+            if c.name not in want and c.users == 0:
+                bpy.data.collections.remove(c)
+        for nm in want:
+            cg.children.link(bpy.data.collections.get(nm) or bpy.data.collections.new(nm))
     return cg
 
 
@@ -1760,7 +1768,7 @@ SWITCH_TEXT = '''"""Pick the face and the hair: run this script, or call set_fac
   hair_color  (the styles B-F; the long waves keep their own brown)
               natural:  01 Brown      02 Black      03 Auburn      04 Copper
                         05 HoneyBlonde
-              dyed:     06 Platinum   07 CherryRed  08 PastelPink  09 ElectricBlue
+              dyed:     06 Platinum   07 CherryRed  08 Pink        09 ElectricBlue
                         10 VioletOmbre (dark roots, violet ends)
 
 Ticking a variant's collection in the Outliner (and unticking the others in

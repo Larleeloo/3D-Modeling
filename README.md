@@ -179,9 +179,9 @@ the others), or run the `face_variants.py` text
 | `HairColor_03_Auburn` | natural: red-brown |
 | `HairColor_04_Copper` | natural: ginger |
 | `HairColor_05_HoneyBlonde` | natural: golden blonde |
-| `HairColor_06_Platinum` | dyed: bleached platinum blonde |
+| `HairColor_06_Platinum` | dyed: bleached, silvery platinum blonde |
 | `HairColor_07_CherryRed` | dyed: vivid red |
-| `HairColor_08_PastelPink` | dyed: soft pink |
+| `HairColor_08_Pink` | dyed: bright rose pink |
 | `HairColor_09_ElectricBlue` | dyed: bright blue |
 | `HairColor_10_VioletOmbre` | dyed: dark roots fading to violet ends (a dip-dye, on every length of cut) |
 
