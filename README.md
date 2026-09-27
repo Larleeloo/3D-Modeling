@@ -4,10 +4,10 @@ Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, the Tiefling Rogue's hair, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes, mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, six swappable hair styles, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes, mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. |
 
-The earlier, fully procedural Tiefling Rogue character that the hair came from
-has been removed from the repository; it is still in the git history (last in
+The earlier, fully procedural Tiefling Rogue character that the long hair came
+from has been removed from the repository; it is still in the git history (last in
 commit `b4fa1da`, folder `tiefling_rogue/`).
 
 The `.blend` files are stored with [Git LFS](https://git-lfs.com/). Install it
@@ -17,8 +17,9 @@ to get the real files instead of small pointer files.
 ## The feminine model (`generic_feminine_model/`)
 
 The working file is **`generic_feminine_model.blend`** (Blender 5.x): the
-character with swappable facial features and a rigged, animated face - see
-[Face variants and face rig](#face-variants-and-face-rig) below. It is built from
+character with swappable facial features, a rigged, animated face and six hair
+styles - see [Face variants and face rig](#face-variants-and-face-rig) and
+[Hair styles](#hair-styles) below. It is built from
 `feminine_model_jump_shirt_clothsim.blend`, which holds everything up to the
 rebuilt face (one set of features, no face rig) and contains:
 
@@ -32,7 +33,8 @@ rebuilt face (one set of features, no face rig) and contains:
 * `Shirt_ClothSim`, `Pants_ClothSim` - cloth-simulated clothes, skinned to the
   rig (the procedural `Shirt`, `Dress` and `Bralette` are alternatives, hidden).
 * `Hair` (strand curves driven by the hidden `Hair_Strands_Rig` - keep it),
-  `HairBase` (ribbon underlayer) and `Hair_Cap` - the Tiefling Rogue's hair.
+  `HairBase` (ribbon underlayer) and `Hair_Cap` - the Tiefling Rogue's hair
+  (in `generic_feminine_model.blend` it is the hair style `Hair_A_LongWaves`).
 * **The mouth opens**: the lips meet along a real slit and roll into a mouth
   pocket (material `Mouth_Inside`). Rotate the `jaw` bone about its local X
   axis to open it - positive opens, about 15-20 degrees is wide open.
@@ -66,12 +68,13 @@ only need what Blender ships with. In order:
 | 6 | `feminine_model_face_rebuild.py` | edits that file (once): replaces the front of the face with clean, symmetric geometry (the lids of step 5 become part of it), re-seats the eyes as mirror images, adds the opening mouth and the `jaw` bone, mirrored face textures |
 | 7 | `feminine_model_face_variants.py` | `feminine_model_jump_shirt_clothsim.blend` → **`generic_feminine_model.blend`**: the mouth, nose and ears become swappable parts with three variants each (plus teeth and tongue), new ears, three eyebrow and three makeup decals, the face texture without painted brows / liner / lipstick (textures in [`face_variants/`](generic_feminine_model/face_variants/)) |
 | 8 | `feminine_model_face_rig.py` | edits that file (can be rerun): the face bones and their weights on every face object, the expression poses, the `Face_Smile` and `Face_Talk` animations |
+| 9 | `feminine_model_hair_styles.py` | edits that file (can be rerun; `styles=B,C` rebuilds only those): moves the long hair into the collection `Hair_A_LongWaves` and adds five more hair styles, each in its own collection under `Hairstyles` |
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
 (`face_rebuild_before_after.png` for step 6, `face_variants.png` for step 7,
 `face_expressions.png`, `face_smile_preview.mp4` and `face_talk_preview.mp4`
-for step 8).
+for step 8, `hair_styles.png` for step 9).
 
 To add an eye variant, add an entry to `VARIANTS` in
 `feminine_model_eyes.py` (iris colours, fibre and crypt amounts, pupil shape
@@ -124,3 +127,41 @@ Expression poses are stored as actions (`Pose_Smile`, `Pose_Blink`,
 Library). The two animations, `Face_Smile` (90 frames) and `Face_Talk`
 (150 frames), sit in NLA tracks on `Armature.001` on top of the jump:
 `Face_Smile` plays; mute it and unmute `Face_Talk` to see the talking.
+
+### Hair styles
+
+![The six hair styles](generic_feminine_model/hair_styles.png)
+
+Every hair style is a collection under **`Hairstyles`**; tick one (and untick
+the others), or run the `face_variants.py` text in the Scripting workspace
+(`set_face_variant("hair", "C")`, or edit the `hair` entry of its `LOOK`
+line). The long waves (`A`) are ticked.
+
+| Collection | Look |
+|---|---|
+| `Hair_A_LongWaves` | the Tiefling Rogue's long, soft waves down the back (the hair the model already had) |
+| `Hair_B_Bob` | jaw-length blunt bob with a full fringe cut just above the brows, ends turned under |
+| `Hair_C_Ponytail` | everything combed back into a high ponytail with a red hair tie; the tail hangs between the shoulder blades |
+| `Hair_D_Pixie` | short pixie: tapered nape and sides (ears showing), textured top, a long fringe swept across the forehead |
+| `Hair_E_Braids` | centre parting, two three-strand plaits from behind the ears laid forward over the shoulders, tied at the ends |
+| `Hair_F_Curls` | big, round, shoulder-length spiral ringlets with a side parting, framing the face |
+
+Each style is built like the long hair: `Hair_<Style>` is the strands (a
+Curves object whose points come from the hidden, skinned edge-chain mesh
+`HairRig_<Style>` through a Geometry Nodes modifier - keep the rig mesh),
+`HairBase_<Style>` a darker underlayer (not under the short pixie),
+`HairCap_<Style>` a shell over the scalp that thins out at the hairline, and
+`HairTie_*` the hair ties. Everything is skinned to `mixamorig:Head` and, where
+the hair hangs free (the bob's ends, the ponytail's tail, the plaits, the
+curls), to the spring-baked hair chains `hair_FL/FR/BL/BR_1..3`, so every style
+moves with the jump. All styles share the long hair's colour: the underlayer
+and scalp material `Hair_Base`, and a copy of its strand material per style
+(`Hair_Strands_<Style>`) that lightens along the strand from the same length
+as the long hair does, so the short styles stay dark and the ponytail and
+plaits get the lighter ends. The ties use `Hair_Tie`.
+
+The styles are generated by `feminine_model_hair_styles.py` (step 9): the
+roots follow the long hair's hairline, and the hair is kept clear of the head,
+ears, body and shirt. Each style is one `style_*` function holding its cut
+lines, lengths, partings and volumes; change it and rerun the script
+(`styles=B` rebuilds just the bob) to adjust that style.
