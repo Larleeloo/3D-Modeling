@@ -21,8 +21,20 @@ read by a Geometry Nodes modifier - keep it), a darker underlayer
 hair ties ("HairTie_*"). All of it is skinned to
 mixamorig:Head and, where the hair hangs free, to the four spring-baked hair
 chains (hair_FL/FR/BL/BR_1..3), so it moves with the jump like the long hair.
-The new styles share the long hair's colour (Hair_Base underlayer; the strand
-material is copied per style so the lighter ends start at the same length).
+
+The new styles (B-F) come in ten colours, one collection each under
+Hairstyles > HairColors (tick one, or set_face_variant("hair_color", "07")):
+
+  natural   HairColor_01_Brown (the long hair's own), 02_Black, 03_Auburn,
+            04_Copper, 05_HoneyBlonde
+  dyed      HairColor_06_Platinum, 07_CherryRed, 08_PastelPink,
+            09_ElectricBlue, 10_VioletOmbre (dark roots, violet ends)
+
+The colour collections hold nothing: their checkboxes drive the "Hair_Dye"
+shader group (as the makeup collections drive the lipstick), which every new
+style's strand material (Hair_Strands_<Style>) and its underlayer and cap
+material (Hair_Base_Dyed) read: a strand's root, middle and end colour and the
+underlayer's. The long waves keep their own materials (Hair_Strands, Hair_Base).
 
 How a style is made (all in the rig's bone REST space, Z up, +X the
 character's left, -Y forward, ~100 units tall). The head is measured first: a
@@ -47,8 +59,9 @@ Usage (edits the file in place unless another output path is given; styles
 already in the file are rebuilt):
   blender -b generic_feminine_model.blend --factory-startup \\
       --python feminine_model_hair_styles.py -- generic_feminine_model.blend \\
-      [styles=B,C,D,E,F] [show=A]
-(show: the style left ticked in the Outliner.)
+      [styles=B,C,D,E,F] [show=A] [color=01]
+(show / color: the style and the colour left ticked in the Outliner. The colours
+are the HAIR_COLORS table: edit it and rerun, e.g. with styles=B, to change them.)
 
 Runs on the file made by feminine_model_face_variants.py (+ face_rig.py).
 """
@@ -87,6 +100,37 @@ CAP_OFFSET = 0.16         # scalp cap: lifted this far off the scalp (thinning t
 BONE_SIGMA = 5.0          # falloff of a hair chain's pull with distance (as for the long hair)
 MAX_INF = 3               # bones per hair vertex
 PLAIT_PITCH = 3.8         # length of one full cycle of a plait (three stitches a side)
+
+COLOR_GROUP = "HairColors"            # the colour options: a collection inside Hairstyles
+DYE_GROUP = "Hair_Dye"                # the shader node group they drive
+# The new styles' colours (linear RGB): a strand's root, middle and end colour
+# and the darker underlayer / scalp cap. `at`: where the middle colour sits;
+# `ombre` 0 measures that as length from the root (hair_shade, 1 = the long
+# hair's median length: short cuts stay near the root colour, long lengths
+# lighten, like the long hair), 1 as a fraction of each strand's own length
+# (dip-dyed ends on any cut). 01 is the long hair's own colour.
+HAIR_COLORS = {
+    "01": dict(name="Brown", kind="natural", root=(0.030, 0.014, 0.009), mid=(0.075, 0.034, 0.020),
+               tip=(0.240, 0.105, 0.052), base=(0.055, 0.026, 0.016), at=0.35, ombre=0.0),
+    "02": dict(name="Black", kind="natural", root=(0.008, 0.0065, 0.006), mid=(0.014, 0.011, 0.010),
+               tip=(0.030, 0.024, 0.020), base=(0.008, 0.0065, 0.006), at=0.35, ombre=0.0),
+    "03": dict(name="Auburn", kind="natural", root=(0.040, 0.012, 0.006), mid=(0.115, 0.030, 0.012),
+               tip=(0.260, 0.075, 0.028), base=(0.055, 0.016, 0.008), at=0.30, ombre=0.0),
+    "04": dict(name="Copper", kind="natural", root=(0.150, 0.038, 0.011), mid=(0.330, 0.095, 0.028),
+               tip=(0.480, 0.180, 0.065), base=(0.140, 0.040, 0.013), at=0.30, ombre=0.0),
+    "05": dict(name="HoneyBlonde", kind="natural", root=(0.140, 0.075, 0.030), mid=(0.360, 0.215, 0.095),
+               tip=(0.580, 0.400, 0.190), base=(0.150, 0.085, 0.035), at=0.30, ombre=0.0),
+    "06": dict(name="Platinum", kind="dyed", root=(0.280, 0.250, 0.200), mid=(0.600, 0.580, 0.520),
+               tip=(0.720, 0.710, 0.670), base=(0.300, 0.280, 0.240), at=0.08, ombre=0.0),
+    "07": dict(name="CherryRed", kind="dyed", root=(0.100, 0.004, 0.010), mid=(0.360, 0.012, 0.028),
+               tip=(0.480, 0.030, 0.050), base=(0.110, 0.005, 0.012), at=0.08, ombre=0.0),
+    "08": dict(name="PastelPink", kind="dyed", root=(0.300, 0.090, 0.140), mid=(0.700, 0.300, 0.420),
+               tip=(0.820, 0.460, 0.560), base=(0.280, 0.100, 0.150), at=0.08, ombre=0.0),
+    "09": dict(name="ElectricBlue", kind="dyed", root=(0.005, 0.025, 0.150), mid=(0.020, 0.110, 0.520),
+               tip=(0.060, 0.280, 0.780), base=(0.008, 0.030, 0.140), at=0.08, ombre=0.0),
+    "10": dict(name="VioletOmbre", kind="dyed", root=(0.020, 0.011, 0.010), mid=(0.045, 0.020, 0.040),
+               tip=(0.330, 0.110, 0.600), base=(0.030, 0.015, 0.018), at=0.40, ombre=1.0),
+}
 
 
 # ================================================================ small helpers
@@ -1399,9 +1443,9 @@ def mesh_object(name, coll, V, F=(), E=()):
 
 
 def strand_material(name):
-    """The long hair's strand material, with the ramp read at the strand's
-    length from the root (so short hair stays the dark root colour and long
-    lengths lighten where the long hair does)."""
+    """The long hair's strand material, its colour ramp replaced by the
+    Hair_Dye group (the colour ticked in HairColors), read at the strand's
+    length from the root (hair_shade) or along its own length (intercept)."""
     base = bpy.data.materials["Hair_Strands"]
     mat = bpy.data.materials.get(f"Hair_Strands_{name}")
     if mat is not None:
@@ -1415,7 +1459,30 @@ def strand_material(name):
     at.attribute_type = 'GEOMETRY'
     at.attribute_name = "hair_shade"
     at.location = (info.location.x, info.location.y + 180)
-    nt.links.new(at.outputs["Fac"], ramp.inputs["Fac"])
+    dye = nt.nodes.new("ShaderNodeGroup")
+    dye.node_tree = bpy.data.node_groups[DYE_GROUP]
+    dye.location = ramp.location
+    nt.links.new(at.outputs["Fac"], dye.inputs["Shade"])
+    nt.links.new(info.outputs["Intercept"], dye.inputs["Intercept"])
+    for lk in list(ramp.outputs["Color"].links):
+        nt.links.new(dye.outputs["Color"], lk.to_socket)
+    nt.nodes.remove(ramp)
+    return mat
+
+
+def base_material():
+    """The underlayer and scalp cap material of the new styles: the long hair's
+    Hair_Base, its colour the Hair_Dye group's (the long hair keeps its own)."""
+    mat = bpy.data.materials.get("Hair_Base_Dyed")
+    if mat is None:
+        mat = bpy.data.materials["Hair_Base"].copy()
+        mat.name = "Hair_Base_Dyed"
+        nt = mat.node_tree
+        bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        dye = nt.nodes.new("ShaderNodeGroup")
+        dye.node_tree = bpy.data.node_groups[DYE_GROUP]
+        dye.location = (bsdf.location.x - 300, bsdf.location.y + 200)
+        nt.links.new(dye.outputs["Base"], bsdf.inputs["Base Color"])
     return mat
 
 
@@ -1505,7 +1572,7 @@ def build_style(key, H, head, arm, body, L_ref):
     gmod.node_group = ng
 
     # ---- underlayer
-    mat_base = bpy.data.materials["Hair_Base"]
+    mat_base = base_material()
     if H.ribbons:
         V = np.concatenate([r[0] for r in H.ribbons])
         offs = np.cumsum([0] + [len(r[0]) for r in H.ribbons])
@@ -1567,51 +1634,206 @@ def adopt_long_hair():
     return col
 
 
+# ================================================================ hair colours
+def color_name(key):
+    return f"HairColor_{key}_{HAIR_COLORS[key]['name']}"
+
+
+def color_collections():
+    """HairColors inside Hairstyles, one collection per colour: tick one. They
+    hold nothing; their checkboxes drive the Hair_Dye group."""
+    root = bpy.data.collections[GROUP]
+    cg = bpy.data.collections.get(COLOR_GROUP)
+    if cg is None:
+        cg = bpy.data.collections.new(COLOR_GROUP)
+        root.children.link(cg)
+    for key in HAIR_COLORS:
+        if bpy.data.collections.get(color_name(key)) is None:
+            cg.children.link(bpy.data.collections.new(color_name(key)))
+    return cg
+
+
+def _mix(nt, dtype, loc):
+    """A Mix node: (node, factor, A, B, result) for 'FLOAT' or 'RGBA'."""
+    m = nt.nodes.new("ShaderNodeMix")
+    m.data_type = dtype
+    m.clamp_factor = True
+    m.location = loc
+    kind = 'RGBA' if dtype == 'RGBA' else 'VALUE'
+    a = next(x for x in m.inputs if x.name == "A" and x.type == kind)
+    b = next(x for x in m.inputs if x.name == "B" and x.type == kind)
+    r = next(x for x in m.outputs if x.name == "Result" and x.type == kind)
+    return m, m.inputs["Factor"], a, b, r
+
+
+def dye_group():
+    """The Hair_Dye shader group: strand colour along a strand (root -> middle
+    -> end) and the underlayer colour, of the colour ticked in HairColors
+    (drivers on the colour collections' checkboxes, as for the lipstick).
+    Rebuilt in place, so the materials that use it keep it."""
+    g = bpy.data.node_groups.get(DYE_GROUP)
+    if g is None:
+        g = bpy.data.node_groups.new(DYE_GROUP, 'ShaderNodeTree')
+    g.animation_data_clear()
+    g.nodes.clear()
+    have = {(it.in_out, it.name) for it in g.interface.items_tree if it.item_type == 'SOCKET'}
+    for io, nm, typ in (("INPUT", "Shade", "NodeSocketFloat"), ("INPUT", "Intercept", "NodeSocketFloat"),
+                        ("OUTPUT", "Color", "NodeSocketColor"), ("OUTPUT", "Base", "NodeSocketColor")):
+        if (io, nm) not in have:
+            g.interface.new_socket(nm, in_out=io, socket_type=typ)
+    N, L = g.nodes, g.links
+    gi = N.new("NodeGroupInput")
+    gi.location = (-900, 0)
+    go = N.new("NodeGroupOutput")
+    go.location = (700, 0)
+    rgb = {}
+    for i, part in enumerate(("root", "mid", "tip", "base")):
+        nd = N.new("ShaderNodeRGB")
+        nd.name = nd.label = f"Dye_{part}"
+        nd.location = (-650, 300 - i * 200)
+        rgb[part] = nd
+    val = {}
+    for i, part in enumerate(("at", "ombre")):
+        nd = N.new("ShaderNodeValue")
+        nd.name = nd.label = f"Dye_{part}"
+        nd.location = (-650, -520 - i * 120)
+        val[part] = nd
+    # where along the strand: length from the root, or the strand's own fraction
+    _m, f, a, b, t = _mix(g, 'FLOAT', (-400, -300))
+    L.new(val["ombre"].outputs[0], f)
+    L.new(gi.outputs["Shade"], a)
+    L.new(gi.outputs["Intercept"], b)
+    r1 = N.new("ShaderNodeMapRange")
+    r1.location = (-200, -200)
+    L.new(t, r1.inputs["Value"])
+    L.new(val["at"].outputs[0], r1.inputs["From Max"])
+    r2 = N.new("ShaderNodeMapRange")
+    r2.location = (-200, -450)
+    L.new(t, r2.inputs["Value"])
+    L.new(val["at"].outputs[0], r2.inputs["From Min"])
+    _m, f1, a1, b1, c1 = _mix(g, 'RGBA', (100, 200))
+    L.new(r1.outputs["Result"], f1)
+    L.new(rgb["root"].outputs[0], a1)
+    L.new(rgb["mid"].outputs[0], b1)
+    _m, f2, a2, b2, c2 = _mix(g, 'RGBA', (350, 100))
+    L.new(r2.outputs["Result"], f2)
+    L.new(c1, a2)
+    L.new(rgb["tip"].outputs[0], b2)
+    L.new(c2, go.inputs["Color"])
+    L.new(rgb["base"].outputs[0], go.inputs["Base"])
+    # drivers: each value is the sum over the colours of (its value if ticked)
+    sc = bpy.context.scene
+    vl = bpy.context.view_layer.name
+
+    def drive(sock, idx, vals):
+        fc = sock.driver_add("default_value", idx) if idx is not None else sock.driver_add("default_value")
+        d = fc.driver
+        d.type = 'SCRIPTED'
+        for key in HAIR_COLORS:
+            var = d.variables.new()
+            var.name = f"c{key}"
+            var.type = 'SINGLE_PROP'
+            var.targets[0].id_type = 'SCENE'
+            var.targets[0].id = sc
+            var.targets[0].data_path = (f'view_layers["{vl}"].layer_collection.children["{GROUP}"]'
+                                        f'.children["{COLOR_GROUP}"].children["{color_name(key)}"].exclude')
+        d.expression = " + ".join(f"{v:.4f}*(1-c{k})" for k, v in vals.items() if v != 0.0) or "0"
+
+    for part, nd in rgb.items():
+        for ch in range(3):
+            drive(nd.outputs[0], ch, {k: c[part][ch] for k, c in HAIR_COLORS.items()})
+    for part, nd in val.items():
+        drive(nd.outputs[0], None, {k: c[part] for k, c in HAIR_COLORS.items()})
+    return g
+
+
 # ============================================================ switching styles
 SWITCH_TEXT = '''"""Pick the face and the hair: run this script, or call set_face_variant(kind, key).
 
-  eyes    A Hazel      B IceBlue   C AmberSlit
-  mouth   A Full       B Wide      C Heart
-  nose    A Straight   B Button    C Aquiline
-  ears    A Round      B Pointed   C Elven
-  brows   A Arched     B Soft      C Thin
-  makeup  A Noir       B Rose      C Plum
-  hair    A LongWaves  B Bob       C Ponytail   D Pixie   E Braids   F Curls
+  eyes        A Hazel      B IceBlue   C AmberSlit
+  mouth       A Full       B Wide      C Heart
+  nose        A Straight   B Button    C Aquiline
+  ears        A Round      B Pointed   C Elven
+  brows       A Arched     B Soft      C Thin
+  makeup      A Noir       B Rose      C Plum
+  hair        A LongWaves  B Bob       C Ponytail   D Pixie   E Braids   F Curls
+  hair_color  (the styles B-F; the long waves keep their own brown)
+              natural:  01 Brown      02 Black      03 Auburn      04 Copper
+                        05 HoneyBlonde
+              dyed:     06 Platinum   07 CherryRed  08 PastelPink  09 ElectricBlue
+                        10 VioletOmbre (dark roots, violet ends)
 
 Ticking a variant's collection in the Outliner (and unticking the others in
-its group) does the same; the lipstick follows the makeup collection.
+its group) does the same: the lipstick follows the makeup collection, the hair
+colour the HairColors collection (inside Hairstyles).
 """
 import bpy
 
 KINDS = {"eyes": "Eyes", "mouth": "Mouths", "nose": "Noses", "ears": "Ears",
-         "brows": "Eyebrows", "makeup": "Makeup", "hair": "Hairstyles"}
+         "brows": "Eyebrows", "makeup": "Makeup", "hair": "Hairstyles", "hair_color": "HairColors"}
+
+
+def find(lc, coll):
+    if lc.collection == coll:
+        return lc
+    for ch in lc.children:
+        hit = find(ch, coll)
+        if hit is not None:
+            return hit
+    return None
 
 
 def set_face_variant(kind, key):
     root = bpy.data.collections[KINDS[kind]]
     for vl in bpy.context.scene.view_layers:
-        lroot = next(l for l in vl.layer_collection.children if l.collection == root)
-        for lc in lroot.children:
-            lc.exclude = lc.collection.name.split("_")[1] != key
+        for lc in find(vl.layer_collection, root).children:
+            parts = lc.collection.name.split("_")
+            if len(parts) < 3:
+                continue                          # (HairColors, inside Hairstyles)
+            lc.exclude = parts[1] != key
             lc.collection.hide_render = False
             lc.collection.hide_viewport = False
 
 
-LOOK = dict(eyes="A", mouth="A", nose="A", ears="A", brows="A", makeup="A", hair="A")
+LOOK = dict(eyes="A", mouth="A", nose="A", ears="A", brows="A", makeup="A", hair="A", hair_color="01")
 for kind_, key_ in LOOK.items():
     set_face_variant(kind_, key_)
 '''
 
 
-def set_style(key):
-    """Show one hair style (the Outliner checkbox of its collection)."""
-    root = bpy.data.collections[GROUP]
+def _layer_coll(lc, coll):
+    """The layer collection of `coll` under lc (any depth)."""
+    if lc.collection == coll:
+        return lc
+    for ch in lc.children:
+        hit = _layer_coll(ch, coll)
+        if hit is not None:
+            return hit
+    return None
+
+
+def _tick(group, prefix, key):
+    """Tick the one collection of `group` named <prefix>_<key>_..., untick the others."""
+    root = bpy.data.collections[group]
     for vl in bpy.context.scene.view_layers:
-        lroot = next(l for l in vl.layer_collection.children if l.collection == root)
+        lroot = _layer_coll(vl.layer_collection, root)
         for lc in lroot.children:
-            lc.exclude = lc.collection.name.split("_")[1] != key
+            parts = lc.collection.name.split("_")
+            if parts[0] != prefix or len(parts) < 3:
+                continue
+            lc.exclude = parts[1] != key
             lc.collection.hide_render = False
             lc.collection.hide_viewport = False
+
+
+def set_style(key):
+    """Show one hair style (the Outliner checkbox of its collection)."""
+    _tick(GROUP, "Hair", key)
+
+
+def set_color(key):
+    """Colour the new styles (the Outliner checkbox of a HairColors collection)."""
+    _tick(COLOR_GROUP, "HairColor", key)
 
 
 STYLE_FUNCS = {"B": style_bob, "C": style_ponytail, "D": style_pixie, "E": style_braids, "F": style_curls}
@@ -1631,6 +1853,10 @@ def main():
     sc = bpy.context.scene
     frame0 = sc.frame_current
     adopt_long_hair()
+    for key in ["A"] + keys:                  # (the style collections first, in order)
+        style_collection(key)
+    color_collections()
+    dye_group()
     head = Head(head_arrays(arm, body))
     L_ref = long_hair_length()
     log(f"hair: skull centre {np.round(head.C, 2)}, long hair strands {L_ref:.1f} units")
@@ -1640,6 +1866,7 @@ def main():
         build_style(key, H, head, arm, body, L_ref)
         log(f"{STYLES[key]}: {time.time() - t1:.0f} s")
     set_style(opts.get("show", "A"))
+    set_color(opts.get("color", "01"))
     txt = bpy.data.texts.get("face_variants.py") or bpy.data.texts.new("face_variants.py")
     txt.from_string(SWITCH_TEXT)
     sc.frame_set(frame0)
