@@ -8,6 +8,9 @@ Three edits to the jump + cloth-sim-shirt file:
             ribbon underlayer and scalp cap from tiefling_rogue/output/tiefling_rogue.blend),
             warped onto this head and skinned to the head and the spring-baked
             hair chains, so it moves with the jump like the old hair did.
+            The Tiefling Rogue project is no longer in the repository: restore
+            tiefling_rogue/ from the git history (commit b4fa1da) to rerun this
+            stage, or pass tiefling=<path>.
   3. PANTS  cloth-simulated trousers: a sewn-pattern mesh (waistband, seat,
             crotch seam, two legs) draped with Blender's cloth solver against
             the body, then skinned to the hips and legs like Shirt_ClothSim.
@@ -1468,6 +1471,9 @@ def main():
             out_path = os.path.abspath(a)
     stages = opts.get("stages", "eyes,hair,pants").split(",")
     tiefling = opts.get("tiefling", os.path.join(HERE, "..", "tiefling_rogue", "output", "tiefling_rogue.blend"))
+    if "hair" in stages and not os.path.isfile(tiefling):
+        raise SystemExit(f"hair stage: no Tiefling Rogue file at {os.path.abspath(tiefling)} - restore "
+                         "tiefling_rogue/ from the git history (commit b4fa1da) or pass tiefling=<path>")
 
     sc = bpy.context.scene
     arm = bpy.data.objects[B.ARM_NAME]

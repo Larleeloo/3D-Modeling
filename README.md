@@ -1,12 +1,18 @@
 # 3D-Modeling
 
-Blender characters for a video game. The repository holds two separate
-projects:
+Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
 | [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, the Tiefling Rogue's hair, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes, mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. |
-| [`tiefling_rogue/`](tiefling_rogue/) | The earlier, fully procedural **Tiefling Rogue** character (build scripts, `.blend`, textures, feedback renders, IntelliJ run configurations). It has its own [README](tiefling_rogue/README.md). The feminine model borrows its hair from `tiefling_rogue/output/tiefling_rogue.blend`. |
+
+The earlier, fully procedural Tiefling Rogue character that the hair came from
+has been removed from the repository; it is still in the git history (last in
+commit `b4fa1da`, folder `tiefling_rogue/`).
+
+The `.blend` files are stored with [Git LFS](https://git-lfs.com/). Install it
+(`git lfs install`) before cloning, or run `git lfs pull` in an existing clone,
+to get the real files instead of small pointer files.
 
 ## The feminine model (`generic_feminine_model/`)
 
@@ -55,7 +61,7 @@ only need what Blender ships with. In order:
 | 1 | `feminine_model_skin_build.py` | skin textures (`skin_basecolor/roughness/bump.png`) for the body |
 | 2 | `feminine_model_jump_build.py` | `feminine_model.blend` → `feminine_model_jump.blend`: PBR skin, lighting, jiggle bones, the jump, hair, dress / shirt fits |
 | 3 | `feminine_model_shirt_clothsim.py` | `feminine_model_jump.blend` → `feminine_model_jump_shirt_clothsim.blend`: the cloth-simulated shirt |
-| 4 | `feminine_model_face_hair_pants.py` | edits that file: flattens the lash rings round the eyes, replaces the hair with the Tiefling Rogue's, adds the cloth-simulated pants |
+| 4 | `feminine_model_face_hair_pants.py` | edits that file: flattens the lash rings round the eyes, replaces the hair with the Tiefling Rogue's, adds the cloth-simulated pants. The hair stage reads `tiefling_rogue.blend`, which is no longer in the repository - restore it from the history (see above) to rerun it |
 | 5 | `feminine_model_eyes.py` | edits that file: eyeballs with iris and pupil, rebuilt eyelids, eye bones, the three eye variants |
 | 6 | `feminine_model_face_rebuild.py` | edits that file (once): replaces the front of the face with clean, symmetric geometry (the lids of step 5 become part of it), re-seats the eyes as mirror images, adds the opening mouth and the `jaw` bone, mirrored face textures |
 | 7 | `feminine_model_face_variants.py` | `feminine_model_jump_shirt_clothsim.blend` → **`generic_feminine_model.blend`**: the mouth, nose and ears become swappable parts with three variants each (plus teeth and tongue), new ears, three eyebrow and three makeup decals, the face texture without painted brows / liner / lipstick (textures in [`face_variants/`](generic_feminine_model/face_variants/)) |
