@@ -22,19 +22,20 @@ hair ties ("HairTie_*"). All of it is skinned to
 mixamorig:Head and, where the hair hangs free, to the four spring-baked hair
 chains (hair_FL/FR/BL/BR_1..3), so it moves with the jump like the long hair.
 
-The new styles (B-F) come in ten colours, one collection each under
+Every style comes in thirteen colours, one collection each under
 Hairstyles > HairColors (tick one, or set_face_variant("hair_color", "07")):
 
   natural   HairColor_01_Brown (the long hair's own), 02_Black, 03_Auburn,
             04_Copper, 05_HoneyBlonde
   dyed      HairColor_06_Platinum, 07_CherryRed, 08_Pink, 09_ElectricBlue,
             10_VioletOmbre (dark roots, violet ends)
+  green     HairColor_11_Emerald, 12_Mint, 13_GreenOmbre (dark roots, green ends)
 
 The colour collections hold nothing: their checkboxes drive the "Hair_Dye"
-shader group (as the makeup collections drive the lipstick), which every new
-style's strand material (Hair_Strands_<Style>) and its underlayer and cap
-material (Hair_Base_Dyed) read: a strand's root, middle and end colour and the
-underlayer's. The long waves keep their own materials (Hair_Strands, Hair_Base).
+shader group (as the makeup collections drive the lipstick), which every
+strand material (Hair_Strands for the long waves, Hair_Strands_<Style>) and
+the underlayer and cap material (Hair_Base) read: a strand's root, middle and
+end colour and the underlayer's.
 
 How a style is made (all in the rig's bone REST space, Z up, +X the
 character's left, -Y forward, ~100 units tall). The head is measured first: a
@@ -103,12 +104,13 @@ PLAIT_PITCH = 3.8         # length of one full cycle of a plait (three stitches 
 
 COLOR_GROUP = "HairColors"            # the colour options: a collection inside Hairstyles
 DYE_GROUP = "Hair_Dye"                # the shader node group they drive
-# The new styles' colours (linear RGB): a strand's root, middle and end colour
+# The hair colours (linear RGB): a strand's root, middle and end colour
 # and the darker underlayer / scalp cap. `at`: where the middle colour sits;
 # `ombre` 0 measures that as length from the root (hair_shade, 1 = the long
 # hair's median length: short cuts stay near the root colour, long lengths
 # lighten, like the long hair), 1 as a fraction of each strand's own length
-# (dip-dyed ends on any cut). 01 is the long hair's own colour. The light
+# (dip-dyed ends on any cut). The long waves always go by their strands' own
+# length (their colour ramp did); 01 is their colour. The light
 # colours are pushed warm: the scene's AgX view and blue sky light mute
 # yellows towards olive and pale colours towards grey.
 HAIR_COLORS = {
@@ -132,6 +134,12 @@ HAIR_COLORS = {
                tip=(0.060, 0.280, 0.780), base=(0.008, 0.030, 0.140), at=0.08, ombre=0.0),
     "10": dict(name="VioletOmbre", kind="dyed", root=(0.020, 0.011, 0.010), mid=(0.060, 0.022, 0.050),
                tip=(0.420, 0.100, 0.660), base=(0.030, 0.015, 0.018), at=0.40, ombre=1.0),
+    "11": dict(name="Emerald", kind="dyed", root=(0.004, 0.070, 0.025), mid=(0.015, 0.300, 0.090),
+               tip=(0.050, 0.480, 0.160), base=(0.004, 0.060, 0.022), at=0.08, ombre=0.0),
+    "12": dict(name="Mint", kind="dyed", root=(0.160, 0.480, 0.200), mid=(0.450, 0.920, 0.480),
+               tip=(0.620, 0.960, 0.620), base=(0.120, 0.340, 0.150), at=0.08, ombre=0.0),
+    "13": dict(name="GreenOmbre", kind="dyed", root=(0.020, 0.011, 0.010), mid=(0.030, 0.045, 0.020),
+               tip=(0.160, 0.700, 0.080), base=(0.030, 0.015, 0.018), at=0.40, ombre=1.0),
 }
 
 
@@ -1444,48 +1452,84 @@ def mesh_object(name, coll, V, F=(), E=()):
     return ob
 
 
+def _dye_node(nt, loc):
+    """The Hair_Dye group node of a material (made if missing)."""
+    dye = next((n for n in nt.nodes if n.type == 'GROUP' and n.node_tree
+                and n.node_tree.name == DYE_GROUP), None)
+    if dye is None:
+        dye = nt.nodes.new("ShaderNodeGroup")
+        dye.node_tree = bpy.data.node_groups[DYE_GROUP]
+        dye.location = loc
+    return dye
+
+
+def dye_strands(mat, shade):
+    """Colour a strand material from the Hair_Dye group (the colour ticked in
+    HairColors): the long hair's colour ramp is replaced by the group, which is
+    told where a point is along its strand by `shade`: "hair_shade" (the length
+    from the root, a mesh attribute of the new styles) or "intercept" (the
+    strand's own fraction: the long waves, whose ramp ran along it, so 01 Brown
+    is their old colour exactly)."""
+    nt = mat.node_tree
+    info = next(n for n in nt.nodes if n.type == 'HAIR_INFO')
+    ramp = next((n for n in nt.nodes if n.type == 'VALTORGB'), None)
+    dye = _dye_node(nt, ramp.location if ramp is not None else (info.location.x + 250, info.location.y))
+    if ramp is not None:
+        for lk in list(ramp.outputs["Color"].links):
+            nt.links.new(dye.outputs["Color"], lk.to_socket)
+        nt.nodes.remove(ramp)
+    nt.links.new(info.outputs["Intercept"], dye.inputs["Intercept"])
+    at = next((n for n in nt.nodes if n.type == 'ATTRIBUTE' and n.attribute_name == "hair_shade"), None)
+    if shade == "intercept":
+        if at is not None:
+            nt.nodes.remove(at)
+        nt.links.new(info.outputs["Intercept"], dye.inputs["Shade"])
+    else:
+        if at is None:
+            at = nt.nodes.new("ShaderNodeAttribute")
+            at.attribute_type = 'GEOMETRY'
+            at.attribute_name = "hair_shade"
+            at.location = (info.location.x, info.location.y + 180)
+        nt.links.new(at.outputs["Fac"], dye.inputs["Shade"])
+    return mat
+
+
 def strand_material(name):
-    """The long hair's strand material, its colour ramp replaced by the
-    Hair_Dye group (the colour ticked in HairColors), read at the strand's
-    length from the root (hair_shade) or along its own length (intercept)."""
-    base = bpy.data.materials["Hair_Strands"]
+    """A new style's strand material: a copy of the long hair's, dyed along
+    the length from the root (hair_shade)."""
     mat = bpy.data.materials.get(f"Hair_Strands_{name}")
     if mat is not None:
         bpy.data.materials.remove(mat)
-    mat = base.copy()
+    mat = bpy.data.materials["Hair_Strands"].copy()
     mat.name = f"Hair_Strands_{name}"
-    nt = mat.node_tree
-    info = next(n for n in nt.nodes if n.type == 'HAIR_INFO')
-    ramp = next(n for n in nt.nodes if n.type == 'VALTORGB')
-    at = nt.nodes.new("ShaderNodeAttribute")
-    at.attribute_type = 'GEOMETRY'
-    at.attribute_name = "hair_shade"
-    at.location = (info.location.x, info.location.y + 180)
-    dye = nt.nodes.new("ShaderNodeGroup")
-    dye.node_tree = bpy.data.node_groups[DYE_GROUP]
-    dye.location = ramp.location
-    nt.links.new(at.outputs["Fac"], dye.inputs["Shade"])
-    nt.links.new(info.outputs["Intercept"], dye.inputs["Intercept"])
-    for lk in list(ramp.outputs["Color"].links):
-        nt.links.new(dye.outputs["Color"], lk.to_socket)
-    nt.nodes.remove(ramp)
-    return mat
+    return dye_strands(mat, "hair_shade")
 
 
 def base_material():
-    """The underlayer and scalp cap material of the new styles: the long hair's
-    Hair_Base, its colour the Hair_Dye group's (the long hair keeps its own)."""
-    mat = bpy.data.materials.get("Hair_Base_Dyed")
-    if mat is None:
-        mat = bpy.data.materials["Hair_Base"].copy()
-        mat.name = "Hair_Base_Dyed"
-        nt = mat.node_tree
-        bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
-        dye = nt.nodes.new("ShaderNodeGroup")
-        dye.node_tree = bpy.data.node_groups[DYE_GROUP]
-        dye.location = (bsdf.location.x - 300, bsdf.location.y + 200)
-        nt.links.new(dye.outputs["Base"], bsdf.inputs["Base Color"])
+    """The underlayer and scalp cap material of every style: the long hair's
+    Hair_Base, its colour the Hair_Dye group's."""
+    mat = bpy.data.materials["Hair_Base"]
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    dye = _dye_node(nt, (bsdf.location.x - 300, bsdf.location.y + 200))
+    nt.links.new(dye.outputs["Base"], bsdf.inputs["Base Color"])
     return mat
+
+
+def dye_long_waves():
+    """The long waves on the hair colours too: their own materials dyed in
+    place (strands along the intercept, as their ramp was), and anything still
+    on the new styles' old underlayer material (Hair_Base_Dyed, from an earlier
+    run of this script) moved to Hair_Base."""
+    dye_strands(bpy.data.materials["Hair_Strands"], "intercept")
+    base = base_material()
+    old = bpy.data.materials.get("Hair_Base_Dyed")
+    if old is not None:
+        for me in bpy.data.meshes:
+            for i, m in enumerate(me.materials):
+                if m == old:
+                    me.materials[i] = base
+        bpy.data.materials.remove(old)
 
 
 def style_collection(key):
@@ -1765,11 +1809,12 @@ SWITCH_TEXT = '''"""Pick the face and the hair: run this script, or call set_fac
   brows       A Arched     B Soft      C Thin
   makeup      A Noir       B Rose      C Plum
   hair        A LongWaves  B Bob       C Ponytail   D Pixie   E Braids   F Curls
-  hair_color  (the styles B-F; the long waves keep their own brown)
+  hair_color  (every style)
               natural:  01 Brown      02 Black      03 Auburn      04 Copper
                         05 HoneyBlonde
               dyed:     06 Platinum   07 CherryRed  08 Pink        09 ElectricBlue
                         10 VioletOmbre (dark roots, violet ends)
+              green:    11 Emerald    12 Mint       13 GreenOmbre (dark roots, green ends)
 
 Ticking a variant's collection in the Outliner (and unticking the others in
 its group) does the same: the lipstick follows the makeup collection, the hair
@@ -1840,7 +1885,7 @@ def set_style(key):
 
 
 def set_color(key):
-    """Colour the new styles (the Outliner checkbox of a HairColors collection)."""
+    """Colour the hair (the Outliner checkbox of a HairColors collection)."""
     _tick(COLOR_GROUP, "HairColor", key)
 
 
@@ -1865,6 +1910,7 @@ def main():
         style_collection(key)
     color_collections()
     dye_group()
+    dye_long_waves()
     head = Head(head_arrays(arm, body))
     L_ref = long_hair_length()
     log(f"hair: skull centre {np.round(head.C, 2)}, long hair strands {L_ref:.1f} units")

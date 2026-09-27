@@ -4,7 +4,7 @@ Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, six swappable hair styles (the new ones in ten colours), a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes, mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, six swappable hair styles in thirteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes, mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -68,7 +68,7 @@ only need what Blender ships with. In order:
 | 6 | `feminine_model_face_rebuild.py` | edits that file (once): replaces the front of the face with clean, symmetric geometry (the lids of step 5 become part of it), re-seats the eyes as mirror images, adds the opening mouth and the `jaw` bone, mirrored face textures |
 | 7 | `feminine_model_face_variants.py` | `feminine_model_jump_shirt_clothsim.blend` → **`generic_feminine_model.blend`**: the mouth, nose and ears become swappable parts with three variants each (plus teeth and tongue), new ears, three eyebrow and three makeup decals, the face texture without painted brows / liner / lipstick (textures in [`face_variants/`](generic_feminine_model/face_variants/)) |
 | 8 | `feminine_model_face_rig.py` | edits that file (can be rerun): the face bones and their weights on every face object, the expression poses, the `Face_Smile` and `Face_Talk` animations |
-| 9 | `feminine_model_hair_styles.py` | edits that file (can be rerun; `styles=B,C` rebuilds only those): moves the long hair into the collection `Hair_A_LongWaves` and adds five more hair styles, each in its own collection under `Hairstyles`, and ten hair colours for them (`Hairstyles` > `HairColors`) |
+| 9 | `feminine_model_hair_styles.py` | edits that file (can be rerun; `styles=B,C` rebuilds only those): moves the long hair into the collection `Hair_A_LongWaves` and adds five more hair styles, each in its own collection under `Hairstyles`, and thirteen hair colours for every style (`Hairstyles` > `HairColors`) |
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
@@ -164,17 +164,19 @@ lines, lengths, partings and volumes; change it and rerun the script
 
 ### Hair colours
 
-![The new hair styles in the ten colours](generic_feminine_model/hair_colors.png)
+![Every hair style in the thirteen colours](generic_feminine_model/hair_colors.png)
 
-The new styles (`B`-`F`) come in ten colours, five natural and five dyed. Each
-colour is a collection in **`Hairstyles` > `HairColors`**: tick one (and untick
-the others), or run the `face_variants.py` text
-(`set_face_variant("hair_color", "07")`, or edit the `hair_color` entry of its
-`LOOK` line). `01` Brown, the long hair's own colour, is ticked.
+Every hair style, the long waves included, comes in thirteen colours: five
+natural, five dyed and three greens. Each colour is a collection in
+**`Hairstyles` > `HairColors`**: tick one (and untick the others), or run the
+`face_variants.py` text (`set_face_variant("hair_color", "11")`, or edit the
+`hair_color` entry of its `LOOK` line). Colour and style are independent: the
+ticked colour is used by whichever style is ticked. `01` Brown, the long
+hair's original colour, is ticked.
 
 | Collection | Colour |
 |---|---|
-| `HairColor_01_Brown` | natural: dark brown, lighter towards long ends (the long hair's colour) |
+| `HairColor_01_Brown` | natural: dark brown, lighter towards long ends (the long hair's original colour) |
 | `HairColor_02_Black` | natural: soft black |
 | `HairColor_03_Auburn` | natural: red-brown |
 | `HairColor_04_Copper` | natural: ginger |
@@ -184,13 +186,19 @@ the others), or run the `face_variants.py` text
 | `HairColor_08_Pink` | dyed: bright rose pink |
 | `HairColor_09_ElectricBlue` | dyed: bright blue |
 | `HairColor_10_VioletOmbre` | dyed: dark roots fading to violet ends (a dip-dye, on every length of cut) |
+| `HairColor_11_Emerald` | green: deep jewel green |
+| `HairColor_12_Mint` | green: light mint |
+| `HairColor_13_GreenOmbre` | green: dark roots fading to bright green ends |
 
 The colour collections are empty; their checkboxes drive the `Hair_Dye` shader
-group (the way the makeup collections drive the lipstick). Every new style's
-strand material (`Hair_Strands_<Style>`) and its underlayer and scalp-cap
-material (`Hair_Base_Dyed`) read from it: a strand goes from a root colour to
-a middle and an end colour, measured from the root as for the long hair (so
-short cuts stay near the root colour and long lengths lighten; the ombre
-measures along each strand's own length instead). The long waves (`A`) keep
-their own brown (`Hair_Strands`, `Hair_Base`). To change or add a colour, edit
-the `HAIR_COLORS` table in `feminine_model_hair_styles.py` and rerun it.
+group (the way the makeup collections drive the lipstick). Every strand
+material (`Hair_Strands` for the long waves, `Hair_Strands_<Style>` for the
+others) and the underlayer and scalp-cap material shared by all styles
+(`Hair_Base`) read from it: a strand goes from a root colour to a middle and an
+end colour. On the new styles that is measured from the root in absolute
+length, so short cuts stay near the root colour and long lengths lighten; the
+ombres, and the long waves (as their colour always did), measure along each
+strand's own length instead. With `01` Brown the long waves look exactly as
+before. To change or add a colour, edit the `HAIR_COLORS` table in
+`feminine_model_hair_styles.py` and rerun it (`styles=` with nothing after it
+updates only the colours, in a few seconds).
