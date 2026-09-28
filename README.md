@@ -4,7 +4,7 @@ Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, six swappable hair styles in thirteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes, mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, six swappable hair styles in thirteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes, mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's six sprite actions** (idle, walk, run, sprint, jump, attack), **a wardrobe item for every sprite slot** and the scripts that render them all as layered sprite sheets for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -69,6 +69,10 @@ only need what Blender ships with. In order:
 | 7 | `feminine_model_face_variants.py` | `feminine_model_jump_shirt_clothsim.blend` → **`generic_feminine_model.blend`**: the mouth, nose and ears become swappable parts with three variants each (plus teeth and tongue), new ears, three eyebrow and three makeup decals, the face texture without painted brows / liner / lipstick (textures in [`face_variants/`](generic_feminine_model/face_variants/)) |
 | 8 | `feminine_model_face_rig.py` | edits that file (can be rerun): the face bones and their weights on every face object, the expression poses, the `Face_Smile` and `Face_Talk` animations |
 | 9 | `feminine_model_hair_styles.py` | edits that file (can be rerun; `styles=B,C` rebuilds only those): moves the long hair into the collection `Hair_A_LongWaves` and adds five more hair styles, each in its own collection under `Hairstyles`, and thirteen hair colours for every style (`Hairstyles` > `HairColors`) |
+| 10 | `feminine_model_sprite_actions.py` | edits that file (can be rerun; `states=walk,run` rebuilds only those): the game's six sprite actions `Sprite_Idle`, `Sprite_Walk`, `Sprite_Run`, `Sprite_Sprint`, `Sprite_Jump`, `Sprite_Attack`, laid on the NLA track `Sprite_States` - see [Game sprites](#game-sprites-larsons-game) |
+| 11 | `feminine_model_wardrobe.py` | edits that file (can be rerun; `items=sword,cape` rebuilds only those): the collection `Wardrobe` - briefs, ankle boots, gloves, a bangle, hoop earrings, a sun hat, a mantle, a shield and a sword, and the caps that close the body's face cuts |
+| 12 | `feminine_model_cloth_bake.py` | edits that file (`garments=Cape states=walk` bakes only those): per-action cloth simulation of the shirt, the pants and the mantle into [`cloth_cache/`](generic_feminine_model/cloth_cache/) (`.pc2`, Git LFS), played back by `Cloth_Cache` Mesh Cache modifiers |
+| 13 | `feminine_model_sprites.py` | reads that file: renders every item as sprite sheets into Larson's Game's `assets/sprites/` (`items=hair/long_waves_brown`, `states=`, `views=`, `samples=` narrow it down; `icon` renders the sword's pickup icon) |
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
@@ -202,3 +206,130 @@ strand's own length instead. With `01` Brown the long waves look exactly as
 before. To change or add a colour, edit the `HAIR_COLORS` table in
 `feminine_model_hair_styles.py` and rerun it (`styles=` with nothing after it
 updates only the colours, in a few seconds).
+
+## Game sprites (Larson's Game)
+
+[Larson's Game](https://github.com/Larleeloo/Larsons-Game) draws its characters
+as stacks of pre-rendered sprite sheets - one sheet per item, per animation
+state, per view (8 directions x 3 heights) - and its contract is in that repo's
+[`assets/sprites/README.md`](https://github.com/Larleeloo/Larsons-Game/blob/main/assets/sprites/README.md).
+Steps 10-13 above turn this model into such a stack: the rendered sheets are in
+that repo under `assets/sprites/<slot>/<item>/`.
+
+### The actions (step 10)
+
+Everything is authored **in place** on the existing rig, keyed on every frame,
+at the game's 30 fps and ground speeds (the game moves the sprite; a planted
+foot slides backwards at exactly the ground speed, so it stays still on the
+ground in the game). The model is 1.0 unit tall and stands for a 1.70 m woman.
+
+| Action | Frames | Loop | What it is |
+|---|---|---|---|
+| `Sprite_Idle` | 60 | yes | breathing, weight shifting from foot to foot, a glance round, a blink |
+| `Sprite_Walk` | 28 | yes | 1.7 m/s: heel strike, the foot rolling flat, heel lift and toe-off; hips, spine and arms counter-rotating |
+| `Sprite_Run` | 20 | yes | 4.2 m/s: midfoot strike, a flight phase, heel kick, pumping arms |
+| `Sprite_Sprint` | 16 | yes | 7.0 m/s: high knees, a long flight, a 14-degree lean |
+| `Sprite_Jump` | 27 | no | `Jump_Feminine` retimed to the game's jump physics (take-off at 20 %, landing at 82 % of the clip) with the flight's height taken out - the game lifts the sprite itself |
+| `Sprite_Attack` | 18 | no | a right-handed diagonal sword slash with the shield arm raised, kept inside the 2.4 m sprite frame |
+
+The legs are solved by an analytic two-bone IK per frame against a rolling foot
+(toe up about the heel at heel strike, flat, heel up about the ball of the foot
+with the toes kept flat); the pelvis height is solved under the reach of every
+planted leg. The upper body is forward kinematics in the rest-pose body frame
+(the convention of `feminine_model_jump_build.py`), the attack's sword arm is
+IK aimed by the wrist and the blade's direction. Both hands keep one grip in
+every action, so the sword stays in the fist. The hair chains and the jiggle
+bones are re-baked per action with the jump build's springs, and the face
+blinks in the idle and grimaces in the attack. The script prints checks: how
+far the planted soles are off the ground and how much they slide.
+
+The actions sit on the NLA track `Sprite_States`, one after another - idle at
+frame 1, walk at 101, run at 201, sprint at 301, jump at 401, attack at 501 -
+so scrubbing the timeline shows them all. The earlier jump and face tracks are
+still there, muted.
+
+### The wardrobe (step 11)
+
+Every sprite slot has at least one item. The slots the model already filled
+keep their pieces; step 11 adds the rest, each in its own collection under
+`Wardrobe`, all skinned to `Armature.001`:
+
+| Slot | Item (sprite folder) | Blender object(s) |
+|---|---|---|
+| body | `body/feminine` | `tripo_node_bae24199`, `Body_Caps` (new: closes the nose, mouth and eye cuts), `Brows_Arched` |
+| underwear | `underwear/cotton_briefs` | `Briefs` (new) |
+| bra | `bra/leather_bralette` | `Bralette` |
+| shoes | `shoes/leather_ankle_boots` | `AnkleBoots` (new) |
+| pants | `pants/denim_jeans` | `Pants_ClothSim` (cloth-simulated) |
+| shirt | `shirt/plaid_flannel` | `Shirt_ClothSim` (cloth-simulated) |
+| gloves | `gloves/black_leather` | `Gloves` (new) |
+| wristwear | `wristwear/gold_bangle` | `GoldBangle` (new) |
+| ears | `ears/round` | `Ears_Round` |
+| earrings | `earrings/gold_hoops` | `GoldHoops` (new) |
+| nose | `nose/straight` | `Nose_Straight` |
+| eyes | `eyes/hazel` | `Eye_Hazel.L`, `Eye_Hazel.R` |
+| mouth | `mouth/full` | `Mouth_Full` with its teeth and tongue |
+| hair | `hair/long_waves_brown` | `Hair_A_LongWaves` in `HairColor_01_Brown` |
+| hat | `hat/straw_sun_hat` | `SunHat` (new) |
+| other | `other/wool_mantle` | `Cape` (new, cloth-simulated) |
+| carry_left | `carry_left/round_shield` | `RoundShield` (new) |
+| carry_right | `carry_right/sword` | `Sword` (new) - the game's pick-up sword; `items/sword/icon.png` is its pickup |
+
+The fitted pieces (briefs, boots, gloves) are cut out of the body's own surface,
+their edges relaxed onto clean curves, pushed off the skin and given thickness,
+so they carry the body's exact skin weights; the boots are smoothed into an
+envelope with a toe box. The rigid pieces are modelled in the frame of the bone
+that carries them: the sword along the right fist's grip (a hammer grip, the
+blade leaning from the knuckle line towards the fingers), the shield on the back
+of the left forearm, the sun hat's crown fitted round the long waves.
+
+### Cloth (step 12)
+
+The shirt, the pants and the mantle are simulated for every action with
+Blender's cloth solver on top of their skinning: the skinned shape is the
+solver's goal, and each vertex's pin weight says how firmly it follows it (1 at
+the waistband, the shirt's yoke and the mantle's collar, falling off to the
+hems, cuffs and the mantle's free edge). Loops are simulated for four cycles and
+the sprite cycle is a crossfade of the last two, so it loops without a jolt;
+one-shots start from a second of their first pose held still. A vertex may swing
+away from its skinned place but not fly off (the deviation is clamped), and a
+`Cloth_Guard` shrinkwrap keeps the shirt and pants outside the skin. The caches
+are in `cloth_cache/<object>_<state>.pc2`; the `Cloth_Cache` modifiers point at
+the idle's, and the renderer points them at the state it draws.
+
+### Rendering (step 13)
+
+```bash
+blender -b generic_feminine_model.blend --factory-startup \
+    --python feminine_model_sprites.py -- /path/to/Larsons-Game/assets/sprites \
+    [items=hair/long_waves_brown] [states=walk] [samples=16] [threads=4] [frames=/tmp/frames]
+blender -b generic_feminine_model.blend --factory-startup \
+    --python feminine_model_sprites.py -- /path/to/Larsons-Game/assets/sprites icon
+```
+
+* **The contract's camera**: orthographic, the frame 2.4 m wide (2.4 / 1.70
+  units) and aimed 0.9 m above the feet, 512 x 512 with a transparent film, from
+  the side (0 degrees), at 45 degrees and from straight above, for the eight
+  directions `s se e ne n nw w sw`.
+* **Layers with holdouts**: an item is rendered with the objects it can be
+  hidden behind set to *holdout* - transparent in the picture, still casting
+  their shadows - so the game only has to draw the layers in slot order. Every
+  layer is held out by the body; the garments by the body only (a shirt swapped
+  for another leaves no holes in the layers above it); what hangs or is carried
+  outside the clothes (hair, hat, mantle, shield, sword) by everything worn
+  under it, in the outfit above. The caps over the face's cuts do not hold out
+  the ears, nose, eyes and mouth that fill those cuts.
+* **Lighting** is fixed to the camera, so every direction is lit alike: from the
+  side and at 45 degrees a key from the upper left, a fill from the right, a rim
+  from behind; from above a key down the view with four equal rims on the
+  diagonals - which looks the same after a quarter turn, so only the `s` and
+  `se` birds-eye views are rendered and the other six are those two turned
+  (checked against true renders: the same to within render noise).
+* **Cycles**, 16 samples with adaptive sampling and OpenImageDenoise, AgX. Each
+  frame is rendered only inside the box the item covers in that view, which is
+  what makes a nose or an earring cheap.
+* **Sheets**: each state's frames left to right, top to bottom, in a full grid
+  (60 = 10 x 6, 28 = 7 x 4, 27 = 9 x 3, 20 = 5 x 4, 18 = 6 x 3, 16 = 4 x 4), the
+  colour under full transparency zeroed and an entirely empty frame marked with
+  one pixel of alpha 1/255 - the game drops trailing empty grid cells, and a
+  layer's frame count must match the body's.
