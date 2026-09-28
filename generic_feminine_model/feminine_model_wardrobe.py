@@ -292,8 +292,8 @@ def item_materials():
     return dict(
         briefs=material("Briefs_Cotton", (0.62, 0.50, 0.78), 0.82, sheen=0.4, bump=0.08,
                         pattern="weave", color2=(0.55, 0.44, 0.70)),
-        boots=material("Boots_Leather", (0.19, 0.09, 0.04), 0.42, bump=0.12, coat=0.15,
-                       pattern="noise", color2=(0.13, 0.06, 0.03)),
+        boots=material("Boots_Leather", (0.055, 0.027, 0.014), 0.40, bump=0.12, coat=0.2,
+                       pattern="noise", color2=(0.035, 0.017, 0.009)),
         boot_sole=material("Boots_Sole", (0.035, 0.03, 0.028), 0.75),
         gloves=material("Gloves_Leather", (0.025, 0.022, 0.022), 0.38, bump=0.10, coat=0.2,
                         pattern="noise", color2=(0.045, 0.04, 0.04)),
