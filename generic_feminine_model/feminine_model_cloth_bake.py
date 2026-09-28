@@ -202,13 +202,19 @@ def set_cache(ob, path):
     m.flip_axis = (False, False, False)
     cfg = GARMENTS.get(ob.name, {})
     if cfg.get("guard") and ob.modifiers.get("Cloth_Guard") is None:
-        # after the cache: nothing of the garment inside the skin
+        # after the cache - and after any subdivision, so the finer surface
+        # is pushed out too: nothing of the garment inside the skin
         g = ob.modifiers.new("Cloth_Guard", 'SHRINKWRAP')
         g.target = bpy.data.objects[BODY]
         g.wrap_method = 'NEAREST_SURFACEPOINT'
         g.wrap_mode = 'OUTSIDE'
-        g.offset = 0.0018 / ob.matrix_world.to_scale()[0]
-        ob.modifiers.move(len(ob.modifiers) - 1, list(ob.modifiers).index(m) + 1)
+        g.offset = 0.003 / ob.matrix_world.to_scale()[0]
+        mods = list(ob.modifiers)
+        after = mods.index(m)
+        for i, mm in enumerate(mods):
+            if mm.type == 'SUBSURF' and i > after:
+                after = i
+        ob.modifiers.move(len(ob.modifiers) - 1, after + 1)
     return m
 
 
