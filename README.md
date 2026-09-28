@@ -293,9 +293,10 @@ hems, cuffs and the mantle's free edge). Loops are simulated for four cycles and
 the sprite cycle is a crossfade of the last two, so it loops without a jolt;
 one-shots start from a second of their first pose held still. A vertex may swing
 away from its skinned place but not fly off (the deviation is clamped), and a
-`Cloth_Guard` shrinkwrap keeps the shirt and pants outside the skin. The caches
-are in `cloth_cache/<object>_<state>.pc2`; the `Cloth_Cache` modifiers point at
-the idle's, and the renderer points them at the state it draws.
+`Cloth_Guard` shrinkwrap keeps the shirt and pants 3 mm outside the skin (it
+comes after the subdivision, so it is the smoothed surface it keeps out). The
+caches are in `cloth_cache/<object>_<state>.pc2`; the `Cloth_Cache` modifiers
+point at the idle's, and the renderer points them at the state it draws.
 
 ### Rendering (step 13)
 
@@ -314,11 +315,13 @@ blender -b generic_feminine_model.blend --factory-startup \
 * **Layers with holdouts**: an item is rendered with the objects it can be
   hidden behind set to *holdout* - transparent in the picture, still casting
   their shadows - so the game only has to draw the layers in slot order. Every
-  layer is held out by the body; the garments by the body only (a shirt swapped
-  for another leaves no holes in the layers above it); what hangs or is carried
-  outside the clothes (hair, hat, mantle, shield, sword) by everything worn
-  under it, in the outfit above. The caps over the face's cuts do not hold out
-  the ears, nose, eyes and mouth that fill those cuts.
+  layer is held out by the body; the garments by the body and, where one tucks
+  into or slips under another, by that one too - the jeans by the boots, the
+  shirt by the jeans, the bangle by the gloves - and by nothing worn over them
+  (a shirt swapped for another leaves no holes in the layers above it); what
+  hangs or is carried outside the clothes (hair, hat, mantle, shield, sword) by
+  everything worn under it, in the outfit above. The caps over the face's cuts
+  do not hold out the ears, nose, eyes and mouth that fill those cuts.
 * **Lighting** is fixed to the camera, so every direction is lit alike: from the
   side and at 45 degrees a key from the upper left, a fill from the right, a rim
   from behind; from above a key down the view with four equal rims on the
