@@ -78,7 +78,8 @@ only need what Blender ships with. In order:
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
 (`face_rebuild_before_after.png` for step 6, `face_variants.png` for step 7,
 `face_expressions.png`, `face_smile_preview.mp4` and `face_talk_preview.mp4`
-for step 8, `hair_styles.png` and `hair_colors.png` for step 9).
+for step 8, `hair_styles.png` and `hair_colors.png` for step 9,
+`sprite_outfit.png` and `sprite_layers.png` for steps 10-13).
 
 To add an eye variant, add an entry to `VARIANTS` in
 `feminine_model_eyes.py` (iris colours, fibre and crypt amounts, pupil shape
@@ -216,6 +217,10 @@ state, per view (8 directions x 3 heights) - and its contract is in that repo's
 Steps 10-13 above turn this model into such a stack: the rendered sheets are in
 that repo under `assets/sprites/<slot>/<item>/`.
 
+![The full outfit in every action, composited from the game's sheets](generic_feminine_model/sprite_outfit.png)
+
+![The layers stacking up, one sprite slot after another](generic_feminine_model/sprite_layers.png)
+
 ### The actions (step 10)
 
 Everything is authored **in place** on the existing rig, keyed on every frame,
@@ -330,7 +335,15 @@ blender -b generic_feminine_model.blend --factory-startup \
   (checked against true renders: the same to within render noise).
 * **Cycles**, 16 samples with adaptive sampling and OpenImageDenoise, AgX. Each
   frame is rendered only inside the box the item covers in that view, which is
-  what makes a nose or an earring cheap.
+  what makes a nose or an earring cheap. A complete item is 3,042 renders (169
+  frames x 18 views: 8 from the side, 8 at 45 degrees, 2 from above): on two CPU
+  threads about 0.15 s a render for a face part, 0.3 s for the underwear,
+  gloves or boots, 1.3-1.7 s for the body, jeans, shirt and hat and 2.4-3 s for
+  the hair, mantle, shield and sword. The frames are kept in `_frames/` beside
+  the output folder (or wherever `frames=` says; delete them afterwards) and
+  frames already there are skipped, so an interrupted run picks up where it
+  stopped. Without `items=` the script renders the outfit's 18 items;
+  `items=nose` renders every nose, `items=sword` just the sword.
 * **Sheets**: each state's frames left to right, top to bottom, in a full grid
   (60 = 10 x 6, 28 = 7 x 4, 27 = 9 x 3, 20 = 5 x 4, 18 = 6 x 3, 16 = 4 x 4), the
   colour under full transparency zeroed and an entirely empty frame marked with
