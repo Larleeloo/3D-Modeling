@@ -24,10 +24,12 @@ Usage:
       [states=walk] [views=side:s,middle:e] [threads=2]
 
 CACHE_DIR/<slot>/<item>/<state>_<elevation>_<direction>.npz, one per sheet;
-existing files are skipped, so an interrupted run resumes.
+existing files are skipped, so an interrupted run resumes. CACHE_DIR/holdouts.json
+says which items (of the outfit) can stand in front of each item.
 """
 
 import bpy
+import json
 import os
 import sys
 import time
@@ -171,9 +173,17 @@ def save(path, arrays):
     os.replace(path + ".tmp.npz", path)
 
 
+def holdout_items():
+    """{item: [the outfit's items that can stand in front of it]} (see feminine_model_sprites)."""
+    return {key: [S.REFERENCE[s] for s in S.HOLDOUT[key.split("/")[0]]] for key in S.ITEMS}
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     cache = os.path.abspath(argv[0])
+    os.makedirs(cache, exist_ok=True)
+    with open(os.path.join(cache, "holdouts.json"), "w") as fh:
+        json.dump(holdout_items(), fh, indent=1)
     opts = dict(a.split("=", 1) for a in argv[1:] if "=" in a)
     items = opts["items"].split(",") if "items" in opts else None
     keys = [k for k in S.ITEMS if items is None or k in items or k.split("/")[1] in items
