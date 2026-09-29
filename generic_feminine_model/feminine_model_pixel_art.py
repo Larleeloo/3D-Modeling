@@ -68,6 +68,7 @@ COVER = {"default": 0.5, "eyes": 0.3, "mouth": 0.3, "nose": 0.4, "earrings": 0.2
 STEP = {128: 0.045, 64: 0.07}
 TOP_STEP = 1.8                     # from above, everything is stacked in depth
 NO_INNER_LINES = {"hair"}          # strands: every pixel is a depth step
+SLIM_SLOTS = {"carry_left", "carry_right"}   # held things: no lines where under 3 px across a diagonal
 FACE_SLOTS = {"ears", "earrings", "nose", "eyes", "mouth"}
 # features on the face itself, filling its cut-outs: no lines at all (what is
 # round them in their own render is the cut, not empty space)
@@ -78,7 +79,7 @@ MATERIALS = {"default": 3, "body": 3, "underwear": 2, "bra": 3, "shoes": 2, "pan
              "eyes": 3, "mouth": 3, "hair": 1, "hat": 3, "other": 2, "carry_left": 3,
              "carry_right": 3}
 # normals are averaged over this many summary pixels (at 128) before banding
-SMOOTH = {"default": 1, "hair": 2}
+SMOOTH = {"default": 1, "hair": 2, "carry_right": 2}
 # a material's lightness, scaled: hair kept well darker than skin, so a face
 # framed by it still reads at 64 pixels
 LIGHTNESS = {"hair": 0.78}
@@ -279,11 +280,25 @@ def lines(r, vis, slot, n, elev, lower=None):
     holdout = ~vis & (fh > 0) & (fh >= 1 - fl - fh)
     out = np.zeros(vis.shape, np.int8)
     inner_ok = slot not in NO_INNER_LINES
+
+    def at(a, sy, sx, fill):
+        """a shifted so that [y, x] reads a[y + sy, x + sx]."""
+        p = np.pad(a, ((0, 0), (2, 2), (2, 2)), constant_values=fill)
+        return p[:, 2 + sy:2 + sy + n, 2 + sx:2 + sx + n]
+
+    def across(dy, dx):
+        """The item is at least three pixels across along (dy, dx) here."""
+        a, b = at(vis, dy, dx, False), at(vis, -dy, -dx, False)
+        return (a & b) | (a & at(vis, 2 * dy, 2 * dx, False)) | (b & at(vis, -2 * dy, -2 * dx, False))
+    # a part under three pixels wide (a strap, a finger) gets no inner lines,
+    # and a held thing's slanted blade or haft none at all: lines would cut
+    # it into dashes
+    wide = across(0, 1) & across(1, 0)
+    slim = np.zeros_like(vis)
+    if slot in SLIM_SLOTS:
+        slim = ~(across(1, 1) & across(1, -1))
+        wide &= ~slim
     for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
-        def at(a, sy, sx, fill):
-            """a shifted so that [y, x] reads a[y + sy, x + sx]."""
-            p = np.pad(a, ((0, 0), (2, 2), (2, 2)), constant_values=fill)
-            return p[:, 2 + sy:2 + sy + n, 2 + sx:2 + sx + n]
         q_vis = at(vis, dy, dx, False)
         # only where the item is at least three pixels across: a brim seen
         # edge-on or a blade stays its colour instead of turning into line
@@ -304,8 +319,8 @@ def lines(r, vis, slot, n, elev, lower=None):
             # the layer over there is in front, or touching: its edge is this
             # layer's to draw - unless that layer draws a line there already
             against = vis & q_hold & ~front_of_holdout & ~at(lower, dy, dx, False)
-        out = np.maximum(out, np.where(outer & thick, 2, 0))
-        out = np.maximum(out, np.where((front_of_holdout | behind_self | against) & thick & (out < 2), 1, 0))
+        out = np.maximum(out, np.where(outer & thick & ~slim, 2, 0))
+        out = np.maximum(out, np.where((front_of_holdout | behind_self | against) & thick & wide & (out < 2), 1, 0))
     return out
 
 
