@@ -32,7 +32,7 @@ a profile.json saying so: hat/straw_sun_hat_px128/, hat/straw_sun_hat_px64/.
 
 Usage (Python with numpy and Pillow; Blender's own Python does too):
   python feminine_model_pixel_art.py CACHE_DIR SPRITES_DIR [items=hat,sword] \\
-      [sizes=128,64] [palette=pixel_palette.json]
+      [sizes=128,64] [states=idle,walk] [palette=pixel_palette.json]
 
 The palette is built from every item in the cache and saved as
 pixel_palette.json/.png/.gpl beside this script; with palette= an existing one
@@ -69,6 +69,9 @@ STEP = {128: 0.045, 64: 0.07}
 TOP_STEP = 1.8                     # from above, everything is stacked in depth
 NO_INNER_LINES = {"hair"}          # strands: every pixel is a depth step
 FACE_SLOTS = {"ears", "earrings", "nose", "eyes", "mouth"}
+# features on the face itself, filling its cut-outs: no lines at all (what is
+# round them in their own render is the cut, not empty space)
+UNLINED = {"ears", "nose", "eyes", "mouth"}
 # how many materials an item's colours are grouped into
 MATERIALS = {"default": 3, "body": 3, "underwear": 2, "bra": 3, "shoes": 2, "pants": 2,
              "shirt": 2, "gloves": 2, "wristwear": 2, "ears": 2, "earrings": 2, "nose": 2,
@@ -81,8 +84,9 @@ SMOOTH = {"default": 1, "hair": 2}
 LIGHTNESS = {"hair": 0.78}
 # and its saturation: the flannel's plaid averages out to a dusty red
 CHROMA = {"shirt": 1.3}
-# colours too, for big patterned things (a plaid would be pixel noise)
-COLOUR_SMOOTH = {"shirt": 2, "pants": 1, "hair": 1, "other": 1, "hat": 1, "carry_left": 1}
+# colours too, for textures that are only noise at this size (a plaid, denim,
+# strands of hair, wool) - not for things with small parts (a hat's ribbon)
+COLOUR_SMOOTH = {"shirt": 2, "pants": 1, "hair": 1, "other": 1}
 
 LIGHT = np.array([-0.55, 0.62, 0.56])  # camera space: x right, y up, z to the viewer
 LIGHT /= np.linalg.norm(LIGHT)
@@ -281,6 +285,9 @@ def lines(r, vis, slot, n, elev, lower=None):
             p = np.pad(a, ((0, 0), (2, 2), (2, 2)), constant_values=fill)
             return p[:, 2 + sy:2 + sy + n, 2 + sx:2 + sx + n]
         q_vis = at(vis, dy, dx, False)
+        # only where the item is at least three pixels across: a brim seen
+        # edge-on or a blade stays its colour instead of turning into line
+        thick = at(vis, -dy, -dx, False) & at(vis, -2 * dy, -2 * dx, False)
         q_hold = at(holdout, dy, dx, False)
         q_zl = at(zl, dy, dx, 0.0)
         q_zh = at(zh, dy, dx, 0.0)
@@ -297,8 +304,8 @@ def lines(r, vis, slot, n, elev, lower=None):
             # the layer over there is in front, or touching: its edge is this
             # layer's to draw - unless that layer draws a line there already
             against = vis & q_hold & ~front_of_holdout & ~at(lower, dy, dx, False)
-        out = np.maximum(out, np.where(outer, 2, 0))
-        out = np.maximum(out, np.where((front_of_holdout | behind_self | against) & (out < 2), 1, 0))
+        out = np.maximum(out, np.where(outer & thick, 2, 0))
+        out = np.maximum(out, np.where((front_of_holdout | behind_self | against) & thick & (out < 2), 1, 0))
     return out
 
 
@@ -333,7 +340,9 @@ class Sheet:
         """Palette indices (F, n, n) of one item: -1 transparent, else 0..63."""
         slot = key.split("/")[0]
         r, vis, own = self.own(key)
-        if slot in FACE_SLOTS:
+        if slot in UNLINED:
+            ln = np.zeros_like(own)
+        elif slot in FACE_SLOTS:
             ln = own
         else:
             below = [self.own(h) for h in self.holdouts.get(key, [])]
@@ -349,11 +358,11 @@ def draw(r, slot, n, palette, mats, vis, ln):
     """Palette indices (F, n, n) from an item's summary, visibility and lines."""
     lab, base = fills(r, mats, slot, n)
     idx = np.full(vis.shape, -1, np.int16)
-    fill_i = despeckle(nearest(lab, palette["fills"]), vis & (ln == 0))
-    line_i = nearest(line_colour(base, ln == 2), palette["lines"]) + len(palette["fills"])
-    idx[vis] = fill_i[vis]
+    idx[vis] = nearest(lab[vis], palette["fills"])
+    idx = np.where(vis, despeckle(idx, vis & (ln == 0)), -1).astype(np.int16)
     on_line = vis & (ln > 0)
-    idx[on_line] = line_i[on_line]
+    idx[on_line] = nearest(line_colour(base[on_line], ln[on_line] == 2), palette["lines"]) \
+        + len(palette["fills"])
     return idx
 
 
@@ -397,6 +406,10 @@ def item_materials(cache, key, samples=(("idle", "side", "se"), ("walk", "middle
         x = x[np.random.default_rng(5).choice(len(x), 40000, replace=False)]
     k = min(MATERIALS.get(slot, MATERIALS["default"]), max(1, len(x)))
     mats = kmeans(x, k, seed=13)
+    if slot == "eyes" and len(mats) > 1:
+        # a pixel-art eye is its iris: the white takes the iris colour
+        chroma = np.hypot(mats[:, 1], mats[:, 2])
+        mats[np.argmax(mats[:, 0])] = mats[np.argmax(chroma)]
     if not with_share:
         return mats
     share = np.bincount(nearest(x, mats), minlength=len(mats)) / max(1, len(x))
@@ -464,7 +477,10 @@ def build_palette(cache, keys):
 
 def glow_colours(cache, key, mats, slot, n=8):
     """A few representative colours of an item's glowing pixels (none if it has none)."""
-    r = reduce(load(cache, key, "idle", "side", "s"), SUMMARY)
+    sheets = [s for s in ("idle", "walk", "attack") if os.path.exists(os.path.join(cache, key, f"{s}_side_s.npz"))]
+    if not sheets:
+        return np.zeros((0, 3))
+    r = reduce(load(cache, key, sheets[0], "side", "s"), SUMMARY)
     if r["emi"].max() <= 0.02:
         return np.zeros((0, 3))
     lab, _ = fills(r, mats, slot, SUMMARY)
@@ -516,8 +532,8 @@ def sheet_image(idx, n, pal):
     return im
 
 
-def render_items(cache, out_root, keys, sizes, pal, holdouts):
-    """Write every sheet of every item in keys, at every size."""
+def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES):
+    """Write every sheet of every item in keys, at every size, for states."""
     mats = {key: item_materials(cache, key) for key in keys}
     for n in sizes:
         folders = {}
@@ -528,7 +544,7 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts):
             with open(os.path.join(folders[key], "profile.json"), "w") as fh:
                 json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True}, fh)
                 fh.write("\n")
-        for state in STATES:
+        for state in states:
             for elev in ELEVATIONS:
                 for direction in DIRECTIONS:
                     sheet = Sheet(cache, holdouts, state, elev, direction, n)
@@ -573,7 +589,8 @@ def main():
     for key in todo:
         if key not in ready:
             print(f"[pixel-art] {key}: passes incomplete, skipped", flush=True)
-    render_items(cache, out_root, ready, sizes, pal, holdouts)
+    states = opts["states"].split(",") if "states" in opts else list(STATES)
+    render_items(cache, out_root, ready, sizes, pal, holdouts, states)
 
 
 if __name__ == "__main__":
