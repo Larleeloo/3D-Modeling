@@ -1,0 +1,483 @@
+"""
+Step 14b - the pixel-art sprites: every item of the game sprites (step 13)
+drawn again as pixel art, in 128 x 128 and 64 x 64 frames, from the data
+feminine_model_pixel_passes.py rendered (step 14a).
+
+* Flat materials. Each item's surface colours are grouped into its few
+  materials (k-means over the item's colours in every frame - a flannel is
+  red, dark red and cream, a sword steel, gold and leather) and every pixel
+  takes its material's colour, made more saturated: no texture noise, the
+  same colours in every frame.
+* Cel shading. Each material in three bands - light, mid, shadow - by how the
+  (lightly smoothed) surface faces one light from the upper left of the
+  picture. Shadows lean towards blue-violet and lights towards gold (hue
+  shifting); glow is added on top; lone pixels are merged into their
+  neighbours.
+* Line art, one pixel wide, on the item's own pixels: round its silhouette,
+  wherever it passes in front of something farther away (a holdout, or another
+  part of itself - an arm over the chest), and nowhere that something else is
+  in front of it: the layer in front draws that line, so layered sprites never
+  double their outlines. Lines are a dark shade of the colour they edge.
+* One palette of 64 colours for everything - all items, both sizes - made by
+  k-means (in OKLab) over the shaded colours of every item; 48 for fills and 16
+  darks for the lines. Sheets are palette PNGs: those 64 colours, transparent,
+  and the renders' near-invisible empty-frame marker.
+
+Same sheets, names, frame counts and framing as the 512-pixel set (feet 87.5 %
+down a side frame), each size in its own item folder beside the original with
+a profile.json saying so: hat/straw_sun_hat_px128/, hat/straw_sun_hat_px64/.
+
+Usage (Python with numpy and Pillow; Blender's own Python does too):
+  python feminine_model_pixel_art.py CACHE_DIR SPRITES_DIR [items=hat,sword] \\
+      [sizes=128,64] [palette=pixel_palette.json]
+
+The palette is built from every item in the cache and saved as
+pixel_palette.json/.png/.gpl beside this script; with palette= an existing one
+is used instead (so redrawing one item keeps the colours of the rest).
+"""
+
+import json
+import os
+import sys
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "gloves", "wristwear", "ears",
+         "earrings", "nose", "eyes", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
+STATES = {"idle": 60, "walk": 28, "run": 20, "sprint": 16, "jump": 27, "attack": 18}
+COLS = {60: 10, 28: 7, 20: 5, 16: 4, 27: 9, 18: 6}
+ELEVATIONS = ("side", "middle", "top")
+DIRECTIONS = ("s", "se", "e", "ne", "n", "nw", "w", "sw")
+TOP_FROM = {"s": ("s", 0), "e": ("s", 1), "n": ("s", 2), "w": ("s", 3),
+            "se": ("se", 0), "ne": ("se", 1), "nw": ("se", 2), "sw": ("se", 3)}
+SUMMARY = 128
+SUFFIX = {128: "_px128", 64: "_px64"}
+
+# How much of a pixel an item must cover to be drawn there. Small and thin
+# things (a blade, a hoop, an eye) would vanish at half.
+COVER = {"default": 0.5, "eyes": 0.3, "mouth": 0.3, "nose": 0.4, "earrings": 0.25,
+         "wristwear": 0.3, "carry_right": 0.3, "gloves": 0.4}
+# A depth step, in model units (1.70 m), that makes a line: the nearer pixel
+# is in front of the other by more than this, beyond what the surface's own
+# slope explains.
+STEP = {128: 0.03, 64: 0.04}
+NO_INNER_LINES = {"hair"}          # strands: every pixel is a depth step
+# how many materials an item's colours are grouped into
+MATERIALS = {"default": 3, "body": 3, "underwear": 2, "bra": 3, "shoes": 2, "pants": 2,
+             "shirt": 3, "gloves": 2, "wristwear": 2, "ears": 2, "earrings": 2, "nose": 2,
+             "eyes": 3, "mouth": 3, "hair": 2, "hat": 3, "other": 2, "carry_left": 3,
+             "carry_right": 3}
+# normals are averaged over this many summary pixels (at 128) before banding
+SMOOTH = {"default": 1, "hair": 2}
+# colours too, for big patterned things (a plaid would be pixel noise)
+COLOUR_SMOOTH = {"shirt": 1, "pants": 1, "hair": 1, "other": 1, "hat": 1, "carry_left": 1}
+
+LIGHT = np.array([-0.55, 0.62, 0.56])  # camera space: x right, y up, z to the viewer
+LIGHT /= np.linalg.norm(LIGHT)
+BANDS = (0.45, -0.05)                  # light above the first, shadow below the second
+
+
+# ------------------------------------------------------------------ colour
+def srgb_to_lin(c):
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def lin_to_srgb(c):
+    c = np.clip(c, 0, 1)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+_M1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929],
+                [0.2119034982, 0.6806995451, 0.1073969566],
+                [0.0883024619, 0.2817188376, 0.6299787005]])
+_M2 = np.array([[0.2104542553, 0.7936177850, -0.0040720468],
+                [1.9779984951, -2.4285922050, 0.4505937099],
+                [0.0259040371, 0.7827717662, -0.8086757660]])
+
+
+def lin_to_oklab(c):
+    return np.cbrt(np.maximum(c, 0) @ _M1.T) @ _M2.T
+
+
+def oklab_to_lin(lab):
+    return (lab @ np.linalg.inv(_M2).T) ** 3 @ np.linalg.inv(_M1).T
+
+
+def oklab_to_srgb8(lab):
+    return (lin_to_srgb(oklab_to_lin(lab)) * 255 + 0.5).astype(np.uint8)
+
+
+def srgb8_to_oklab(rgb):
+    return lin_to_oklab(srgb_to_lin(np.asarray(rgb, np.float64) / 255))
+
+
+def shift_hue(lab, target_deg, amount_deg):
+    """Turn each colour's hue up to amount_deg towards target_deg."""
+    a, b = lab[..., 1], lab[..., 2]
+    h = np.arctan2(b, a)
+    t = np.radians(target_deg)
+    d = (t - h + np.pi) % (2 * np.pi) - np.pi
+    h2 = h + np.clip(d, -np.radians(amount_deg), np.radians(amount_deg))
+    c = np.hypot(a, b)
+    return np.stack([lab[..., 0], c * np.cos(h2), c * np.sin(h2)], -1)
+
+
+def base_colour(lab):
+    """A material's colour as the pixel art paints it: its own lightness, a
+    good deal more saturated."""
+    return np.stack([lab[..., 0], lab[..., 1] * 1.6, lab[..., 2] * 1.6], -1)
+
+
+def surface_colour(r):
+    """The colour a surface is: its diffuse colour, or its glossy colour where
+    there is next to no diffuse (metal). Hair and cloth have a faint grey sheen
+    in the glossy pass that must not wash out their colour."""
+    lum = np.array([0.2126, 0.7152, 0.0722])
+    d, g = r["col"] @ lum, r["gls"] @ lum
+    metal = d < 0.25 * g
+    return np.clip(np.where(metal[..., None], r["gls"], r["col"]), 0, 1)
+
+
+def shade(base, band):
+    """band 2 light, 1 mid, 0 shadow."""
+    out = base.copy()
+    light, dark = band == 2, band == 0
+    lit = shift_hue(base, 75, 10)
+    lit[..., 0] = base[..., 0] + 0.09
+    lit[..., 1:] *= 1.05
+    sh = shift_hue(base, 285, 14)
+    sh[..., 0] = base[..., 0] - 0.14
+    sh[..., 1:] *= 1.08
+    out[light] = lit[light]
+    out[dark] = sh[dark]
+    return out
+
+
+def line_colour(base, outer):
+    """A dark shade of the colour a line edges: darkest round the silhouette."""
+    ln = shift_hue(base, 285, 20)
+    ln[..., 0] = np.where(outer, 0.2, np.maximum(0.2, base[..., 0] - 0.3))
+    ln[..., 1:] *= np.where(outer, 0.55, 0.8)[..., None]
+    return ln
+
+
+# ------------------------------------------------------------------ data
+def load(cache, key, state, elev, direction):
+    """The summary of one sheet, uncropped, float32; top views turned from s/se."""
+    src_dir, quarter = TOP_FROM[direction] if elev == "top" else (direction, 0)
+    z = np.load(os.path.join(cache, key, f"{state}_{elev}_{src_dir}.npz"))
+    y0, x0, n = (int(v) for v in z["box"])
+    F = z["cl"].shape[0]
+    out = {}
+    for name in ("cl", "ch", "col", "gls", "emi", "nrm", "zl", "zh"):
+        a = z[name].astype(np.float32)
+        full = np.zeros((F, n, n) + a.shape[3:], np.float32)
+        full[:, y0:y0 + a.shape[1], x0:x0 + a.shape[2]] = a
+        out[name] = np.rot90(full, quarter, axes=(1, 2)) if quarter else full
+    if quarter:
+        nrm = out["nrm"]
+        for _ in range(quarter):          # a quarter turn anticlockwise: (x, y) -> (-y, x)
+            nrm = np.stack([-nrm[..., 1], nrm[..., 0], nrm[..., 2]], -1)
+        out["nrm"] = nrm
+    return out
+
+
+def reduce(d, n):
+    """The summary at n x n: coverage fractions and the item's means."""
+    k = SUMMARY // n
+    full = 4 * k * k
+
+    def blocks(a):
+        F = a.shape[0]
+        return a.reshape(F, n, k, n, k, *a.shape[3:]).sum((2, 4))
+
+    cl, ch = d["cl"], d["ch"]
+    sl, sh = blocks(cl), blocks(ch)
+    wl, wh = np.maximum(sl, 1e-6), np.maximum(sh, 1e-6)
+    return dict(fl=sl / full, fh=sh / full,
+                col=blocks(d["col"] * cl[..., None]) / wl[..., None],
+                gls=blocks(d["gls"] * cl[..., None]) / wl[..., None],
+                emi=blocks(d["emi"] * cl[..., None]) / wl[..., None],
+                nrm=blocks(d["nrm"] * cl[..., None]) / wl[..., None],
+                zl=blocks(d["zl"] * cl) / wl, zh=blocks(d["zh"] * ch) / wh)
+
+
+# ------------------------------------------------------------------ drawing
+def box(a, w, radius):
+    """Sum of a (F, n, n, ...) weighted by w over a (2r+1)^2 window, and of w."""
+    F, n = w.shape[0], w.shape[1]
+    pad = ((0, 0), (radius, radius), (radius, radius))
+    wa = np.pad(a * w[..., None], pad + ((0, 0),) * (a.ndim - 3))
+    ww = np.pad(w, pad)
+    sa, sw = np.zeros_like(a), np.zeros_like(w)
+    for dy in range(2 * radius + 1):
+        for dx in range(2 * radius + 1):
+            sa += wa[:, dy:dy + n, dx:dx + n]
+            sw += ww[:, dy:dy + n, dx:dx + n]
+    return sa, sw
+
+
+def fills(r, mats, slot, n):
+    """Shaded colour (OKLab) of every pixel of every frame, and its material's base colour."""
+    radius = max(1, SMOOTH.get(slot, SMOOTH["default"]) * n // SUMMARY) if n == SUMMARY else \
+        max(0, SMOOTH.get(slot, SMOOTH["default"]) - 1)
+    nrm = r["nrm"]
+    if radius:
+        s, w = box(nrm, r["fl"], radius)
+        nrm = s / np.maximum(w, 1e-6)[..., None]
+    nrm = nrm / np.maximum(np.linalg.norm(nrm, axis=-1, keepdims=True), 1e-6)
+    d = nrm @ LIGHT
+    band = np.where(d > BANDS[0], 2, np.where(d > BANDS[1], 1, 0))
+    col = surface_colour(r)
+    cr = COLOUR_SMOOTH.get(slot, 0) if n == SUMMARY else 0
+    if cr:
+        s, w = box(col, r["fl"], cr)
+        col = s / np.maximum(w, 1e-6)[..., None]
+    base = base_colour(mats[nearest(lin_to_oklab(col), mats)])
+    lab = shade(base, band)
+    glow = r["emi"]
+    g = glow.max(-1)
+    if (g > 0.02).any():
+        lit = lin_to_oklab(np.clip(oklab_to_lin(lab) + glow * 1.5, 0, 1))
+        lab = np.where((g > 0.02)[..., None], lit, lab)
+    return lab, base
+
+
+def lines(r, vis, slot, n):
+    """Where the line pixels go: 0 none, 1 inner, 2 outer (silhouette)."""
+    fl, fh, zl, zh = r["fl"], r["fh"], r["zl"], r["zh"]
+    step = STEP[n]
+    holdout = ~vis & (fh > 0) & (fh >= 1 - fl - fh)
+    out = np.zeros(vis.shape, np.int8)
+    inner_ok = slot not in NO_INNER_LINES
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        def at(a, sy, sx, fill):
+            """a shifted so that [y, x] reads a[y + sy, x + sx]."""
+            p = np.pad(a, ((0, 0), (2, 2), (2, 2)), constant_values=fill)
+            return p[:, 2 + sy:2 + sy + n, 2 + sx:2 + sx + n]
+        q_vis = at(vis, dy, dx, False)
+        q_hold = at(holdout, dy, dx, False)
+        q_zl = at(zl, dy, dx, 0.0)
+        q_zh = at(zh, dy, dx, 0.0)
+        back_vis = at(vis, -dy, -dx, False)
+        back_zl = at(zl, -dy, -dx, 0.0)
+        # where the item's own surface would be at q, from its slope at p
+        expect = np.where(back_vis, 2 * zl - back_zl, zl)
+        outer = vis & ~q_vis & ~q_hold
+        behind_holdout = vis & q_hold & (q_zh - expect > step * (2 if not inner_ok else 1))
+        behind_self = vis & q_vis & (q_zl - expect > step) if inner_ok else np.zeros_like(vis)
+        out = np.maximum(out, np.where(outer, 2, 0))
+        out = np.maximum(out, np.where((behind_holdout | behind_self) & (out < 2), 1, 0))
+    return out
+
+
+def draw(r, slot, n, palette, mats):
+    """Palette indices (F, n, n): -1 transparent, else 0..63."""
+    vis = r["fl"] >= COVER.get(slot, COVER["default"])
+    lab, base = fills(r, mats, slot, n)
+    ln = lines(r, vis, slot, n)
+    idx = np.full(vis.shape, -1, np.int16)
+    fill_i = despeckle(nearest(lab, palette["fills"]), vis & (ln == 0))
+    line_i = nearest(line_colour(base, ln == 2), palette["lines"]) + len(palette["fills"])
+    idx[vis] = fill_i[vis]
+    on_line = vis & (ln > 0)
+    idx[on_line] = line_i[on_line]
+    return idx
+
+
+def despeckle(idx, mask):
+    """A fill pixel unlike all four of its neighbours, which agree, takes their colour."""
+    p = np.pad(idx, ((0, 0), (1, 1), (1, 1)), constant_values=-1)
+    pm = np.pad(mask, ((0, 0), (1, 1), (1, 1)))
+    n = idx.shape[1]
+    nb = [p[:, 1 + dy:1 + dy + n, 1 + dx:1 + dx + n] for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))]
+    nm = [pm[:, 1 + dy:1 + dy + n, 1 + dx:1 + dx + n] for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))]
+    agree = nm[0] & nm[1] & nm[2] & nm[3] & (nb[0] == nb[1]) & (nb[1] == nb[2]) & (nb[2] == nb[3])
+    lone = mask & agree & (idx != nb[0])
+    return np.where(lone, nb[0], idx)
+
+
+def item_materials(cache, key, samples=(("idle", "side", "se"), ("walk", "middle", "e"),
+                                         ("attack", "side", "sw"), ("run", "top", "s"),
+                                         ("jump", "side", "n"), ("sprint", "middle", "w"),
+                                         ("idle", "side", "s"), ("walk", "side", "nw"))):
+    """The item's few materials (OKLab), from its well-covered pixels in a spread of sheets."""
+    slot = key.split("/")[0]
+    labs = []
+    for state, elev, direction in samples:
+        src = TOP_FROM[direction][0] if elev == "top" else direction
+        if not os.path.exists(os.path.join(cache, key, f"{state}_{elev}_{src}.npz")):
+            continue
+        r = reduce(load(cache, key, state, elev, direction), SUMMARY)
+        pure = r["fl"] >= 0.99
+        labs.append(lin_to_oklab(surface_colour(r)[pure]))
+    x = np.concatenate(labs)
+    if len(x) > 40000:
+        x = x[np.random.default_rng(5).choice(len(x), 40000, replace=False)]
+    k = min(MATERIALS.get(slot, MATERIALS["default"]), max(1, len(x)))
+    return kmeans(x, k, seed=13)
+
+
+def nearest(lab, pal):
+    flat = lab.reshape(-1, 3)
+    out = np.empty(len(flat), np.int16)
+    for i in range(0, len(flat), 65536):
+        d = ((flat[i:i + 65536, None, :] - pal[None]) ** 2).sum(-1)
+        out[i:i + 65536] = d.argmin(1)
+    return out.reshape(lab.shape[:-1])
+
+
+# ------------------------------------------------------------------ palette
+def kmeans(x, k, iters=40, seed=7):
+    x = x[np.isfinite(x).all(1)]
+    rng = np.random.default_rng(seed)
+    # k-means++ seeding, so small clusters (gold, eyes) get a colour of their own
+    c = [x[rng.integers(len(x))]]
+    for _ in range(1, k):
+        d = np.min(((x[:, None, :] - np.array(c)[None]) ** 2).sum(-1), 1)
+        c.append(x[rng.choice(len(x), p=d / d.sum())] if d.sum() > 0 else x[rng.integers(len(x))])
+    c = np.array(c)
+    for _ in range(iters):
+        lab = ((x[:, None, :] - c[None]) ** 2).sum(-1).argmin(1)
+        for j in range(k):
+            m = lab == j
+            if m.any():
+                c[j] = x[m].mean(0)
+    return c
+
+
+def build_palette(cache, keys, per_item=6000):
+    """64 colours from the shaded colours of every item: 48 fills, 16 line darks."""
+    rng = np.random.default_rng(3)
+    fill_s, line_s = [], []
+    for key in keys:
+        slot = key.split("/")[0]
+        mats = item_materials(cache, key)
+        f, l = [], []
+        for state, elev, direction in (("idle", "side", "se"), ("walk", "middle", "e"),
+                                       ("attack", "side", "sw"), ("run", "top", "s"),
+                                       ("jump", "side", "n"), ("sprint", "middle", "w")):
+            path = os.path.join(cache, key, f"{state}_{elev}_{TOP_FROM[direction][0] if elev == 'top' else direction}.npz")
+            if not os.path.exists(path):
+                continue
+            for n in (128, 64):
+                r = reduce(load(cache, key, state, elev, direction), n)
+                vis = r["fl"] >= COVER.get(slot, COVER["default"])
+                lab, base = fills(r, mats, slot, n)
+                ln = lines(r, vis, slot, n)
+                f.append(lab[vis])
+                l.append(line_colour(base, ln == 2)[vis & (ln > 0)])
+        if f:
+            f, l = np.concatenate(f), np.concatenate(l)
+            fill_s.append(f[rng.choice(len(f), min(per_item, len(f)), replace=False)])
+            if len(l):
+                line_s.append(l[rng.choice(len(l), min(per_item // 3, len(l)), replace=False)])
+    fills_ = kmeans(np.concatenate(fill_s), 48)
+    lines_ = kmeans(np.concatenate(line_s), 16, seed=11)
+    # snap to what an 8-bit PNG can hold, so matching is against the real colours
+    rgb = oklab_to_srgb8(np.concatenate([fills_, lines_]))
+    return palette_from_rgb(rgb)
+
+
+def palette_from_rgb(rgb):
+    rgb = np.asarray(rgb, np.uint8)
+    lab = srgb8_to_oklab(rgb)
+    return dict(rgb=rgb, fills=lab[:48], lines=lab[48:])
+
+
+def save_palette(pal, base):
+    rgb = pal["rgb"]
+    with open(base + ".json", "w") as fh:
+        json.dump({"fills": rgb[:48].tolist(), "lines": rgb[48:].tolist()}, fh, indent=1)
+    with open(base + ".gpl", "w") as fh:
+        fh.write("GIMP Palette\nName: Larson's Game pixel art\nColumns: 8\n#\n")
+        for i, (r, g, b) in enumerate(rgb):
+            fh.write(f"{r:3d} {g:3d} {b:3d}\t{'fill' if i < 48 else 'line'} {i}\n")
+    sw = np.repeat(np.repeat(rgb.reshape(8, 8, 3), 24, 0), 24, 1)
+    Image.fromarray(sw).save(base + ".png")
+
+
+def load_palette(path):
+    with open(path) as fh:
+        j = json.load(fh)
+    return palette_from_rgb(j["fills"] + j["lines"])
+
+
+# ------------------------------------------------------------------ sheets
+def sheet_image(idx, n, pal):
+    """Palette PNG of a state's frames in a full grid; 0 transparent, 1 the marker."""
+    F = idx.shape[0]
+    cols = COLS.get(F) or int(np.ceil(np.sqrt(F)))
+    rows = -(-F // cols)
+    canvas = np.zeros((rows * n, cols * n), np.uint8)
+    for i in range(F):
+        r, c = divmod(i, cols)
+        cell = np.where(idx[i] >= 0, idx[i] + 2, 0).astype(np.uint8)
+        if not (idx[i] >= 0).any():
+            cell[0, 0] = 1           # a blank frame keeps its place in the sheet
+        canvas[r * n:(r + 1) * n, c * n:(c + 1) * n] = cell
+    im = Image.fromarray(canvas, "P")
+    colours = [0, 0, 0, 0, 0, 0] + pal["rgb"].reshape(-1).tolist()
+    im.putpalette(colours)
+    im.info["transparency"] = bytes([0, 1] + [255] * len(pal["rgb"]))
+    return im
+
+
+def render_item(cache, out_root, key, sizes, pal):
+    slot, item = key.split("/")
+    mats = item_materials(cache, key)
+    for n in sizes:
+        folder = os.path.join(out_root, slot, item + SUFFIX[n])
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "profile.json"), "w") as fh:
+            json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True}, fh)
+            fh.write("\n")
+        for state in STATES:
+            for elev in ELEVATIONS:
+                for direction in DIRECTIONS:
+                    r = reduce(load(cache, key, state, elev, direction), n)
+                    im = sheet_image(draw(r, slot, n, pal, mats), n, pal)
+                    im.save(os.path.join(folder, f"{state}_{elev}_{direction}.png"), optimize=True,
+                            transparency=im.info["transparency"])
+        print(f"[pixel-art] {key} {n}px -> {folder}", flush=True)
+
+
+def cached_items(cache):
+    keys = []
+    for slot in SLOTS:
+        d = os.path.join(cache, slot)
+        if os.path.isdir(d):
+            keys += [f"{slot}/{i}" for i in sorted(os.listdir(d))]
+    return keys
+
+
+def complete(cache, key):
+    return all(os.path.exists(os.path.join(cache, key, f"{s}_{e}_{d}.npz"))
+               for s in STATES for e in ("side", "middle") for d in DIRECTIONS) and \
+        all(os.path.exists(os.path.join(cache, key, f"{s}_top_{d}.npz")) for s in STATES for d in ("s", "se"))
+
+
+def main():
+    cache, out_root = (os.path.abspath(a) for a in sys.argv[1:3])
+    opts = dict(a.split("=", 1) for a in sys.argv[3:] if "=" in a)
+    keys = cached_items(cache)
+    want = opts["items"].split(",") if "items" in opts else None
+    todo = [k for k in keys if want is None or k in want or k.split("/")[1] in want
+            or k.split("/")[0] in want]
+    sizes = [int(s) for s in opts.get("sizes", "128,64").split(",")]
+    if "palette" in opts:
+        pal = load_palette(opts["palette"])
+    else:
+        pal = build_palette(cache, [k for k in keys if complete(cache, k)] or keys)
+        save_palette(pal, os.path.join(HERE, "pixel_palette"))
+    for key in todo:
+        if complete(cache, key):
+            render_item(cache, out_root, key, sizes, pal)
+        else:
+            print(f"[pixel-art] {key}: passes incomplete, skipped", flush=True)
+
+
+if __name__ == "__main__":
+    main()
