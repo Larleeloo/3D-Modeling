@@ -62,6 +62,8 @@ SUFFIX = {128: "_px128", 64: "_px64"}
 # things (a blade, a hoop, an eye) would vanish at half.
 COVER = {"default": 0.5, "eyes": 0.3, "mouth": 0.3, "nose": 0.4, "earrings": 0.25,
          "wristwear": 0.3, "carry_right": 0.3, "gloves": 0.4}
+# ... and at one size: at 64 the hat's brim seen edge-on is under half a pixel
+COVER_AT = {64: {"hat": 0.25}}
 # A depth step, in model units (1.70 m), that makes a line: the nearer pixel
 # is in front of the other by more than this, beyond what the surface's own
 # slope explains.
@@ -324,8 +326,8 @@ def lines(r, vis, slot, n, elev, lower=None):
     return out
 
 
-def visible(r, slot):
-    return r["fl"] >= COVER.get(slot, COVER["default"])
+def visible(r, slot, n=SUMMARY):
+    return r["fl"] >= COVER_AT.get(n, {}).get(slot, COVER.get(slot, COVER["default"]))
 
 
 class Sheet:
@@ -347,7 +349,7 @@ class Sheet:
             else:
                 slot = key.split("/")[0]
                 r = reduce(load(self.cache, key, self.state, self.elev, self.direction), self.n)
-                vis = visible(r, slot)
+                vis = visible(r, slot, self.n)
                 self.memo[key] = (r, vis, lines(r, vis, slot, self.n, self.elev))
         return self.memo[key]
 

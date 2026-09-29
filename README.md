@@ -73,13 +73,16 @@ only need what Blender ships with. In order:
 | 11 | `feminine_model_wardrobe.py` | edits that file (can be rerun; `items=sword,cape` rebuilds only those): the collection `Wardrobe` - briefs, ankle boots, gloves, a bangle, hoop earrings, a sun hat, a mantle, a shield and a sword, and the caps that close the body's face cuts |
 | 12 | `feminine_model_cloth_bake.py` | edits that file (`garments=Cape states=walk` bakes only those): per-action cloth simulation of the shirt, the pants and the mantle into [`cloth_cache/`](generic_feminine_model/cloth_cache/) (`.pc2`, Git LFS), played back by `Cloth_Cache` Mesh Cache modifiers |
 | 13 | `feminine_model_sprites.py` | reads that file: renders every item as sprite sheets into Larson's Game's `assets/sprites/` (`items=hair/long_waves_brown`, `states=`, `views=`, `samples=` narrow it down; `icon` renders the sword's pickup icon) |
+| 14 | `feminine_model_pixel_passes.py`, then `feminine_model_pixel_art.py` | reads that file: renders the data the pixel art is drawn from into a cache, then draws every item again as pixel art in 128 x 128 and 64 x 64 frames, in one 64-colour palette, into `assets/sprites/<slot>/<item>_px128/` and `_px64/` - see [Pixel art](#pixel-art-step-14) |
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
 (`face_rebuild_before_after.png` for step 6, `face_variants.png` for step 7,
 `face_expressions.png`, `face_smile_preview.mp4` and `face_talk_preview.mp4`
 for step 8, `hair_styles.png` and `hair_colors.png` for step 9,
-`sprite_outfit.png` and `sprite_layers.png` for steps 10-13).
+`sprite_outfit.png` and `sprite_layers.png` for steps 10-13,
+`pixel_art_compare.png`, `pixel_art_views_128.png`, `pixel_art_views_64.png` and
+`pixel_palette.png` for step 14).
 
 To add an eye variant, add an entry to `VARIANTS` in
 `feminine_model_eyes.py` (iris colours, fibre and crypt amounts, pupil shape
@@ -349,3 +352,71 @@ blender -b generic_feminine_model.blend --factory-startup \
   colour under full transparency zeroed and an entirely empty frame marked with
   one pixel of alpha 1/255 - the game drops trailing empty grid cells, and a
   layer's frame count must match the body's.
+
+### Pixel art (step 14)
+
+Every item is also drawn as pixel art, twice - in 128 x 128 and in 64 x 64
+frames - to compare the two with each other and with the 512-pixel renders.
+Same items, states, frame counts, views and framing (the feet 87.5 % down a
+side frame), each size in a folder of its own beside the item,
+`hat/straw_sun_hat_px128/` and `hat/straw_sun_hat_px64/`, with a `profile.json`
+that says `"pixelArt": true`. In the game, Pause -> Wardrobe -> Style switches
+the whole character between the renders and the two pixel-art sizes.
+
+![The outfit at 512, 128 and 64 pixels](generic_feminine_model/pixel_art_compare.png)
+
+It is two steps, so the look can be changed without rendering again:
+
+1. `feminine_model_pixel_passes.py` renders every frame once more - as data,
+   not as a picture, at 256 x 256: which object each pixel shows (the item,
+   something that can stand in front of it, or nothing), the surfaces' own
+   colours (Cycles' diffuse and glossy colour passes - glossy is where metal
+   keeps its colour), glow, normals and depth, reduced to a 128 x 128 summary
+   per sheet in a cache. Two samples, no bounces, no lights.
+2. `feminine_model_pixel_art.py` draws the pixel art from that cache:
+   * **Flat materials.** Each item's colours are grouped into its two or three
+     materials (k-means over the item in every frame): the flannel is red and
+     dark red, the sword steel, gold and leather, the hat straw and a navy
+     ribbon. Every pixel takes its material's colour, at the material's own
+     lightness and made more saturated - no texture noise, and the same colours
+     in every frame. Hair is kept well darker than skin so a face still reads
+     at 64 pixels; a pixel-art eye is its iris.
+   * **Cel shading.** Three bands - light, mid, shadow - from one light at the
+     upper left of the picture, the shadows leaning towards blue-violet and the
+     light towards gold; the amber eyes' glow on top; lone pixels merged into
+     their neighbours.
+   * **Line art.** One pixel wide, on the item's own pixels, a dark shade of
+     the colour it edges: round the silhouette, where the item passes in front
+     of something farther away (an arm over the chest), and where a layer it is
+     drawn over stands in front of it or against it - unless that layer has a
+     line there already. So the face in front of the hair gets a line (the
+     body's own art has none there), an arm over the shirt keeps just its own,
+     and no edge is drawn twice. Thin parts (a brim seen edge-on, a blade) and
+     the eyes, nose, mouth and ears are not outlined.
+   * **One palette.** 64 colours for every item at both sizes - 48 fills and 16
+     darks for the lines - clustered from every item's materials in all three
+     bands, weighted so the gold of an earring or a navy ribbon gets a colour
+     of its own beside acres of skin and denim: `pixel_palette.png`, `.gpl`
+     (GIMP, Aseprite) and `.json`. The sheets are palette PNGs with just those
+     colours.
+
+```bash
+blender -b generic_feminine_model.blend --factory-startup \
+    --python feminine_model_pixel_passes.py -- /tmp/pixel_cache [items=hat] [states=walk]
+python feminine_model_pixel_art.py /tmp/pixel_cache /path/to/Larsons-Game/assets/sprites \
+    [items=hat] [sizes=128,64] [states=walk] [palette=pixel_palette.json]
+```
+
+The drawing step needs numpy and Pillow (Blender's own Python has numpy). With
+`palette=pixel_palette.json` it keeps the colours the other items were drawn
+in, so one item can be redrawn on its own. On four CPU cores the passes took
+about four and a half hours for all 26 items (in four processes, split with
+`items=`; existing files are skipped), and drawing all 7,488 sheets about 40
+minutes (four processes split with `states=`).
+
+The outfit from all 24 views at 128 and at 64 pixels (idle, first frame),
+shown at twice and four times their size - and the palette:
+
+![All 24 views at 128 pixels](generic_feminine_model/pixel_art_views_128.png)
+![All 24 views at 64 pixels](generic_feminine_model/pixel_art_views_64.png)
+![The 64 colours](generic_feminine_model/pixel_palette.png)
