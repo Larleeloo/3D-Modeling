@@ -14,9 +14,23 @@ sprite stack that the model did not already have:
   other         Other_A_Cape                   a wool cape (cloth-simulated per action)
   carry_left    CarryLeft_A_RoundShield        a round wooden shield strapped to the left forearm
   carry_right   CarryRight_A_Sword             a short arming sword in the right fist
+  body          (on the body itself)           nipples in the skin's own tone (items=nipples)
+  wristwear_l.  WristwearLeft_A_GoldBangle     the bangle on the left wrist
+  necklace      Necklace_A_Gold                a gold chain with a drop pendant
+  belt          Belt_A_Leather                 a leather belt with a brass buckle
+  sheath        Sheath_A_SwordLeftHip          a leather scabbard hung from the belt on the left hip
+                Sheath_B_SwordRightHip         ... and on the right hip
+  carry_left    CarryLeft_B_Sword              the sword in the left fist
+  carry_right   CarryRight_B_RoundShield       the shield on the right forearm
+  hat           Hat_B_Beanie                   a knitted beanie with a ribbed cuff
+  shirt         Shirt_B_LacedShirt             a plain linen shirt, the V at the throat laced
+                                               (cloth-simulated per action)
+                Shirt_C_LacedDress             the laced bodice over a flared wool skirt to
+                                               mid-calf (cloth-simulated per action)
 
 The slots the model already had keep their items: the bralette (bra), the
 cloth-simulated shirt and pants, the ears, noses, eyes, mouths and hair styles.
+The cape hangs from a bone of its own, cape_swing, which the actions swing back.
 
 How they are made:
   * the fitted pieces (briefs, boots, gloves) are cut out of the body's own
@@ -26,8 +40,11 @@ How they are made:
   * the rigid pieces are modelled in the frame of the bone that carries them
     (the sword along the right fist's grip axis, the shield on the back of the
     left forearm, the hat's crown fitted round the long waves) and weighted 100 %;
-  * the cape is a panel hung from the shoulders, pinned along its collar; it
-    only moves by cloth simulation (feminine_model_cloth_bake.py).
+  * the cape is a panel hung from the shoulders, pinned along its collar and
+    below it skinned to the swing bone; the cloth simulation
+    (feminine_model_cloth_bake.py) adds the lag, flutter and folds - as it
+    does for the laced shirt and dress, whose bodies are cut from the body
+    like the fitted pieces.
 
 Everything lives under the collection "Wardrobe", one collection per item, all
 skinned to Armature.001 with an Armature modifier, like the rest of the model.

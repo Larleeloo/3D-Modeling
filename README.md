@@ -4,7 +4,7 @@ Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, six swappable hair styles in thirteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes, mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's six sprite actions** (idle, walk, run, sprint, jump, attack), **a wardrobe item for every sprite slot** and the scripts that render them all as layered sprite sheets for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's six sprite actions** (idle, walk, run, sprint, jump, attack), **a wardrobe of 52 items for 24 sprite slots** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -45,6 +45,9 @@ rebuilt face (one set of features, no face rig) and contains:
   | `Eyes_A_Hazel` | warm hazel iris, round pupil (default) |
   | `Eyes_B_IceBlue` | pale blue-grey iris, dark limbal ring, small pupil |
   | `Eyes_C_AmberSlit` | glowing amber iris, vertical slit pupil |
+  | `Eyes_D_Brown` ... `Eyes_Q_RoyalBlue` | an iris in each of the fourteen [hair colours](#hair-colours), for close-ups |
+
+  ![The seventeen eye sets](generic_feminine_model/eye_colors.png)
 
   Only one is active. To switch, tick its checkbox in the Outliner and untick
   the others, or run the `eye_variants.py` text in the Scripting workspace
@@ -64,24 +67,25 @@ only need what Blender ships with. In order:
 | 2 | `feminine_model_jump_build.py` | `feminine_model.blend` → `feminine_model_jump.blend`: PBR skin, lighting, jiggle bones, the jump, hair, dress / shirt fits |
 | 3 | `feminine_model_shirt_clothsim.py` | `feminine_model_jump.blend` → `feminine_model_jump_shirt_clothsim.blend`: the cloth-simulated shirt |
 | 4 | `feminine_model_face_hair_pants.py` | edits that file: flattens the lash rings round the eyes, replaces the hair with the Tiefling Rogue's, adds the cloth-simulated pants. The hair stage reads `tiefling_rogue.blend`, which is no longer in the repository - restore it from the history (see above) to rerun it |
-| 5 | `feminine_model_eyes.py` | edits that file: eyeballs with iris and pupil, rebuilt eyelids, eye bones, the three eye variants |
+| 5 | `feminine_model_eyes.py` | edits that file: eyeballs with iris and pupil, rebuilt eyelids, eye bones, the eye variants (rerun on a finished file it only adds the sets that are missing - the hair-colour irises `D`-`Q` are copies of set `A`'s eyeballs with their own iris; `variants=D,E` rebuilds those) |
 | 6 | `feminine_model_face_rebuild.py` | edits that file (once): replaces the front of the face with clean, symmetric geometry (the lids of step 5 become part of it), re-seats the eyes as mirror images, adds the opening mouth and the `jaw` bone, mirrored face textures |
 | 7 | `feminine_model_face_variants.py` | `feminine_model_jump_shirt_clothsim.blend` → **`generic_feminine_model.blend`**: the mouth, nose and ears become swappable parts with three variants each (plus teeth and tongue), new ears, three eyebrow and three makeup decals, the face texture without painted brows / liner / lipstick (textures in [`face_variants/`](generic_feminine_model/face_variants/)) |
 | 8 | `feminine_model_face_rig.py` | edits that file (can be rerun): the face bones and their weights on every face object, the expression poses, the `Face_Smile` and `Face_Talk` animations |
-| 9 | `feminine_model_hair_styles.py` | edits that file (can be rerun; `styles=B,C` rebuilds only those): moves the long hair into the collection `Hair_A_LongWaves` and adds five more hair styles, each in its own collection under `Hairstyles`, and thirteen hair colours for every style (`Hairstyles` > `HairColors`) |
+| 9 | `feminine_model_hair_styles.py` | edits that file (can be rerun; `styles=B,C` rebuilds only those): moves the long hair into the collection `Hair_A_LongWaves` and adds ten more hair styles, each in its own collection under `Hairstyles`, and fourteen hair colours for every style (`Hairstyles` > `HairColors`). The two beanie styles need the beanie of step 11 |
 | 10 | `feminine_model_sprite_actions.py` | edits that file (can be rerun; `states=walk,run` rebuilds only those): the game's six sprite actions `Sprite_Idle`, `Sprite_Walk`, `Sprite_Run`, `Sprite_Sprint`, `Sprite_Jump`, `Sprite_Attack`, laid on the NLA track `Sprite_States` - see [Game sprites](#game-sprites-larsons-game) |
-| 11 | `feminine_model_wardrobe.py` | edits that file (can be rerun; `items=sword,cape` rebuilds only those): the collection `Wardrobe` - briefs, ankle boots, gloves, a bangle, hoop earrings, a sun hat, a mantle, a shield and a sword, and the caps that close the body's face cuts |
-| 12 | `feminine_model_cloth_bake.py` | edits that file (`garments=Cape states=walk` bakes only those): per-action cloth simulation of the shirt, the pants and the mantle into [`cloth_cache/`](generic_feminine_model/cloth_cache/) (`.pc2`, Git LFS), played back by `Cloth_Cache` Mesh Cache modifiers |
-| 13 | `feminine_model_sprites.py` | reads that file: renders every item as sprite sheets into Larson's Game's `assets/sprites/` (`items=hair/long_waves_brown`, `states=`, `views=`, `samples=` narrow it down; `icon` renders the sword's pickup icon) |
-| 14 | `feminine_model_pixel_passes.py`, then `feminine_model_pixel_art.py` | reads that file: renders the data the pixel art is drawn from into a cache, then draws every item again as pixel art in 128 x 128 and 64 x 64 frames, in one 64-colour palette, into `assets/sprites/<slot>/<item>_px128/` and `_px64/` - see [Pixel art](#pixel-art-step-14) |
+| 11 | `feminine_model_wardrobe.py` | edits that file (can be rerun; `items=sword,cape` rebuilds only those): the collection `Wardrobe` - briefs, ankle boots, gloves, bangles on both wrists, hoop earrings, a necklace, a belt, two scabbards, a sun hat, a beanie, a laced shirt, a laced dress, a mantle on its own swing bone, shields and swords for both hands, the body's nipples and the caps that close its face cuts |
+| 12 | `feminine_model_cloth_bake.py` | edits that file (`garments=Cape states=walk` bakes only those): per-action cloth simulation of the shirt, the pants, the laced shirt, the dress and the mantle into [`cloth_cache/`](generic_feminine_model/cloth_cache/) (`.pc2`, Git LFS), played back by `Cloth_Cache` Mesh Cache modifiers |
+| 13 | `feminine_model_sprites.py` | reads that file: renders every item as sprite sheets into Larson's Game's `assets/sprites/` (`items=hair/long_waves`, `states=`, `views=`, `samples=` narrow it down; `icon` renders the sword's pickup icon) |
+| 14 | `feminine_model_pixel_passes.py`, then `feminine_model_pixel_art.py` | reads that file: renders the data the pixel art is drawn from into a cache, then draws every item as pixel art in 128 x 128 and 64 x 64 frames, in one 128-colour palette, right- and left-handed, with a `variants.json` of the colours it can be switched to, into `assets/sprites/<slot>/<item>_px128/`, `_px64/`, `_px128_lh/` and `_px64_lh/` - see [Pixel art](#pixel-art-step-14) |
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
 (`face_rebuild_before_after.png` for step 6, `face_variants.png` for step 7,
 `face_expressions.png`, `face_smile_preview.mp4` and `face_talk_preview.mp4`
-for step 8, `hair_styles.png` and `hair_colors.png` for step 9,
+for step 8, `eye_colors.png` for step 5, `hair_styles.png`, `hair_styles_short.png` and `hair_colors.png` for step 9,
 `sprite_outfit.png` and `sprite_layers.png` for steps 10-13,
-`pixel_art_compare.png`, `pixel_art_views_128.png`, `pixel_art_views_64.png` and
+`pixel_art_compare.png`, `pixel_hair_styles_128.png`, `pixel_hair_styles_64.png`,
+`pixel_colour_variants.png`, `pixel_new_items.png`, `pixel_left_handed.png` and
 `pixel_palette.png` for step 14).
 
 To add an eye variant, add an entry to `VARIANTS` in
@@ -153,6 +157,18 @@ line). The long waves (`A`) are ticked.
 | `Hair_D_Pixie` | short pixie: tapered nape and sides (ears showing), textured top, a long fringe swept across the forehead |
 | `Hair_E_Braids` | centre parting, two three-strand plaits from behind the ears laid forward over the shoulders, tied at the ends |
 | `Hair_F_Curls` | big, round, shoulder-length spiral ringlets with a side parting, framing the face |
+| `Hair_G_CrewCut` | short and even all over, tapered at the nape and round the ears |
+| `Hair_H_SidePart` | a short back and sides, the top a little longer and combed across from a deep side parting |
+| `Hair_I_Undercut` | buzzed sides and back, the long top swept back |
+| `Hair_J_BeanieLong` | long straight hair under the beanie (`Hat_B_Beanie`): parted in the middle, swept out to the temples, falling past the shoulders from under the cuff |
+| `Hair_K_BeanieShort` | the crew cut under the beanie: the nape, sideburns and a little over the ears showing below the cuff |
+
+![The five short and beanie styles](generic_feminine_model/hair_styles_short.png)
+
+The last three and the crew cut are the shorter, more masculine cuts. The two
+beanie styles are pressed in under the inner surface of the `Beanie` object
+(build it first, step 11) and are meant to be worn with it; the sprite renders
+cut the beanie against `Hair_J_BeanieLong`.
 
 Each style is built like the long hair: `Hair_<Style>` is the strands (a
 Curves object whose points come from the hidden, skinned edge-chain mesh
@@ -172,10 +188,10 @@ lines, lengths, partings and volumes; change it and rerun the script
 
 ### Hair colours
 
-![Every hair style in the thirteen colours](generic_feminine_model/hair_colors.png)
+![Every hair style in the fourteen colours](generic_feminine_model/hair_colors.png)
 
-Every hair style, the long waves included, comes in thirteen colours: five
-natural, five dyed and three greens. Each colour is a collection in
+Every hair style, the long waves included, comes in fourteen colours: five
+natural, five dyed, three greens and royal blue. Each colour is a collection in
 **`Hairstyles` > `HairColors`**: tick one (and untick the others), or run the
 `face_variants.py` text (`set_face_variant("hair_color", "11")`, or edit the
 `hair_color` entry of its `LOOK` line). Colour and style are independent: the
@@ -197,6 +213,7 @@ hair's original colour, is ticked.
 | `HairColor_11_Emerald` | green: deep jewel green |
 | `HairColor_12_Mint` | green: light mint |
 | `HairColor_13_GreenOmbre` | green: dark roots fading to bright green ends |
+| `HairColor_14_RoyalBlue` | dyed: a deep, rich royal blue, darker and less electric than `09` |
 
 The colour collections are empty; their checkboxes drive the `Hair_Dye` shader
 group (the way the makeup collections drive the lipstick). Every strand
@@ -248,7 +265,11 @@ planted leg. The upper body is forward kinematics in the rest-pose body frame
 IK aimed by the wrist and the blade's direction. Both hands keep one grip in
 every action, so the sword stays in the fist. The hair chains and the jiggle
 bones are re-baked per action with the jump build's springs, and the face
-blinks in the idle and grimaces in the attack. The script prints checks: how
+blinks in the idle and grimaces in the attack. The legs are carried a little
+wide of the hips, so a sword at the side or on the hip clears the thighs; in
+the jump the arms swing out and the fists turn so a blade in either hand
+points forward and out, clear of the body; and the mantle's `cape_swing` bone
+is keyed per action (see the wardrobe below). The script prints checks: how
 far the planted soles are off the ground and how much they slide.
 
 The actions sit on the NLA track `Sprite_States`, one after another - idle at
@@ -260,49 +281,93 @@ still there, muted.
 
 Every sprite slot has at least one item. The slots the model already filled
 keep their pieces; step 11 adds the rest, each in its own collection under
-`Wardrobe`, all skinned to `Armature.001`:
+`Wardrobe`, all skinned to `Armature.001` (the first item of a slot is the one
+the others are cut against, see [Rendering](#rendering-step-13)):
 
 | Slot | Item (sprite folder) | Blender object(s) |
 |---|---|---|
-| body | `body/feminine` | `tripo_node_bae24199`, `Body_Caps` (new: closes the nose, mouth and eye cuts), `Brows_Arched` |
-| underwear | `underwear/cotton_briefs` | `Briefs` (new) |
+| body | `body/feminine` | `tripo_node_bae24199` (with nipples, below), `Body_Caps` (closes the nose, mouth and eye cuts) |
+| underwear | `underwear/cotton_briefs` | `Briefs` |
 | bra | `bra/leather_bralette` | `Bralette` |
-| shoes | `shoes/leather_ankle_boots` | `AnkleBoots` (new) |
+| shoes | `shoes/leather_ankle_boots` | `AnkleBoots` |
 | pants | `pants/denim_jeans` | `Pants_ClothSim` (cloth-simulated) |
-| shirt | `shirt/plaid_flannel` | `Shirt_ClothSim` (cloth-simulated) |
-| gloves | `gloves/black_leather` | `Gloves` (new) |
-| wristwear | `wristwear/gold_bangle` | `GoldBangle` (new) |
-| ears | `ears/round` | `Ears_Round` |
-| earrings | `earrings/gold_hoops` | `GoldHoops` (new) |
-| nose | `nose/straight` | `Nose_Straight` |
-| eyes | `eyes/hazel` | `Eye_Hazel.L`, `Eye_Hazel.R` |
-| mouth | `mouth/full` | `Mouth_Full` with its teeth and tongue |
-| hair | `hair/long_waves_brown` | `Hair_A_LongWaves` in `HairColor_01_Brown` |
-| hat | `hat/straw_sun_hat` | `SunHat` (new) |
-| other | `other/wool_mantle` | `Cape` (new, cloth-simulated) |
-| carry_left | `carry_left/round_shield` | `RoundShield` (new) |
-| carry_right | `carry_right/sword` | `Sword` (new) - the game's pick-up sword; `items/sword/icon.png` is its pickup |
+| shirt | `shirt/plaid_flannel`, `shirt/laced_shirt`, `shirt/laced_dress` | `Shirt_ClothSim`; `LacedShirt` + `LacedShirt_Lace` (a plain linen shirt with long loose sleeves and a V at the throat laced with a leather cord); `LacedDress` + `LacedDress_Lace` (the same bodice and sleeves over a flared wool skirt to mid-calf with a band at the hem) - all cloth-simulated |
+| belt | `belt/leather_belt` | `LeatherBelt` - at the jeans' waistband, a brass buckle in front |
+| necklace | `necklace/gold_pendant` | `GoldNecklace` - a gold chain round the base of the neck with a drop pendant on the breastbone |
+| gloves | `gloves/black_leather` | `Gloves` |
+| wristwear | `wristwear/gold_bangle` | `GoldBangle` - right wrist |
+| wristwear_left | `wristwear_left/gold_bangle` | `GoldBangle_L` - the same bangle on the left wrist |
+| sheath | `sheath/sword_left_hip`, `sheath/sword_right_hip` | `Scabbard_LeftHip`, `Scabbard_RightHip` - a leather scabbard with brass fittings hung from the belt, its tip swung back so a stride clears it |
+| ears | `ears/round`, `pointed`, `elven` | `Ears_Round`, ... |
+| earrings | `earrings/gold_hoops` | `GoldHoops` |
+| nose | `nose/straight`, `button`, `aquiline` | `Nose_Straight`, ... |
+| eyes | `eyes/hazel`, `ice_blue`, `amber_slit` | `Eye_Hazel.L`, `Eye_Hazel.R`, ... |
+| eyebrows | `eyebrows/arched`, `soft`, `thin` | `Brows_Arched`, ... (a slot of their own now; they used to be part of the body) |
+| makeup | `makeup/noir`, `rose`, `plum` | `Makeup_Noir`, ... with their collections ticked |
+| mouth | `mouth/full`, `wide`, `heart` | `Mouth_Full` with its teeth and tongue, ... |
+| hair | `hair/long_waves`, `bob`, `ponytail`, `pixie`, `braids`, `curls`, `crew_cut`, `side_part`, `undercut`, `beanie_long`, `beanie_short` | `Hair_<Style>`, `HairBase_<Style>`, `HairCap_<Style>` and the ties |
+| hat | `hat/straw_sun_hat`, `hat/beanie` | `SunHat`; `Beanie` - a knitted beanie with a folded, ribbed cuff and a little slouch at the back |
+| other | `other/wool_mantle` | `Cape` (cloth-simulated) |
+| carry_left | `carry_left/round_shield`, `carry_left/sword` | `RoundShield`; `Sword_L` - the sword in the left fist |
+| carry_right | `carry_right/sword`, `carry_right/round_shield` | `Sword` - the game's pick-up sword (`items/sword/icon.png` is its pickup); `RoundShield_R` - the shield on the right forearm |
 
 The fitted pieces (briefs, boots, gloves) are cut out of the body's own surface,
 their edges relaxed onto clean curves, pushed off the skin and given thickness,
 so they carry the body's exact skin weights; the boots are smoothed into an
 envelope with a toe box. The rigid pieces are modelled in the frame of the bone
-that carries them: the sword along the right fist's grip (a hammer grip, the
-blade leaning from the knuckle line towards the fingers), the shield on the back
-of the left forearm, the sun hat's crown fitted round the long waves.
+that carries them: the sword along the fist's grip (a hammer grip, the blade
+leaning from the knuckle line towards the fingers), the shield on the back of
+the forearm, the sun hat's crown fitted round the long waves. The left- and
+right-hand versions of the sword, shield and bangle are the same piece built on
+the other side's bones.
+
+Fixes in this round:
+
+* **Briefs** cut to cover properly: the waistband just below the hip bones
+  (a little higher at the back), the leg openings following the crease of the
+  thigh in front and the fold under the seat behind.
+* **Nipples** on the base body, in its own skin tone: the mesh round each
+  breast's apex is refined (new vertices are appended, so vertex order, weights
+  and UVs are kept), a nipple and a faintly raised areola are shaped into it,
+  and a point attribute `areola` shades that skin a deeper tone of the same
+  colour.
+* **The shield** sits nearly twice as far out from the forearm (its centre
+  0.068 units, 12 cm, off the forearm bone, `SHIELD_OUT`), clear of the upper
+  arm in every pose - which also fixes the parts that went missing from
+  behind, where the arm (a holdout) cut through it.
+* **The sword** clears the legs: the walk, run and sprint carry the legs a
+  little wider (the hip adduction in `feminine_model_sprite_actions.py`), and
+  the idle's stance with them.
+* **The knees** no longer poke through the jeans at a run or sprint (see
+  [Cloth](#cloth-step-12)).
+* **The mantle** hangs from a bone of its own, `cape_swing` (a child of
+  `mixamorig:Spine2` at the back of the neck), which every action swings back
+  as a run would stream it - a few degrees at idle, 18 at a walk, 38 at a run,
+  55 at a sprint, up behind in the jump's flight - and the cloth follows it
+  with a little lag and flutter, so it flows behind instead of lying on the
+  back. Below the collar it is a smooth, gently curved panel hanging straight
+  down from the shoulder blades.
+
 
 ### Cloth (step 12)
 
-The shirt, the pants and the mantle are simulated for every action with
-Blender's cloth solver on top of their skinning: the skinned shape is the
-solver's goal, and each vertex's pin weight says how firmly it follows it (1 at
-the waistband, the shirt's yoke and the mantle's collar, falling off to the
-hems, cuffs and the mantle's free edge). Loops are simulated for four cycles and
+The shirt, the pants, the laced shirt, the dress and the mantle are simulated
+for every action with Blender's cloth solver on top of their skinning: the
+skinned shape is the solver's goal, and each vertex's pin weight says how
+firmly it follows it (1 at the waistband, the yokes and the mantle's collar,
+falling off to the hems and cuffs; the dress's skirt hangs almost free below
+the hips; the mantle follows its swinging bone at 0.5 below the collar down to
+0.15 at the hem - any looser and it falls against the back, and each bounce of
+the stride ratchets it up the shirt into a bundle). Loops are simulated for four cycles and
 the sprite cycle is a crossfade of the last two, so it loops without a jolt;
 one-shots start from a second of their first pose held still. A vertex may swing
 away from its skinned place but not fly off (the deviation is clamped), and a
-`Cloth_Guard` shrinkwrap keeps the shirt and pants 3 mm outside the skin (it
-comes after the subdivision, so it is the smoothed surface it keeps out). The
+`Cloth_Guard` shrinkwrap keeps the shirts, the dress and the pants 3 mm outside
+the skin (it comes after the subdivision, so it is the smoothed surface it keeps
+out). At a sprint's high knee the kneecap folds its own skin inside out, which
+the shrinkwrap cannot see, so the jeans' cache is also pushed out past the knees
+along the leg bones' radial direction (`KNEE_GUARD`). The mantle feels a light
+wind from ahead (stronger the faster the state) for a little flutter. The
 caches are in `cloth_cache/<object>_<state>.pc2`; the `Cloth_Cache` modifiers
 point at the idle's, and the renderer points them at the state it draws.
 
@@ -311,10 +376,15 @@ point at the idle's, and the renderer points them at the state it draws.
 ```bash
 blender -b generic_feminine_model.blend --factory-startup \
     --python feminine_model_sprites.py -- /path/to/Larsons-Game/assets/sprites \
-    [items=hair/long_waves_brown] [states=walk] [samples=16] [threads=4] [frames=/tmp/frames]
+    [items=hair/long_waves] [states=walk] [samples=16] [threads=4] [frames=/tmp/frames]
 blender -b generic_feminine_model.blend --factory-startup \
     --python feminine_model_sprites.py -- /path/to/Larsons-Game/assets/sprites icon
 ```
+
+The 512-pixel renders in the game are the first outfit's 26 items, rendered
+before this round's new items and fixes; everything since is in the pixel-art
+styles (step 14), which are drawn from the current file. Rerunning step 13
+renders any item at 512 pixels from the current file.
 
 * **The contract's camera**: orthographic, the frame 2.4 m wide (2.4 / 1.70
   units) and aimed 0.9 m above the feet, 512 x 512 with a transparent film, from
@@ -328,7 +398,10 @@ blender -b generic_feminine_model.blend --factory-startup \
   shirt by the jeans, the bangle by the gloves - and by nothing worn over them
   (a shirt swapped for another leaves no holes in the layers above it); what
   hangs or is carried outside the clothes (hair, hat, mantle, shield, sword) by
-  everything worn under it, in the outfit above. The caps over the face's cuts
+  everything worn under it, in the outfit above. An item can be cut against
+  another item of a slot than its first (`holdouts` in `ITEMS`: the beanie is
+  cut against the long beanie hair, not the long waves), and the laced shirt
+  and dress, which are never worn under the flannel, only against the body. The caps over the face's cuts
   do not hold out the ears, nose, eyes and mouth that fill those cuts.
 * **Lighting** is fixed to the camera, so every direction is lit alike: from the
   side and at 45 degrees a key from the upper left, a fill from the right, a rim
@@ -355,13 +428,16 @@ blender -b generic_feminine_model.blend --factory-startup \
 
 ### Pixel art (step 14)
 
-Every item is also drawn as pixel art, twice - in 128 x 128 and in 64 x 64
-frames - to compare the two with each other and with the 512-pixel renders.
-Same items, states, frame counts, views and framing (the feet 87.5 % down a
-side frame), each size in a folder of its own beside the item,
-`hat/straw_sun_hat_px128/` and `hat/straw_sun_hat_px64/`, with a `profile.json`
-that says `"pixelArt": true`. In the game, Pause -> Wardrobe -> Style switches
-the whole character between the renders and the two pixel-art sizes.
+Every item is drawn as pixel art in 128 x 128 and 64 x 64 frames - the same
+items, states, frame counts, views and framing as the 512-pixel set (the feet
+87.5 % down a side frame), each size in a folder of its own beside the item,
+`hat/beanie_px128/` and `hat/beanie_px64/`, with a `profile.json` that says
+`"pixelArt": true` - and again for a left-handed character, in
+`hat/beanie_px128_lh/` and `hat/beanie_px64_lh/`. Every folder has a
+`variants.json` of the colours the item can be switched to in the game. In the
+game, Pause -> Wardrobe -> Style switches the whole character between the
+renders and the two pixel-art sizes, a swatch beside each item picks its
+colour, and Hand makes the character left-handed.
 
 ![The outfit at 512, 128 and 64 pixels](generic_feminine_model/pixel_art_compare.png)
 
@@ -371,16 +447,18 @@ It is two steps, so the look can be changed without rendering again:
    not as a picture, at 256 x 256: which object each pixel shows (the item,
    something that can stand in front of it, or nothing), the surfaces' own
    colours (Cycles' diffuse and glossy colour passes - glossy is where metal
-   keeps its colour), glow, normals and depth, reduced to a 128 x 128 summary
-   per sheet in a cache. Two samples, no bounces, no lights.
+   keeps its colour), glow, normals, depth, and two AOVs the script adds to
+   every material: which **colour channel** the surface belongs to and, for
+   hair, **where it is along its strand** (the `Hair_Dye` group's inputs). One
+   sample, no bounces, no lights; reduced to a 128 x 128 summary per sheet in
+   a cache.
 2. `feminine_model_pixel_art.py` draws the pixel art from that cache:
-   * **Flat materials.** Each item's colours are grouped into its two or three
-     materials (k-means over the item in every frame): the flannel is red and
-     dark red, the sword steel, gold and leather, the hat straw and a navy
-     ribbon. Every pixel takes its material's colour, at the material's own
-     lightness and made more saturated - no texture noise, and the same colours
-     in every frame. Hair is kept well darker than skin so a face still reads
-     at 64 pixels; a pixel-art eye is its iris.
+   * **Flat materials.** Each item's colours are grouped into its few
+     materials (k-means over the item in every frame, per colour channel): the
+     flannel is red and dark red, the sword steel, brass and leather. Every
+     pixel takes its material's colour, at the material's own lightness and
+     made more saturated - no texture noise, the same colours in every frame.
+     A pixel-art eye is coloured whole, in its iris colour.
    * **Cel shading.** Three bands - light, mid, shadow - from one light at the
      upper left of the picture, the shadows leaning towards blue-violet and the
      light towards gold; the amber eyes' glow on top; lone pixels merged into
@@ -389,34 +467,59 @@ It is two steps, so the look can be changed without rendering again:
      the colour it edges: round the silhouette, where the item passes in front
      of something farther away (an arm over the chest), and where a layer it is
      drawn over stands in front of it or against it - unless that layer has a
-     line there already. So the face in front of the hair gets a line (the
-     body's own art has none there), an arm over the shirt keeps just its own,
-     and no edge is drawn twice. Thin parts (a brim seen edge-on, a blade) and
-     the eyes, nose, mouth and ears are not outlined.
-   * **One palette.** 64 colours for every item at both sizes - 48 fills and 16
-     darks for the lines - clustered from every item's materials in all three
-     bands, weighted so the gold of an earring or a navy ribbon gets a colour
-     of its own beside acres of skin and denim: `pixel_palette.png`, `.gpl`
-     (GIMP, Aseprite) and `.json`. The sheets are palette PNGs with just those
-     colours.
+     line there already. So the face in front of the hair gets a line, an arm
+     over the shirt keeps just its own, and no edge is drawn twice. Thin parts
+     (a brim seen edge-on, a blade) and the face parts are not outlined.
+   * **Colours that change.** Every material belongs to a channel: *own* (what
+     the item's colour picks - a shirt's cloth, a mouth's lips, the hair, an
+     earring's gold), *skin* (wherever skin shows: the body, ears, nose, round
+     the lips) or *fixed* (teeth, soles, laces, the mantle's border, the belt,
+     scabbards, sun hat, sword and shield). A channel can take any of the
+     fourteen hair colours - jewellery gold or silver too - and the body's is
+     the skin tone every layer follows. A material is moved to the colour,
+     keeping how much lighter or darker, more or less saturated and which way
+     off in hue it was from its channel's main material, so the flannel's
+     check stays a check. Hair is drawn from where each pixel is along its
+     strands, so every hair colour - roots, lengths, ends, dip-dyed ombres -
+     comes out as the Blender hair colour does.
+   * **Palette swaps.** A sheet is a palette PNG whose palette entries are the
+     item's colour *labels* (one per material and band, one per material and
+     line kind), coloured in the item's own colours; `variants.json` gives
+     every label's colour in every option, so the game recolours an item by
+     swapping its sheets' palette - one set of sheets for every colour.
+   * **One palette.** 128 colours for everything - every item, every colour
+     option, both sizes, both hands - 100 fills and 28 darks for the lines,
+     clustered in OKLab from every shade of every material in every colour,
+     weighted so a small gold earring gets colours of its own beside acres of
+     skin and denim: `pixel_palette.png`, `.gpl` (GIMP, Aseprite) and `.json`.
+   * **Left-handed.** A left-handed character is the right-handed one in a
+     mirror. Its sheets are drawn from the data of the mirrored direction,
+     turned over (normals too, so the light still comes from the upper left),
+     taken from the item's twin on the other side of the body: the sword in
+     the left hand is the right-hand sword mirrored, the bangle on the left
+     wrist the right one's, the scabbard on the left hip the right one's.
 
 ```bash
 blender -b generic_feminine_model.blend --factory-startup \
     --python feminine_model_pixel_passes.py -- /tmp/pixel_cache [items=hat] [states=walk]
 python feminine_model_pixel_art.py /tmp/pixel_cache /path/to/Larsons-Game/assets/sprites \
-    [items=hat] [sizes=128,64] [states=walk] [palette=pixel_palette.json]
+    [items=hat] [sizes=128,64] [hands=right,left] [states=walk] [palette=pixel_palette.json]
 ```
 
 The drawing step needs numpy and Pillow (Blender's own Python has numpy). With
 `palette=pixel_palette.json` it keeps the colours the other items were drawn
 in, so one item can be redrawn on its own. On four CPU cores the passes took
-about four and a half hours for all 26 items (in four processes, split with
-`items=`; existing files are skipped), and drawing all 7,488 sheets about 40
-minutes (four processes split with `states=`).
+@@PASSES@@ for all 52 items (in four processes, split with `items=`; existing
+files are skipped - and a process can run out of memory on the heavier items,
+so keep four at most within 14 GB and restart any that stop), and drawing all
+@@SHEETS@@ sheets @@DRAW@@ (four processes split with `states=`).
 
-The outfit from all 24 views at 128 and at 64 pixels (idle, first frame),
-shown at twice and four times their size - and the palette:
+The hair styles and colours, the colours of the other items, the new items and
+the left-handed character, at 128 pixels (idle, first frame, shown at twice the
+size), and the palette:
 
-![All 24 views at 128 pixels](generic_feminine_model/pixel_art_views_128.png)
-![All 24 views at 64 pixels](generic_feminine_model/pixel_art_views_64.png)
-![The 64 colours](generic_feminine_model/pixel_palette.png)
+![The hair styles in every colour](generic_feminine_model/pixel_hair_styles_128.png)
+![The recolourable items in the fourteen colours](generic_feminine_model/pixel_colour_variants.png)
+![The new items](generic_feminine_model/pixel_new_items.png)
+![Right- and left-handed](generic_feminine_model/pixel_left_handed.png)
+![The 128 colours](generic_feminine_model/pixel_palette.png)
