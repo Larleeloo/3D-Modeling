@@ -33,9 +33,13 @@ rendered (step 14a) - right-handed, and mirrored for a left-handed character.
   Blender hair colour does.
 * One palette of 128 colours for everything - all items, every colour
   option, both sizes, both hands - by k-means (in OKLab) over every shade of
-  every material in every colour: 100 for fills and 28 darks for the lines,
-  the items' own colours clustered first (60 and 16) so the options cannot
-  crowd them out.
+  every material in every colour: 100 for fills and 28 darks for the lines.
+  The items' own colours are clustered first (36 fills, 16 lines) so the
+  options cannot crowd them out; the other fills are shared out among the
+  colour options, a few each, and an option's colours snap only to its own or
+  to the items' own colours - never to another option's, so royal and
+  electric blue stay two colours. Colours are brought inside sRGB by lowering
+  their chroma, keeping lightness and hue, before any of this.
 
 Sheets are palette PNGs whose palette entries are the item's colour LABELS
 (one per material and band, one per material and line kind), coloured with
@@ -137,7 +141,7 @@ BANDS = (0.4, -0.05)                  # light above the first, shadow below the 
 OWN, SKIN, FIXED = 0, 1, 2
 CHANNEL_NAMES = {OWN: "own", SKIN: "skin", FIXED: None}
 N_FILLS, N_LINES = 100, 28            # the palette: 128 colours
-N_OWN_FILLS, N_OWN_LINES = 60, 16     # ... of which the items' own colours get these first
+N_OWN_FILLS, N_OWN_LINES = 36, 16     # ... of which the items' own colours get these first
 COVERED = 0.04                        # an option colour this close (OKLab) to those is covered
 LABELS_PER_MAT = 6                    # shadow, mid, light, glow, inner line, outer line
 
@@ -220,6 +224,29 @@ def lin_to_oklab(c):
 
 def oklab_to_lin(lab):
     return (lab @ np.linalg.inv(_M2).T) ** 3 @ np.linalg.inv(_M1).T
+
+
+def gamut_map(lab):
+    """OKLab colours brought inside sRGB by lowering their chroma only, so
+    they keep their lightness and hue (clipping each channel instead turns a
+    vivid royal blue violet and a vivid red pink)."""
+    lab = np.asarray(lab, np.float64)
+
+    def inside(s):
+        x = lab.copy()
+        x[..., 1:] *= s[..., None]
+        c = oklab_to_lin(x)
+        return ((c >= -1e-4) & (c <= 1 + 1e-4)).all(-1)
+
+    lo, hi = np.zeros(lab.shape[:-1]), np.ones(lab.shape[:-1])
+    ok = inside(hi)
+    for _ in range(16):
+        mid = (lo + hi) / 2
+        m = inside(mid)
+        lo, hi = np.where(m, mid, lo), np.where(m, hi, mid)
+    out = lab.copy()
+    out[..., 1:] *= np.where(ok, 1.0, lo)[..., None]
+    return out
 
 
 def oklab_to_srgb8(lab):
@@ -548,14 +575,16 @@ class ItemColours:
 
     def label_colours(self, choice):
         """Colour (OKLab) of every label: per material shadow, mid, light,
-        glow, inner line, outer line."""
+        glow, inner line, outer line - as the screen can show it (the vivid
+        options are pushed past sRGB: measured out there, the nearest palette
+        colour to a red beyond red is a pink)."""
         base = self.material_colours(choice)
         out = []
         for b in base:
             out += [shade(b, np.array(0)), shade(b, np.array(1)), shade(b, np.array(2)),
                     shade(b, np.array(3)), line_colour(b, np.array(False)),
                     line_colour(b, np.array(True))]
-        return np.array(out)
+        return srgb8_to_oklab(oklab_to_srgb8(gamut_map(np.array(out))))
 
     def label_channel(self, label):
         return CHANNEL_NAMES.get(int(self.code[label // LABELS_PER_MAT]) // 4)
@@ -568,24 +597,39 @@ class ItemColours:
         return {"own": "brown"} if self.hair else {}
 
     def colour_samples(self):
-        """(label colours, weight) of every option, for building the palette:
-        the item's own colours count most."""
+        """(label colours, weight, band per label, option) for building the
+        palette: the item's own colours (option None), then for every option
+        of every channel that channel's labels in it."""
         share = np.repeat(np.sqrt(np.maximum(self.share, 1e-4)), LABELS_PER_MAT)
-        yield self.label_colours(self.default_choice()), share
+        band = np.arange(self.n_labels) % LABELS_PER_MAT
+        yield self.label_colours(self.default_choice()), share, band, None
         for ch, opts in self.options().items():
-            w = 0.6 if self.hair else 0.3
+            sel = np.array([self.label_channel(i) == ch for i in range(self.n_labels)])
             for o in opts:
-                yield self.label_colours({ch: o}), share * w
+                yield self.label_colours({ch: o})[sel], share[sel], band[sel], o
 
     # ---- the files
+    def default_palette(self, pal):
+        """The sheets' own palette: every label in the item's default colours
+        (the hair's brown snapped as the brown option is, so picking brown
+        changes nothing)."""
+        choice = self.default_choice()
+        mask = np.zeros(self.n_labels, bool)
+        for ch in choice:
+            mask |= np.array([self.label_channel(i) == ch for i in range(self.n_labels)])
+        o = next(iter(choice.values()), None)
+        return pal.snap_labels(self.label_colours(choice), o, mask)
+
     def variants(self, pal):
         """variants.json: every label's colour (palette-snapped) in every option."""
         chans = {}
         for ch, opts in self.options().items():
             labels = [i for i in range(self.n_labels) if self.label_channel(i) == ch]
             table, swatch = {}, {}
+            mask = np.zeros(self.n_labels, bool)
+            mask[labels] = True
             for o in opts:
-                cols = pal.snap_labels(self.label_colours({ch: o}))
+                cols = pal.snap_labels(self.label_colours({ch: o}), o, mask)
                 table[o] = ["#%02x%02x%02x" % tuple(cols[i]) for i in labels]
                 main = self.group.get((0 if ch == "own" else 1) * 4, [0])
                 main = max(main, key=lambda i: self.share[i]) if main else 0
@@ -768,20 +812,37 @@ def kmeans(x, k, iters=60, seed=7, w=None):
 
 
 class Palette:
-    """The 128 colours: N_FILLS for fills, N_LINES for lines."""
+    """The 128 colours: N_FILLS for fills, N_LINES for lines; families: the
+    fills each colour option has of its own ({option: [index, ...]})."""
 
-    def __init__(self, rgb):
+    def __init__(self, rgb, families=None):
         self.rgb = np.asarray(rgb, np.uint8)
         lab = srgb8_to_oklab(self.rgb)
         self.fills, self.lines = lab[:N_FILLS], lab[N_FILLS:]
+        self.families = {o: np.asarray(ix, int) for o, ix in (families or {}).items()}
 
-    def snap_labels(self, lab):
-        """sRGB8 palette colour of every label colour (labels are fills, then lines, per material)."""
+    def snap_labels(self, lab, option=None, mask=None):
+        """sRGB8 palette colour of every label colour (labels are fills, then
+        lines, per material). The fills of the labels in mask (all, if None)
+        of an item in a colour option snap to that option's own fills or the
+        items' own colours, never to another option's - so royal blue cannot
+        land on electric blue's colours."""
         lab = np.asarray(lab)
         j = np.arange(len(lab)) % LABELS_PER_MAT
         out = np.zeros((len(lab), 3), np.uint8)
         f = j < 4
         out[f] = self.rgb[:N_FILLS][nearest(lab[f], self.fills)]
+        fam = self.families.get(option)
+        if fam is not None and len(fam):
+            m = f & (np.ones(len(lab), bool) if mask is None else np.asarray(mask, bool))
+            if m.any():
+                # its own fills or the items' own colours - never another option's
+                others = set()
+                for o, ix in self.families.items():
+                    if o != option:
+                        others.update(int(i) for i in ix)
+                ok = np.array([i for i in range(N_FILLS) if i not in others])
+                out[m] = self.rgb[ok][nearest(lab[m], self.fills[ok])]
         out[~f] = self.rgb[N_FILLS:][nearest(lab[~f], self.lines)]
         return out
 
@@ -792,38 +853,60 @@ def build_palette(items):
     (square-rooted - so the gold of an earring or a navy ribbon gets a colour
     beside acres of skin). In two rounds, so the many colour options can never
     crowd out an item's own colours: first N_OWN_FILLS / N_OWN_LINES for every
-    item's own colours, then the rest for the options - each weighted by how
-    far it is from what the first round already covers."""
-    own = ([], [], [], [])
-    opt = ([], [], [], [])
+    item's own colours; then the fills left over go to the colour options,
+    each option a few of its own (dark to light, by how much of it the first
+    round does not already cover), so no two options can end up as one colour
+    - royal and electric blue stay apart; the lines left over to all options
+    together."""
+    own_f, own_l, opt_l = ([], []), ([], []), ([], [])
+    fam = {}
     for ic in items:
-        for i, (cols, w) in enumerate(ic.colour_samples()):
-            fc, fw, lc, lw = own if i == 0 else opt
-            j = np.arange(len(cols)) % LABELS_PER_MAT
+        for cols, w, j, o in ic.colour_samples():
             f = j < 4
             band_w = np.where(j == 1, 1.0, np.where(j == 3, 0.25, 0.8))
-            fc.append(cols[f])
-            fw.append((w * band_w)[f])
-            lc.append(cols[~f])
-            lw.append(w[~f])
+            ff = own_f if o is None else fam.setdefault(o, ([], []))
+            ff[0].append(cols[f])
+            ff[1].append((w * band_w)[f])
+            ll = own_l if o is None else opt_l
+            ll[0].append(cols[~f])
+            ll[1].append(w[~f])
 
-    def rounds(c_own, w_own, c_opt, w_opt, n_own, n, seed):
-        a = kmeans(np.concatenate(c_own), n_own, seed=seed, w=np.concatenate(w_own), iters=40)
-        x, w = np.concatenate(c_opt), np.concatenate(w_opt)
-        d = np.sqrt(np.min(((x[:, None, :] - a[None]) ** 2).sum(-1), 1))
-        b = kmeans(x, n - n_own, seed=seed, w=w * np.clip(d / COVERED, 0.0, 1.0) + 1e-9, iters=40)
-        return np.concatenate([a, b])
+    def cat(p):
+        return np.concatenate(p[0]), np.concatenate(p[1])
 
-    fills_ = rounds(own[0], own[1], opt[0], opt[1], N_OWN_FILLS, N_FILLS, 7)
-    lines_ = rounds(own[2], own[3], opt[2], opt[3], N_OWN_LINES, N_LINES, 11)
+    def residual(x, w, c):
+        d = np.sqrt(np.min(((x[:, None, :] - c[None]) ** 2).sum(-1), 1))
+        return w * np.clip(d / COVERED, 0.0, 1.0) + 1e-9
+
+    x, w = cat(own_f)
+    fills = [kmeans(x, N_OWN_FILLS, seed=7, w=w, iters=40)]
+    fam = {o: cat(p) for o, p in sorted(fam.items())}
+    need = {o: residual(x_, w_, fills[0]) for o, (x_, w_) in fam.items()}
+    total = sum(r.sum() for r in need.values())
+    left = N_FILLS - N_OWN_FILLS
+    k = {o: max(1, int(round(left * r.sum() / total))) for o, r in need.items()}
+    while sum(k.values()) > left:
+        k[max(k, key=k.get)] -= 1
+    while sum(k.values()) < left:
+        k[max(need, key=lambda o: need[o].sum() / k[o])] += 1
+    families, at = {}, N_OWN_FILLS
+    for o, (x_, _w) in fam.items():
+        fills.append(kmeans(x_, k[o], seed=7, w=need[o], iters=40))
+        families[o] = list(range(at, at + k[o]))
+        at += k[o]
+    x, w = cat(own_l)
+    a = kmeans(x, N_OWN_LINES, seed=11, w=w, iters=40)
+    xo, wo = cat(opt_l)
+    b = kmeans(xo, N_LINES - N_OWN_LINES, seed=11, w=residual(xo, wo, a), iters=40)
     # snap to what an 8-bit PNG can hold, so matching is against the real colours
-    return Palette(oklab_to_srgb8(np.concatenate([fills_, lines_])))
+    return Palette(oklab_to_srgb8(np.concatenate(fills + [a, b])), families)
 
 
 def save_palette(pal, base):
     rgb = pal.rgb
     with open(base + ".json", "w") as fh:
-        json.dump({"fills": rgb[:N_FILLS].tolist(), "lines": rgb[N_FILLS:].tolist()}, fh, indent=1)
+        json.dump({"fills": rgb[:N_FILLS].tolist(), "lines": rgb[N_FILLS:].tolist(),
+                   "families": {o: [int(i) for i in ix] for o, ix in pal.families.items()}}, fh, indent=1)
     with open(base + ".gpl", "w") as fh:
         fh.write("GIMP Palette\nName: Larson's Game pixel art\nColumns: 16\n#\n")
         for i, (r, g, b) in enumerate(rgb):
@@ -835,7 +918,7 @@ def save_palette(pal, base):
 def load_palette(path):
     with open(path) as fh:
         j = json.load(fh)
-    return Palette(j["fills"] + j["lines"])
+    return Palette(j["fills"] + j["lines"], j.get("families"))
 
 
 # ------------------------------------------------------------------ sheets
@@ -874,7 +957,7 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
     all_keys = all_keys or keys
     need = set(keys) | {twin(k, all_keys) for k in keys}
     colours = {k: ItemColours(cache, k) for k in sorted(need)}
-    plte = {k: pal.snap_labels(ic.label_colours(ic.default_choice())) for k, ic in colours.items()}
+    plte = {k: ic.default_palette(pal) for k, ic in colours.items()}
     for n in sizes:
         for hand in hands:
             folders = {}

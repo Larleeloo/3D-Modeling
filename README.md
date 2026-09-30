@@ -492,9 +492,15 @@ It is two steps, so the look can be changed without rendering again:
      clustered in OKLab from every shade of every material in every colour,
      weighted so a small gold earring gets colours of its own beside acres of
      skin and denim. In two rounds, so the hundreds of colour options cannot
-     crowd out an item's own colours: 60 fills and 16 lines for the items' own
-     colours first, the rest for the options they do not already cover:
-     `pixel_palette.png`, `.gpl` (GIMP, Aseprite) and `.json`.
+     crowd out an item's own colours: 36 fills and 16 lines for the items' own
+     colours first, then the other 64 fills shared out among the colour
+     options, a few shades each (`families` in the `.json`). An option's colours
+     snap only to its own shades or to the items' own colours, never to
+     another option's, so no item's royal blue can come out as its electric
+     blue. Colours are brought inside sRGB by lowering their chroma (lightness
+     and hue kept) before any of this, so a vivid red stays red instead of
+     clipping to pink: `pixel_palette.png`, `.gpl` (GIMP, Aseprite) and
+     `.json`.
    * **Left-handed.** A left-handed character is the right-handed one in a
      mirror. Its sheets are drawn from the data of the mirrored direction,
      turned over (normals too, so the light still comes from the upper left),
