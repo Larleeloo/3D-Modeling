@@ -33,7 +33,9 @@ rendered (step 14a) - right-handed, and mirrored for a left-handed character.
   Blender hair colour does.
 * One palette of 128 colours for everything - all items, every colour
   option, both sizes, both hands - by k-means (in OKLab) over every shade of
-  every material in every colour: 100 for fills and 28 darks for the lines.
+  every material in every colour: 100 for fills and 28 darks for the lines,
+  the items' own colours clustered first (60 and 16) so the options cannot
+  crowd them out.
 
 Sheets are palette PNGs whose palette entries are the item's colour LABELS
 (one per material and band, one per material and line kind), coloured with
@@ -135,6 +137,8 @@ BANDS = (0.4, -0.05)                  # light above the first, shadow below the 
 OWN, SKIN, FIXED = 0, 1, 2
 CHANNEL_NAMES = {OWN: "own", SKIN: "skin", FIXED: None}
 N_FILLS, N_LINES = 100, 28            # the palette: 128 colours
+N_OWN_FILLS, N_OWN_LINES = 60, 16     # ... of which the items' own colours get these first
+COVERED = 0.04                        # an option colour this close (OKLab) to those is covered
 LABELS_PER_MAT = 6                    # shadow, mid, light, glow, inner line, outer line
 
 
@@ -786,19 +790,32 @@ def build_palette(items):
     """128 colours for everything: every item's labels in every colour option,
     fills and lines apart, weighted by how much of the item a material covers
     (square-rooted - so the gold of an earring or a navy ribbon gets a colour
-    beside acres of skin) and by whether it is the item's own colour."""
-    fill_c, fill_w, line_c, line_w = [], [], [], []
+    beside acres of skin). In two rounds, so the many colour options can never
+    crowd out an item's own colours: first N_OWN_FILLS / N_OWN_LINES for every
+    item's own colours, then the rest for the options - each weighted by how
+    far it is from what the first round already covers."""
+    own = ([], [], [], [])
+    opt = ([], [], [], [])
     for ic in items:
-        for cols, w in ic.colour_samples():
+        for i, (cols, w) in enumerate(ic.colour_samples()):
+            fc, fw, lc, lw = own if i == 0 else opt
             j = np.arange(len(cols)) % LABELS_PER_MAT
             f = j < 4
             band_w = np.where(j == 1, 1.0, np.where(j == 3, 0.25, 0.8))
-            fill_c.append(cols[f])
-            fill_w.append((w * band_w)[f])
-            line_c.append(cols[~f])
-            line_w.append(w[~f])
-    fills_ = kmeans(np.concatenate(fill_c), N_FILLS, w=np.concatenate(fill_w), iters=40)
-    lines_ = kmeans(np.concatenate(line_c), N_LINES, seed=11, w=np.concatenate(line_w), iters=40)
+            fc.append(cols[f])
+            fw.append((w * band_w)[f])
+            lc.append(cols[~f])
+            lw.append(w[~f])
+
+    def rounds(c_own, w_own, c_opt, w_opt, n_own, n, seed):
+        a = kmeans(np.concatenate(c_own), n_own, seed=seed, w=np.concatenate(w_own), iters=40)
+        x, w = np.concatenate(c_opt), np.concatenate(w_opt)
+        d = np.sqrt(np.min(((x[:, None, :] - a[None]) ** 2).sum(-1), 1))
+        b = kmeans(x, n - n_own, seed=seed, w=w * np.clip(d / COVERED, 0.0, 1.0) + 1e-9, iters=40)
+        return np.concatenate([a, b])
+
+    fills_ = rounds(own[0], own[1], opt[0], opt[1], N_OWN_FILLS, N_FILLS, 7)
+    lines_ = rounds(own[2], own[3], opt[2], opt[3], N_OWN_LINES, N_LINES, 11)
     # snap to what an 8-bit PNG can hold, so matching is against the real colours
     return Palette(oklab_to_srgb8(np.concatenate([fills_, lines_])))
 

@@ -491,7 +491,10 @@ It is two steps, so the look can be changed without rendering again:
      option, both sizes, both hands - 100 fills and 28 darks for the lines,
      clustered in OKLab from every shade of every material in every colour,
      weighted so a small gold earring gets colours of its own beside acres of
-     skin and denim: `pixel_palette.png`, `.gpl` (GIMP, Aseprite) and `.json`.
+     skin and denim. In two rounds, so the hundreds of colour options cannot
+     crowd out an item's own colours: 60 fills and 16 lines for the items' own
+     colours first, the rest for the options they do not already cover:
+     `pixel_palette.png`, `.gpl` (GIMP, Aseprite) and `.json`.
    * **Left-handed.** A left-handed character is the right-handed one in a
      mirror. Its sheets are drawn from the data of the mirrored direction,
      turned over (normals too, so the light still comes from the upper left),
