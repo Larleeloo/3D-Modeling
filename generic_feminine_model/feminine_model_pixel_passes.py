@@ -264,11 +264,14 @@ def render_state(sc, rig, show, state, views, tmp):
             cam_rot = np.array(rig.cam.matrix_world.to_3x3())
             s = summarise(read_exr(tmp), cam_rot)
             per_view[(elev, direction)].append({n: v.astype(np.float16) for n, v in s.items()})
+    # stacked as they are (float16, what save() stores), each view's frames let
+    # go as soon as they are stacked: a 60-frame state of a heavy garment
+    # otherwise briefly holds three copies of itself
     out = {}
-    for view, frames in per_view.items():
-        blank = {n: np.zeros_like(v) for n, v in summarise_empty().items()}
-        out[view] = {n: np.stack([(s if s is not None else blank)[n] for s in frames]).astype(np.float32)
-                     for n in blank}
+    blank = {n: np.zeros_like(v, dtype=np.float16) for n, v in summarise_empty().items()}
+    for view in list(per_view):
+        frames = per_view.pop(view)
+        out[view] = {n: np.stack([(s if s is not None else blank)[n] for s in frames]) for n in blank}
     return out
 
 
