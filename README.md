@@ -17,7 +17,7 @@ to get the real files instead of small pointer files.
 ## The feminine model (`generic_feminine_model/`)
 
 The working file is **`generic_feminine_model.blend`** (Blender 5.x): the
-character with swappable facial features, a rigged, animated face and six hair
+character with swappable facial features, a rigged, animated face and eleven hair
 styles - see [Face variants and face rig](#face-variants-and-face-rig) and
 [Hair styles](#hair-styles) below. It is built from
 `feminine_model_jump_shirt_clothsim.blend`, which holds everything up to the
@@ -142,7 +142,7 @@ Library). The two animations, `Face_Smile` (90 frames) and `Face_Talk`
 
 ### Hair styles
 
-![The six hair styles](generic_feminine_model/hair_styles.png)
+![The first six hair styles](generic_feminine_model/hair_styles.png)
 
 Every hair style is a collection under **`Hairstyles`**; tick one (and untick
 the others), or run the `face_variants.py` text in the Scripting workspace
@@ -418,7 +418,7 @@ renders any item at 512 pixels from the current file.
   the hair, mantle, shield and sword. The frames are kept in `_frames/` beside
   the output folder (or wherever `frames=` says; delete them afterwards) and
   frames already there are skipped, so an interrupted run picks up where it
-  stopped. Without `items=` the script renders the outfit's 18 items;
+  stopped. Without `items=` the script renders the outfit - the first item of every slot;
   `items=nose` renders every nose, `items=sword` just the sword.
 * **Sheets**: each state's frames left to right, top to bottom, in a full grid
   (60 = 10 x 6, 28 = 7 x 4, 27 = 9 x 3, 20 = 5 x 4, 18 = 6 x 3, 16 = 4 x 4), the
