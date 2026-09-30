@@ -1,5 +1,5 @@
 """
-Detailed eyes for the feminine jump model, in three swappable variants.
+Detailed eyes for the feminine jump model, in swappable variants.
 
 The Tripo face paints its eyes onto a shallow dish in the face: iris, pupil and
 white are all texture on a skin-coloured surface. This replaces that with real
@@ -18,10 +18,13 @@ eyeballs a game character can use:
   2. EYEBALLS  one UV-mapped eyeball per side with a cornea bulge, skinned to a
                new eye bone (eye.L / eye.R under mixamorig:Head), so the eyes
                follow the head and can be aimed by rotating the bone.
-  3. VARIANTS  three eye sets, each a collection under "Eyes":
+  3. VARIANTS  eye sets, each a collection under "Eyes":
                    Eyes_A_Hazel      warm hazel, round pupil (the default)
                    Eyes_B_IceBlue    pale blue-grey, dark limbal ring, small pupil
                    Eyes_C_AmberSlit  glowing amber, vertical slit pupil
+                   Eyes_D_Brown .. Eyes_Q_RoyalBlue   an iris in each hair
+                                     colour, for close-ups (the pixel-art
+                                     sprites colour the whole eye instead)
                They share the eye bones and geometry and differ in their iris
                texture (generated here, written to eye_textures/ and packed).
                Only one is active: tick its checkbox in the Outliner (and
@@ -32,8 +35,10 @@ Usage (edits the file in place unless another output path is given):
   blender -b feminine_model_jump_shirt_clothsim.blend --factory-startup \\
       --python feminine_model_eyes.py -- feminine_model_jump_shirt_clothsim.blend [variant=A]
 
-On a file that already has the eyes (eye.L / eye.R exist) it only rebuilds
-the variant sets - add a variant to VARIANTS and rerun. (The next step,
+On a file that already has the eyes (eye.L / eye.R exist) it only builds
+the variant sets that are missing - add a variant to VARIANTS and rerun
+(variants=D,E rebuilds those, variants=all every set). Once set A exists the
+other sets are copies of its eyeballs with their own iris. (The next step,
 feminine_model_face_rebuild.py, folds the lids into a rebuilt face, removes the
 Eyelids object and re-seats the eyes; rerunning this script after it still only
 rebuilds the variant sets, on the eye bones it left.)
@@ -676,14 +681,21 @@ def add_eye_bones(arm, fit):
     log("eye bones: " + ", ".join(f"eye.{s}" for s in fit))
 
 
-def build_variants(arm, mesh, fit, active):
+def build_variants(arm, mesh, fit, active, only=None):
+    """Build the eye sets (those in `only`, or all): each a pair of eyeballs
+    with its own iris. Once variant A exists the others are copies of its
+    eyeballs - whatever later steps did to them (re-seating, weights) - with
+    their own material."""
     sc = bpy.context.scene
     A = FH.rest_space(mesh, arm)
     root = bpy.data.collections.get("Eyes") or bpy.data.collections.new("Eyes")
     if root.name not in sc.collection.children:
         sc.collection.children.link(root)
     geo = {side: eyeball_mesh(c, R) for side, (c, R) in fit.items()}
+    template = {side: bpy.data.objects.get(f"Eye_{VARIANTS['A']['name']}.{side}") for side in fit}
     for key, v in VARIANTS.items():
+        if only is not None and key not in only:
+            continue
         cname = f"Eyes_{key}_{v['name']}"
         col = bpy.data.collections.get(cname) or bpy.data.collections.new(cname)
         if col.name not in root.children:
@@ -700,6 +712,15 @@ def build_variants(arm, mesh, fit, active):
         mat = eye_material(key, v, img)
         for side, (V, F, UV) in geo.items():
             nm = f"Eye_{v['name']}.{side}"
+            t = template[side] if key != "A" else None
+            if t is not None:
+                ob = t.copy()
+                ob.data = t.data.copy()
+                ob.name = ob.data.name = nm
+                ob.data.materials.clear()
+                ob.data.materials.append(mat)
+                col.objects.link(ob)
+                continue
             m = bpy.data.meshes.new(nm)
             m.from_pydata(FH.from_rest(A, V).tolist(), [], F)
             m.update()
@@ -730,7 +751,7 @@ def set_eye_variant(key):
         for lc in lroot.children:
             on = lc.collection.name.startswith(f"Eyes_{key}_")
             lc.exclude = not on
-            lc.collection.hide_render = not on
+            lc.collection.hide_render = False
             lc.collection.hide_viewport = False
 
 
@@ -748,7 +769,7 @@ def set_eye_variant(key):
         for lc in lroot.children:
             on = lc.collection.name.startswith(f"Eyes_{key}_")
             lc.exclude = not on
-            lc.collection.hide_render = not on
+            lc.collection.hide_render = False
             lc.collection.hide_viewport = False
 
 
@@ -782,7 +803,15 @@ def main():
         build_eyelids(arm, mesh, fit)
         matte_painted_eyes(mesh.data.materials[0])
         add_eye_bones(arm, fit)
-    build_variants(arm, mesh, fit, active)
+    if "variants" in opts:
+        only = None if opts["variants"] == "all" else set(opts["variants"].upper().split(","))
+    elif "eye.L" in arm.data.bones and bpy.data.objects.get(f"Eye_{VARIANTS['A']['name']}.L"):
+        # by default a rerun adds only the sets that are not there yet
+        only = {k for k, v in VARIANTS.items() if f"Eyes_{k}_{v['name']}" not in bpy.data.collections}
+    else:
+        only = None
+    log("building eye sets: " + ("all" if only is None else ",".join(sorted(only)) or "none"))
+    build_variants(arm, mesh, fit, active, only)
     txt = bpy.data.texts.get("eye_variants.py") or bpy.data.texts.new("eye_variants.py")
     txt.from_string(SWITCH_TEXT.replace('set_eye_variant("A")\n', f'set_eye_variant("{active}")\n'))
     sc.frame_set(frame0)

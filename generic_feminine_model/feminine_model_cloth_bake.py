@@ -67,16 +67,17 @@ GARMENTS = {
     "LacedDress": dict(colliders=[BODY], mass=0.2, tension=16.0, bending=3.5,
                        shear=6.0, air=2.8, pin_stiffness=1.2, quality=10, dist=0.0035,
                        max_dev=0.16, guard=True),
-    "Cape": dict(colliders=[BODY, "Shirt_ClothSim"], mass=0.3, tension=15.0, bending=2.5,
-                 shear=5.0, air=1.0, pin_stiffness=1.0, quality=8, dist=0.0045,
-                 max_dev=0.20, guard=False, wind=True),
+    "Cape": dict(colliders=[BODY, "Shirt_ClothSim"], mass=0.3, tension=15.0, bending=6.0,
+                 shear=5.0, air=1.0, pin_stiffness=3.0, quality=8, dist=0.0045,
+                 max_dev=0.20, guard=False, wind=True, friction=0.3),
 }
+CAPE_PIN = (0.15, 0.50)      # the cape's pin weight at the hem .. just below the collar
 ORDER = ["Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"]
 # the sprites run in place, so nothing moves the air past the cape: a wind from
 # ahead does, as strong as the state is fast (and a breeze when standing), with
 # a little turbulence so it flutters
 CAPE_WIND = {"idle": 0.3, "walk": 0.8, "run": 1.5, "sprint": 2.0, "jump": 1.0, "attack": 0.6}
-CAPE_WIND_NOISE = 0.6
+CAPE_WIND_NOISE = 0.3
 # the jeans' knees: at a sprint's high knee the kneecap folds its own skin
 # inside out, which the Cloth_Guard (a shrinkwrap, going by the skin's
 # normals) cannot see - so the cached cloth is pushed out past the knee along
@@ -135,16 +136,16 @@ def pin_weights(name, ob):
         sleeve = 1.0 - 0.58 * np.array([smooth((a - 0.10) / 0.17) for a in ax])  # shoulder -> cuff
         return np.where(ax > 0.095, sleeve, body)
     if name == "Cape":
-        # the collar is held; across the shoulder blades the cape rests on the
-        # back (held softly, which keeps its width); below that it hangs free,
-        # with the faintest pull back to its hanging shape
-        # the collar is held; below it the cape hangs and flows free, with the
-        # faintest pull back to its hanging shape
+        # the collar is held; below it the cape follows its swinging bone
+        # (feminine_model_sprite_actions.py), less firmly towards the hem, so
+        # the solver adds the lag, the flutter and the folds. (Much looser and
+        # it falls against the back, and each bounce of the stride ratchets it
+        # up the shirt into a crumpled bundle.)
         top = z.max()
-        # below the collar it follows its swinging bone loosely: the solver
-        # adds the lag, the flutter and the folds
+        bottom = z.min()
         return np.array([1.0 if zz > top - 0.018 else
-                         0.10 + 0.25 * smooth((zz - (top - 0.16)) / 0.14) for zz in z])
+                         CAPE_PIN[0] + (CAPE_PIN[1] - CAPE_PIN[0]) * (zz - bottom) / (top - 0.018 - bottom)
+                         for zz in z])
     raise KeyError(name)
 
 
@@ -176,11 +177,11 @@ def strip_cloth(ob):
             ob.modifiers.remove(m)
 
 
-def add_collision(ob, thickness):
+def add_collision(ob, thickness, friction=0.8):
     m = ob.modifiers.new("Collision", 'COLLISION')
     ob.collision.thickness_outer = thickness
     ob.collision.thickness_inner = thickness * 0.5
-    ob.collision.cloth_friction = 0.8
+    ob.collision.cloth_friction = friction
     ob.collision.damping = 0.1
     return m
 
@@ -404,7 +405,7 @@ def bake(name, state, cache_dir, blend_dir):
         if cn != BODY:
             # a garment already baked for this state collides through its cache
             set_cache(co, "//" + os.path.join(CACHE_DIR, f"{cn}_{state}.pc2").replace(os.sep, "/"))
-        colliders.append((co, add_collision(co, 0.0025 if cn == BODY else 0.0015)))
+        colliders.append((co, add_collision(co, 0.0025 if cn == BODY else 0.0015, cfg.get("friction", 0.8))))
     cl = add_cloth(ob, cfg, total)
     wind = add_wind(state) if cfg.get("wind") else None
     show_heavy(ob, False)

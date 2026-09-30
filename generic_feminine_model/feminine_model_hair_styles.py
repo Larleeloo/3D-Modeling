@@ -1232,6 +1232,8 @@ def style_undercut(head, rs):
 # ======================================================= J, K. under a beanie
 BEANIE = "Beanie"
 BEANIE_CLEAR = 0.30       # hair kept this far inside the beanie's inner surface
+BEANIE_SWEEP = 68.0       # the long hair's front turns out to this azimuth (0 = the face)
+BEANIE_TURN = 26.0        # ... over this much elevation below its root
 
 
 def under_beanie(H, head):
@@ -1286,17 +1288,28 @@ def under_beanie(H, head):
 
 
 def style_beanie_long(head, rs):
-    """Long straight hair worn under a beanie: combed straight down from the
-    whole scalp, hanging past the shoulders, pressed flat where the beanie
-    covers it so it comes out from under the knitted cuff."""
+    """Long straight hair worn under a beanie: parted in the middle, the front
+    swept out to the temples, then combed straight down, hanging past the
+    shoulders, pressed flat where the beanie covers it so it comes out from
+    under the knitted cuff and frames the face instead of falling over it."""
     H = Hair("BeanieLong")
     C = head.C
     M = 34
+    n_el = 200
     cand, _ = head.sample_scalp(9000, rs, margin=0.4)
     R = cand[fps(cand, 420, rs)]
-    _az, el_r, _ = head.polar(R)
+    az_r, el_r, _ = head.polar(R)
     rank = np.argsort(np.argsort(el_r)) / max(len(el_r) - 1, 1)
-    G = head.drape(R, 0.2 + 0.55 * rank ** 1.2 + rs.uniform(0, 0.05, len(R)), M)
+    # the parting: hair rooted in front of the temples turns out to them
+    # (BEANIE_SWEEP degrees of azimuth off the face) over its first
+    # BEANIE_TURN degrees of elevation, before it hangs
+    side = np.where(az_r >= 0.0, 1.0, -1.0)
+    to = side * np.maximum(np.abs(az_r), BEANIE_SWEEP + rs.uniform(0.0, 8.0, len(R)))
+    el_path = el_r[:, None] + (-89.0 - el_r[:, None]) * np.linspace(0.0, 1.0, n_el)[None]
+    turn = smoothstep(0.0, BEANIE_TURN, el_r[:, None] - el_path)
+    G = head.drape(R, 0.2 + 0.55 * rank ** 1.2 + rs.uniform(0, 0.05, len(R)), M,
+                   az_drift=(to - az_r)[:, None] * turn, n_el=n_el)
+    G = head.clear_face(G, fade_top=head.eye_z + 3.0, margin=0.6)
     z_cut = head.eye_z - 21.0
 
     def line(P):
@@ -1305,7 +1318,8 @@ def style_beanie_long(head, rs):
 
     G = cut_at(G, G[..., 2] < line(G), M)
     cR, _ = head.sample_scalp(15000, rs, margin=0.0)
-    S = interpolate(G, R, np.zeros(len(R), int), cR, np.zeros(len(cR), int), k=4, keep_offset=0.5)
+    c_side = (head.polar(cR)[0] >= 0.0).astype(int)
+    S = interpolate(G, R, (side > 0).astype(int), cR, c_side, k=4, keep_offset=0.5)
     S = wobble(S, rs, 0.06, (0.5, 1.4))
     S = cut_at(S, S[..., 2] < line(S) + rs.normal(0.0, 0.25, (len(S), 1)), M)
     S = head.clear_face(S, fade_top=head.eye_z + 3.0, margin=0.4)

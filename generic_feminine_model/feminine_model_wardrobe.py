@@ -1740,6 +1740,7 @@ def build_dress(fr, coll, mats, lm):
 # ------------------------------------------------------------------ cape
 CAPE_ROWS, CAPE_COLS = 22, 26
 CAPE_BONE = "cape_swing"
+CAPE_ARC = (6.0, 2.5)     # how far the cape's sides come forward of its middle: below the collar .. at the hem
 
 
 def cape_bone(fr, head, length):
@@ -1783,18 +1784,29 @@ def build_cape(fr, coll, mats, lm):
     half_top = abs(sh_l.x - sh_r.x) / 2 + 1.0
     verts = []
     pin = []
+    drape_y = -1e9
     for r in range(rows):
         u = r / (rows - 1)
         z = top_z + (bottom_z - top_z) * u
         # the cape flares out below the shoulders
         half = half_top * (0.55 + 0.45 * min(u / 0.16, 1.0)) + u * 4.5
+        # below the collar it hangs straight down from the rearmost point of
+        # the back above it (the shoulder blades), never coming back in, as a
+        # smooth, shallow arc whose sides come a little forward
+        spine = [fr.bvh.ray_cast(Vector((sx, 40.0, z)), Vector((0, -1, 0)))[0] for sx in (-6.0, 0.0, 6.0)]
+        drape_y = max([drape_y] + [h.y for h in spine if h is not None])
+        depth = CAPE_ARC[1] + (CAPE_ARC[0] - CAPE_ARC[1]) * (1.0 - u)
+        k = min(max((u - 0.06) / 0.16, 0.0), 1.0)
+        k = k * k * (3 - 2 * k)
         for c in range(cols):
             t = c / (cols - 1) * 2 - 1              # -1 right .. +1 left
             x = t * half
-            # wrap round the back: distance behind the body grows at the sides
+            # the collar wraps round the shoulders: it follows the body
             hit, _n, _i, _d = fr.bvh.ray_cast(Vector((x * 0.9, 40.0, z)), Vector((0, -1, 0)))
-            back_y = hit.y if hit is not None else neck.y + 8.0
-            y = back_y + 2.4 + 2.5 * u + max(0.0, 0.08 - u) * 20
+            back_y = hit.y if hit is not None else drape_y
+            y_wrap = back_y + 2.4 + max(0.0, 0.08 - u) * 20
+            y_hang = drape_y + 2.4 + 2.5 * u - depth * t * t
+            y = (1 - k) * y_wrap + k * y_hang
             if r == 0:
                 y = min(y, neck.y + 5.5)
             verts.append(Vector((x, y, z)))
