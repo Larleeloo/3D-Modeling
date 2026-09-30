@@ -561,14 +561,14 @@ GAITS = {
                  swing_pitch=[(0.0, -38.0), (0.35, -14.0), (0.62, 5.0), (1.0, 16.0)],
                  lift=0.050, lift_peak=0.42, drop=0.008, bob=0.010, bob_run=False,
                  yaw=6.0, roll=3.5, sway=0.012, lean=3.0,
-                 arm=17.0, arm_bias=3.0, elbow=16.0, elbow_amp=16.0, adduct=80.0, arm_lag=0.04,
+                 arm=17.0, arm_bias=3.0, elbow=16.0, elbow_amp=16.0, adduct=69.0, arm_lag=0.04,
                  counter=1.25, head_nod=1.0),
     "run": dict(duty=0.30, width=0.030, toe_out=4.0, y_off=0.085,
                 hs=5.0, flat_in=0.18, heel_off=0.45, to=34.0,
                 swing_pitch=[(0.0, -34.0), (0.30, -48.0), (0.66, -6.0), (1.0, 5.0)],
                 lift=0.165, lift_peak=0.33, drop=0.012, bob=0.016, bob_run=True,
                 yaw=9.0, roll=3.0, sway=0.006, lean=8.0,
-                arm=36.0, arm_bias=-2.0, elbow=84.0, elbow_amp=14.0, adduct=78.0, arm_lag=0.05,
+                arm=36.0, arm_bias=-2.0, elbow=84.0, elbow_amp=14.0, adduct=68.0, arm_lag=0.05,
                 counter=1.35, head_nod=1.5,
                 # the sword arm pumps less, so the blade swings between level and
                 # 45 degrees up instead of standing up in front of the face
@@ -578,7 +578,7 @@ GAITS = {
                    swing_pitch=[(0.0, -46.0), (0.28, -52.0), (0.64, -2.0), (1.0, 3.0)],
                    lift=0.25, lift_peak=0.36, drop=0.015, bob=0.018, bob_run=True,
                    yaw=11.0, roll=3.0, sway=0.004, lean=14.0,
-                   arm=54.0, arm_bias=-6.0, elbow=92.0, elbow_amp=18.0, adduct=80.0, arm_lag=0.05,
+                   arm=54.0, arm_bias=-6.0, elbow=92.0, elbow_amp=18.0, adduct=68.5, arm_lag=0.05,
                    counter=1.4, head_nod=2.0,
                    sword=dict(arm=0.6, elbow=62.0, elbow_amp=12.0, deviate=-28.0)),
 }
@@ -730,6 +730,9 @@ def author_locomotion(sk, ref, hands, feet, name):
 
 # ================================================================== idle
 IDLE_FEET = {"l": (0.068, -0.005, 9.0), "r": (-0.072, 0.012, 7.0)}   # x, y (from rest ball), toe-out
+# the arms hang a little away from the thighs, so a sword or a shield in either
+# hand clears the leg
+IDLE_ADDUCT = 71.5
 
 
 def author_idle(sk, ref, hands, feet):
@@ -756,7 +759,7 @@ def author_idle(sk, ref, hands, feet):
         for key, side, sgn in SIDES:
             sway = 2.0 * math.sin(two * phi + (0.4 if key == "l" else 1.9))
             ops.update(arm_ops(sk, hands, key, 2.5 + sway, 13.0 + 3.0 * math.sin(two * phi + 1.0),
-                               77.0 - 0.6 * breath, FIST[key], lift=0.8 * breath))
+                               IDLE_ADDUCT - 0.6 * breath, FIST[key], lift=0.8 * breath))
         apply_ops(sk, basis, ops)
         pose = sk.fk(basis)
         contacts = {}
@@ -978,6 +981,30 @@ def keep_blade_in_frame(sk, ref, frames):
 
 # ================================================================== jump
 JUMP_SRC = "Jump_Feminine"
+JUMP_ARM_OUT = 7.0         # degrees the arms are turned out from the source's
+# where a blade in either fist points in the jump: forearm, forward, out, down
+JUMP_BLADE = (0.35, 0.85, 0.40, -0.35)
+
+
+def hand_blade(sk, pose, basis, key, mix):
+    """Turn the fist so the blade (the grip axis of feminine_model_wardrobe.py's
+    sword) points along mix = (forearm, forward, outward, up) weights, the
+    knuckles kept up; the fingers ride along."""
+    side = "Left" if key == "l" else "Right"
+    sgn = 1.0 if key == "l" else -1.0
+    lo, hd = f"mixamorig:{side}ForeArm", f"mixamorig:{side}Hand"
+    f = (sk.wpos(pose, hd) - sk.wpos(pose, lo)).normalized()
+    blade = (f * mix[0] + FWD * mix[1] + Vector((sgn, 0, 0)) * mix[2] + UP * mix[3]).normalized()
+    edge = UP - blade * UP.dot(blade)
+    edge = edge.normalized() if edge.length > 1e-4 else FWD
+    ref_pose = sk._ref_pose
+    R_hd_ref = sk.wrot(ref_pose, hd)
+    Rrest = sk.rest[hd].to_3x3().normalized()
+    grip_ref = (R_hd_ref @ Rrest.inverted() @ HANDS[key]["blade"]).normalized()
+    knuck_ref = (R_hd_ref @ Rrest.inverted() @ HANDS[key]["hdir"]).normalized()
+    R_hd = align(grip_ref, knuck_ref, blade, edge) @ R_hd_ref
+    basis[hd] = Skel.basis_matrix(sk.rot_basis(hd, pose, R_hd))
+    sk.refresh_below(pose, basis, hd)
 JUMP_WARP = [(0.0, 1.0), (1.0, 8.0), (2.5, 14.0), (4.0, 18.0), (5.4, 23.0),
              (22.1, 39.0), (23.3, 43.0), (24.3, 46.0), (25.4, 52.0), (26.0, 56.0)]
 SRC_TAKEOFF, SRC_LAND = B.F_TAKEOFF, B.F_LAND
@@ -1029,6 +1056,18 @@ def author_jump(sk, ref):
         for key, _, _ in SIDES:
             for n, o in finger_ops(HANDS, key, FIST[key]).items():
                 basis[n] = Skel.basis_matrix(sk.ops_quat(n, o))
+        # and the arms carried a little away from the thighs, so a sword or a
+        # shield in either hand clears the leg
+        pose = sk.fk(basis)
+        for key, side, sgn in SIDES:
+            n = f"mixamorig:{side}Arm"
+            R = Matrix.Rotation(D(JUMP_ARM_OUT) * -sgn, 3, 'Y') @ sk.wrot(pose, n)
+            basis[n] = Skel.basis_matrix(sk.rot_basis(n, pose, R))
+        # the source's wrists would run a blade in the fist through the legs:
+        # turn each fist so a blade leaves it forwards, down and out
+        pose = sk.fk(basis)
+        for key, side, sgn in SIDES:
+            hand_blade(sk, pose, basis, key, JUMP_BLADE)
         frames.append((basis, {}, {}))
 
     def feet_now(basis):
@@ -1156,6 +1195,40 @@ def face_keys(arm, act, name, N):
             for kp in fc.keyframe_points:
                 kp.interpolation = 'LINEAR'
             fc.update()
+
+
+# ================================================================== the cape
+# The cape (feminine_model_wardrobe.py) hangs from the bone cape_swing below its
+# collar. The sprites run in place, so no air rushes past it: the bone swings
+# it back as a run would (degrees from hanging straight: a base, a swing with
+# the steps, and how many swings a cycle), and the cloth solver follows it.
+CAPE_BONE = "cape_swing"
+CAPE_SWING = {"idle": (4.0, 2.0, 1), "walk": (18.0, 4.0, 2), "run": (38.0, 6.0, 2),
+              "sprint": (55.0, 7.0, 2), "attack": (10.0, 0.0, 0)}
+
+
+def cape_angle(name, f, N):
+    if name == "jump":
+        # hanging at the crouch, streaming up behind in the air, dropping at the landing
+        air = smooth((f - 5) / 4) * (1 - smooth((f - 21) / 5))
+        return 6.0 + 30.0 * air
+    base, amp, k = CAPE_SWING[name]
+    if name == "attack":
+        return base + 14.0 * smooth((f - 4) / 4) * (1 - smooth((f - 13) / 4))
+    return base + amp * math.sin(2 * math.pi * k * (f - 1) / N)
+
+
+def cape_keys(arm, act, name, N):
+    if CAPE_BONE not in arm.data.bones:
+        return
+    pb = arm.pose.bones[CAPE_BONE]
+    pb.rotation_mode = 'QUATERNION'
+    rest = arm.data.bones[CAPE_BONE].matrix_local.to_3x3()
+    axis = rest.inverted() @ Vector((1.0, 0.0, 0.0))            # the body's left-right, in the bone
+    arm.animation_data.action = act
+    for f in range(1, N + 1):
+        pb.rotation_quaternion = Quaternion(axis, math.radians(cape_angle(name, f, N)))
+        pb.keyframe_insert("rotation_quaternion", frame=f, group=CAPE_BONE)
 
 
 # ================================================================== springs
@@ -1369,6 +1442,7 @@ def main():
             log(f"{name}: worst out-of-reach {max(overs) * 1000:.1f} mm")
         act = write_keys(arm, sk, frames, f"Sprite_{name.capitalize()}")
         face_keys(arm, act, name, N)
+        cape_keys(arm, act, name, N)
         bake_springs(arm, specs, sc, act, N, loops)
         if loops:
             close_loop(act, N)

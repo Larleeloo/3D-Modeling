@@ -1,44 +1,66 @@
 """
-Step 14b - the pixel-art sprites: every item of the game sprites (step 13)
-drawn again as pixel art, in 128 x 128 and 64 x 64 frames, from the data
-feminine_model_pixel_passes.py rendered (step 14a).
+Step 14b - the pixel-art sprites: every item of the game sprites drawn as pixel
+art, in 128 x 128 and 64 x 64 frames, from the data feminine_model_pixel_passes.py
+rendered (step 14a) - right-handed, and mirrored for a left-handed character.
 
 * Flat materials. Each item's surface colours are grouped into its few
-  materials (k-means over the item's colours in every frame - a flannel is
-  red, dark red and cream, a sword steel, gold and leather) and every pixel
-  takes its material's colour, made more saturated: no texture noise, the
-  same colours in every frame.
+  materials (k-means over the item's colours in every frame, separately for
+  each of its colour channels - see below) and every pixel takes its
+  material's colour, made more saturated: no texture noise, the same colours in
+  every frame.
 * Cel shading. Each material in three bands - light, mid, shadow - by how the
   (lightly smoothed) surface faces one light from the upper left of the
   picture. Shadows lean towards blue-violet and lights towards gold (hue
-  shifting); glow is added on top; lone pixels are merged into their
-  neighbours.
+  shifting); glowing pixels get a fourth, brighter shade; lone pixels are
+  merged into their neighbours.
 * Line art, one pixel wide, on the item's own pixels: round its silhouette,
   wherever it passes in front of something farther away (a holdout, or another
   part of itself - an arm over the chest), and where something it is layered
   over stands in front of it or against it - unless that layer already has a
-  line there (an arm drawn over the shirt has its own outline; the face in
-  front of the hair has none, so the hair draws it). So layered sprites get
-  one line at every edge, never two. Face parts are never outlined against the
-  face. Lines are a dark shade of the colour they edge.
-* One palette of 64 colours for everything - all items, both sizes - made by
-  k-means (in OKLab) over the shaded colours of every item; 48 for fills and 16
-  darks for the lines. Sheets are palette PNGs: those 64 colours, transparent,
-  and the renders' near-invisible empty-frame marker.
+  line there. So layered sprites get one line at every edge, never two. Face
+  parts are never outlined against the face. Lines are a dark shade of the
+  colour they edge.
+* Colours that change. Every material belongs to a colour channel of its item
+  (the passes' AOV): "own" - what the item's slot colour picks (a shirt's
+  cloth, a mouth's lips, the hair), "skin" - the skin tone, wherever skin
+  shows (body, ears, nose, round the lips), or fixed (teeth, a boot's sole,
+  brass). Each channel can take any of the fourteen hair colours (the model's
+  thirteen and royal blue; jewellery gold or silver too): a material is moved
+  to the colour, keeping how much lighter or darker, more or less saturated
+  and which way off in hue it was from its channel's main material. Hair is
+  drawn from where each pixel is along its strands (the passes' encoding), so
+  every hair colour - roots, lengths, ends, dip-dyed ombres - comes out as the
+  Blender hair colour does.
+* One palette of 128 colours for everything - all items, every colour
+  option, both sizes, both hands - by k-means (in OKLab) over every shade of
+  every material in every colour: 100 for fills and 28 darks for the lines.
+
+Sheets are palette PNGs whose palette entries are the item's colour LABELS
+(one per material and band, one per material and line kind), coloured with
+the item's own colours: index 0 is transparent, 1 the renders' near-invisible
+empty-frame marker, 2.. the labels. Beside the sheets, variants.json gives
+every label's colour in every option of every channel, so the game recolours
+an item by swapping its sheets' palette - no sheet per colour.
 
 Same sheets, names, frame counts and framing as the 512-pixel set (feet 87.5 %
 down a side frame), each size in its own item folder beside the original with
-a profile.json saying so: hat/straw_sun_hat_px128/, hat/straw_sun_hat_px64/.
+a profile.json saying so: hat/straw_sun_hat_px128/, hat/straw_sun_hat_px64/;
+the left-handed character's in hat/straw_sun_hat_px128_lh/ ... For those the
+data is mirrored (the view from the other side, turned over, normals too, so
+the light still comes from the upper left) and drawn from the item's
+anatomical twin: the sword in a left-handed character's left hand is the
+right-hand sword mirrored, the bangle on its left wrist the right one's.
 
 Usage (Python with numpy and Pillow; Blender's own Python does too):
   python feminine_model_pixel_art.py CACHE_DIR SPRITES_DIR [items=hat,sword] \\
-      [sizes=128,64] [states=idle,walk] [palette=pixel_palette.json]
+      [sizes=128,64] [hands=right,left] [states=idle,walk] [palette=pixel_palette.json]
 
 The palette is built from every item in the cache and saved as
 pixel_palette.json/.png/.gpl beside this script; with palette= an existing one
 is used instead (so redrawing one item keeps the colours of the rest).
 """
 
+import ast
 import json
 import os
 import sys
@@ -47,21 +69,33 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "gloves", "wristwear", "ears",
-         "earrings", "nose", "eyes", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
+SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves",
+         "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
+         "makeup", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
 STATES = {"idle": 60, "walk": 28, "run": 20, "sprint": 16, "jump": 27, "attack": 18}
 COLS = {60: 10, 28: 7, 20: 5, 16: 4, 27: 9, 18: 6}
 ELEVATIONS = ("side", "middle", "top")
 DIRECTIONS = ("s", "se", "e", "ne", "n", "nw", "w", "sw")
 TOP_FROM = {"s": ("s", 0), "e": ("s", 1), "n": ("s", 2), "w": ("s", 3),
             "se": ("se", 0), "ne": ("se", 1), "nw": ("se", 2), "sw": ("se", 3)}
+# the view of a mirrored character from a direction is the mirror image of the
+# character from this one
+MIRROR = {"s": "s", "se": "sw", "e": "w", "ne": "nw", "n": "n", "nw": "ne", "w": "e", "sw": "se"}
+# a left-handed character wears in each slot the mirror image of what the
+# right-handed one wears in this one
+TWIN_SLOT = {"carry_left": "carry_right", "carry_right": "carry_left",
+             "wristwear": "wristwear_left", "wristwear_left": "wristwear"}
+TWIN_ITEM = {"sheath/sword_left_hip": "sheath/sword_right_hip",
+             "sheath/sword_right_hip": "sheath/sword_left_hip"}
 SUMMARY = 128
 SUFFIX = {128: "_px128", 64: "_px64"}
+HAND_SUFFIX = {"right": "", "left": "_lh"}
 
 # How much of a pixel an item must cover to be drawn there. Small and thin
-# things (a blade, a hoop, an eye) would vanish at half.
+# things (a blade, a hoop, an eye, a chain) would vanish at half.
 COVER = {"default": 0.5, "eyes": 0.3, "mouth": 0.3, "nose": 0.4, "earrings": 0.25,
-         "wristwear": 0.3, "carry_right": 0.3, "gloves": 0.4}
+         "wristwear": 0.3, "wristwear_left": 0.3, "carry_right": 0.3, "carry_left": 0.3,
+         "gloves": 0.4, "necklace": 0.2, "eyebrows": 0.3, "makeup": 0.3, "belt": 0.4}
 # ... and at one size: at 64 the hat's brim seen edge-on is under half a pixel
 COVER_AT = {64: {"hat": 0.25}}
 # A depth step, in model units (1.70 m), that makes a line: the nearer pixel
@@ -70,18 +104,20 @@ COVER_AT = {64: {"hat": 0.25}}
 STEP = {128: 0.045, 64: 0.07}
 TOP_STEP = 1.8                     # from above, everything is stacked in depth
 NO_INNER_LINES = {"hair"}          # strands: every pixel is a depth step
-SLIM_SLOTS = {"carry_left", "carry_right"}   # held things: no lines where under 3 px across a diagonal
-FACE_SLOTS = {"ears", "earrings", "nose", "eyes", "mouth"}
-# features on the face itself, filling its cut-outs: no lines at all (what is
-# round them in their own render is the cut, not empty space)
-UNLINED = {"ears", "nose", "eyes", "mouth"}
-# how many materials an item's colours are grouped into
-MATERIALS = {"default": 3, "body": 3, "underwear": 2, "bra": 3, "shoes": 2, "pants": 2,
-             "shirt": 2, "gloves": 2, "wristwear": 2, "ears": 2, "earrings": 2, "nose": 2,
-             "eyes": 3, "mouth": 3, "hair": 1, "hat": 3, "other": 2, "carry_left": 3,
-             "carry_right": 3}
+# held and hanging things, and a chain: no lines where under 3 px across a diagonal
+SLIM_SLOTS = {"carry_left", "carry_right", "sheath", "necklace"}
+FACE_SLOTS = {"ears", "earrings", "nose", "eyes", "eyebrows", "makeup", "mouth"}
+# features on the face itself, filling its cut-outs or painted on it: no lines
+# at all (what is round them in their own render is the face, not empty space)
+UNLINED = {"ears", "nose", "eyes", "mouth", "eyebrows", "makeup"}
+# how many materials an item's own colours are grouped into
+MATERIALS = {"default": 3, "body": 2, "underwear": 2, "bra": 3, "shoes": 2, "pants": 2,
+             "shirt": 2, "gloves": 2, "wristwear": 2, "wristwear_left": 2, "ears": 2,
+             "earrings": 2, "necklace": 1, "belt": 1, "sheath": 1, "nose": 2, "eyes": 3,
+             "eyebrows": 1, "makeup": 2, "mouth": 2, "hair": 1, "hat": 2, "other": 2,
+             "carry_left": 2, "carry_right": 2}
 # normals are averaged over this many summary pixels (at 128) before banding
-SMOOTH = {"default": 1, "hair": 2, "carry_right": 2}
+SMOOTH = {"default": 1, "hair": 2, "carry_right": 2, "carry_left": 2}
 # a material's lightness, scaled: hair kept well darker than skin, so a face
 # framed by it still reads at 64 pixels
 LIGHTNESS = {"hair": 0.78}
@@ -94,6 +130,66 @@ COLOUR_SMOOTH = {"shirt": 2, "pants": 1, "hair": 1, "other": 1}
 LIGHT = np.array([-0.55, 0.62, 0.56])  # camera space: x right, y up, z to the viewer
 LIGHT /= np.linalg.norm(LIGHT)
 BANDS = (0.4, -0.05)                  # light above the first, shadow below the second
+
+# ---- colour channels (codes of feminine_model_pixel_passes.py: channel * 4 + sub)
+OWN, SKIN, FIXED = 0, 1, 2
+CHANNEL_NAMES = {OWN: "own", SKIN: "skin", FIXED: None}
+N_FILLS, N_LINES = 100, 28            # the palette: 128 colours
+LABELS_PER_MAT = 6                    # shadow, mid, light, glow, inner line, outer line
+
+
+def _hair_colours():
+    """HAIR_COLORS of feminine_model_hair_styles.py (read from its source: that
+    module needs Blender)."""
+    src = open(os.path.join(HERE, "feminine_model_hair_styles.py")).read()
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "HAIR_COLORS" for t in node.targets):
+            return eval(compile(ast.Expression(node.value), "HAIR_COLORS", "eval"), {"dict": dict})
+    raise KeyError("HAIR_COLORS")
+
+
+def _snake(name):
+    out = ""
+    for i, ch in enumerate(name):
+        if ch.isupper() and i:
+            out += "_"
+        out += ch.lower()
+    return out
+
+
+HAIR = {_snake(c["name"]): c for _k, c in sorted(_hair_colours().items())}
+HAIR_KEYS = list(HAIR)                # brown, black, auburn, ..., royal_blue
+METAL = {"gold": (1.0, 0.76, 0.33), "silver": (0.62, 0.63, 0.67)}
+
+
+def hair_dye(c, t):
+    """The Hair_Dye group: a strand's colour (linear RGB) at t along it."""
+    at = c["at"]
+    r1 = np.clip(t / max(at, 1e-6), 0, 1)[..., None]
+    r2 = np.clip((t - at) / max(1 - at, 1e-6), 0, 1)[..., None]
+    a = np.array(c["root"]) * (1 - r1) + np.array(c["mid"]) * r1
+    return a * (1 - r2) + np.array(c["tip"]) * r2
+
+
+def swatch_rgb(key):
+    """The colour (linear RGB) a colour option stands for: a hair colour's
+    lengths (the dyed end of an ombre), or a metal."""
+    if key in METAL:
+        return np.array(METAL[key])
+    c = HAIR[key]
+    if c["ombre"] > 0:
+        return np.array(c["tip"])
+    return np.array(c["mid"]) * 0.65 + np.array(c["tip"]) * 0.35
+
+
+def channel_options(key, channel):
+    """The colours a channel of an item can take."""
+    slot = key.split("/")[0]
+    if channel == "own" and slot in ("earrings", "necklace"):
+        return ["gold", "silver"]
+    if channel == "own" and slot in ("wristwear", "wristwear_left"):
+        return ["gold", "silver"] + HAIR_KEYS
+    return list(HAIR_KEYS)
 
 
 # ------------------------------------------------------------------ colour
@@ -169,17 +265,20 @@ def surface_colour(r):
 
 
 def shade(base, band):
-    """band 2 light, 1 mid, 0 shadow."""
+    """band 3 glow, 2 light, 1 mid, 0 shadow."""
     out = base.copy()
-    light, dark = band == 2, band == 0
     lit = shift_hue(base, 75, 10)
     lit[..., 0] = base[..., 0] + 0.09
     lit[..., 1:] *= 1.05
     sh = shift_hue(base, 285, 14)
     sh[..., 0] = base[..., 0] - 0.14
     sh[..., 1:] *= 1.08
-    out[light] = lit[light]
-    out[dark] = sh[dark]
+    glow = lit.copy()
+    glow[..., 0] = np.minimum(base[..., 0] + 0.24, 0.97)
+    glow[..., 1:] *= 1.15
+    out = np.where((band == 2)[..., None], lit, out)
+    out = np.where((band == 0)[..., None], sh, out)
+    out = np.where((band == 3)[..., None], glow, out)
     return out
 
 
@@ -191,17 +290,53 @@ def line_colour(base, outer):
     return ln
 
 
+def recolour(lab, ref, target):
+    """Move colour `lab` (of a channel whose main material is `ref`) to the
+    channel's new colour `target`: the main material becomes the target, the
+    others keep how much lighter or darker, more or less saturated and which
+    way off in hue they were from it."""
+    L = target[0] + (lab[..., 0] - ref[0])
+    c_ref, c_t = np.hypot(ref[1], ref[2]), np.hypot(target[1], target[2])
+    c_m = np.hypot(lab[..., 1], lab[..., 2])
+    h_ref, h_t = np.arctan2(ref[2], ref[1]), np.arctan2(target[2], target[1])
+    h_m = np.arctan2(lab[..., 2], lab[..., 1])
+    if c_ref > 0.02:
+        ratio = np.clip(c_m / c_ref, 0.3, 1.6)
+        dh = np.where(c_m > 0.02, (h_m - h_ref + np.pi) % (2 * np.pi) - np.pi, 0.0)
+    else:
+        ratio = np.clip(0.4 + c_m / 0.05, 0.4, 1.4)
+        dh = 0.0
+    C, h = c_t * ratio, h_t + dh
+    return np.stack([np.clip(L, 0.12, 0.97), C * np.cos(h), C * np.sin(h)], -1)
+
+
 # ------------------------------------------------------------------ data
-def load(cache, key, state, elev, direction):
-    """The summary of one sheet, uncropped, float32; top views turned from s/se."""
+ARRAYS = ("cl", "ch", "col", "gls", "emi", "nrm", "zl", "zh", "chn", "hair")
+
+
+def load(cache, key, state, elev, direction, mirror=False):
+    """The summary of one sheet, uncropped, float32; top views turned from s/se.
+    mirror: the mirrored character seen from `direction` - the summary from the
+    mirrored direction, turned over."""
+    if mirror:
+        d = load(cache, key, state, elev, MIRROR[direction])
+        out = {k: v[:, :, ::-1].copy() for k, v in d.items()}
+        out["nrm"][..., 0] *= -1.0
+        return out
     src_dir, quarter = TOP_FROM[direction] if elev == "top" else (direction, 0)
     z = np.load(os.path.join(cache, key, f"{state}_{elev}_{src_dir}.npz"))
     y0, x0, n = (int(v) for v in z["box"])
     F = z["cl"].shape[0]
     out = {}
-    for name in ("cl", "ch", "col", "gls", "emi", "nrm", "zl", "zh"):
-        a = z[name].astype(np.float32)
-        full = np.zeros((F, n, n) + a.shape[3:], np.float32)
+    for name in ARRAYS:
+        if name in z:
+            a = z[name].astype(np.float32)
+        elif name == "chn":
+            a = np.where(z["cl"] > 0, 0, 255).astype(np.float32)        # (older caches: all own)
+        else:
+            a = np.zeros(z["col"].shape, np.float32)
+        fill = 255.0 if name == "chn" else 0.0
+        full = np.full((F, n, n) + a.shape[3:], fill, np.float32)
         full[:, y0:y0 + a.shape[1], x0:x0 + a.shape[2]] = a
         out[name] = np.rot90(full, quarter, axes=(1, 2)) if quarter else full
     if quarter:
@@ -213,7 +348,8 @@ def load(cache, key, state, elev, direction):
 
 
 def reduce(d, n):
-    """The summary at n x n: coverage fractions and the item's means."""
+    """The summary at n x n: coverage fractions, the item's means, and each
+    pixel's colour channel (the one covering most of it)."""
     k = SUMMARY // n
     full = 4 * k * k
 
@@ -224,15 +360,19 @@ def reduce(d, n):
     cl, ch = d["cl"], d["ch"]
     sl, sh = blocks(cl), blocks(ch)
     wl, wh = np.maximum(sl, 1e-6), np.maximum(sh, 1e-6)
-    return dict(fl=sl / full, fh=sh / full,
+    codes = np.unique(d["chn"][cl > 0]).astype(int) if (cl > 0).any() else np.array([0])
+    per = np.stack([blocks(cl * (d["chn"] == c)) for c in codes], -1)
+    chn = np.where(sl > 0, codes[per.argmax(-1)], 255)
+    return dict(fl=sl / full, fh=sh / full, chn=chn,
                 col=blocks(d["col"] * cl[..., None]) / wl[..., None],
                 gls=blocks(d["gls"] * cl[..., None]) / wl[..., None],
                 emi=blocks(d["emi"] * cl[..., None]) / wl[..., None],
                 nrm=blocks(d["nrm"] * cl[..., None]) / wl[..., None],
+                hair=blocks(d["hair"] * cl[..., None]) / wl[..., None],
                 zl=blocks(d["zl"] * cl) / wl, zh=blocks(d["zh"] * ch) / wh)
 
 
-# ------------------------------------------------------------------ drawing
+# ------------------------------------------------------------------ materials
 def box(a, w, radius):
     """Sum of a (F, n, n, ...) weighted by w over a (2r+1)^2 window, and of w."""
     F, n = w.shape[0], w.shape[1]
@@ -247,8 +387,222 @@ def box(a, w, radius):
     return sa, sw
 
 
-def fills(r, mats, slot, n):
-    """Shaded colour (OKLab) of every pixel of every frame, and its material's base colour."""
+HAIR_R = (0.30, 0.62)          # buckets of the length from the root (the natural colours' measure)
+HAIR_G = (0.34, 0.67)          # ... and of the fraction of the strand (the ombres')
+HAIR_R_MID = (0.15, 0.46, 0.80)
+HAIR_G_MID = (0.17, 0.50, 0.84)
+
+
+class ItemColours:
+    """An item's materials, labels and the labels' colours in every option.
+
+    Materials: for hair, nine strand buckets (length from the root x fraction
+    of the strand) and the underlayer, plus k-means materials of anything
+    fixed on it (hair ties); for everything else, k-means materials per colour
+    channel and sub-colour. A pixel is given its channel's nearest material."""
+
+    SAMPLES = (("idle", "side", "se"), ("walk", "middle", "e"), ("attack", "side", "sw"),
+               ("run", "top", "s"), ("jump", "side", "n"), ("sprint", "middle", "w"),
+               ("idle", "side", "s"), ("walk", "side", "nw"))
+
+    def __init__(self, cache, key):
+        self.key = key
+        self.slot = slot = key.split("/")[0]
+        self.hair = slot == "hair"
+        labs, cover, codes = [], [], []
+        for state, elev, direction in self.SAMPLES:
+            src = TOP_FROM[direction][0] if elev == "top" else direction
+            if not os.path.exists(os.path.join(cache, key, f"{state}_{elev}_{src}.npz")):
+                continue
+            r = reduce(load(cache, key, state, elev, direction), SUMMARY)
+            some = r["fl"] > 0
+            labs.append(lin_to_oklab(surface_colour(r)[some]))
+            cover.append(r["fl"][some])
+            codes.append(r["chn"][some])
+        x, cover, code = np.concatenate(labs), np.concatenate(cover), np.concatenate(codes)
+        # pixels the item covers entirely - or, for a thing too small to cover any
+        # (a hoop, a bangle), the best-covered it has
+        for t in (0.99, 0.5, 0.25, 0.0):
+            if (cover > t).sum() >= 50 or t == 0.0:
+                sel = cover > t if (cover > t).any() else np.ones(len(cover), bool)
+                break
+        x, code = x[sel], code[sel]
+        self.mats, self.share, self.group, self.code = [], [], {}, []
+        groups = sorted(set(code.tolist()))
+        if self.hair:
+            # 0..8 strand buckets, 9 the underlayer: coloured by the hair colour
+            for i in range(10):
+                self.mats.append(np.zeros(3))
+                self.share.append(1.0 / 10)
+                self.code.append(OWN * 4 + (1 if i == 9 else 0))
+            self.group[OWN * 4] = list(range(9))
+            self.group[OWN * 4 + 1] = [9]
+            groups = [g for g in groups if g // 4 == FIXED]
+        rng = np.random.default_rng(5)
+        for g in groups:
+            xs = x[code == g]
+            if len(xs) == 0:
+                continue
+            if len(xs) > 30000:
+                xs = xs[rng.choice(len(xs), 30000, replace=False)]
+            ch, sub = divmod(g, 4)
+            if ch == OWN and sub == 0:
+                k = MATERIALS.get(slot, MATERIALS["default"])
+            elif ch == SKIN and sub == 0:
+                k = 2
+            elif ch == FIXED and sub == 0 and slot in ("hat", "carry_left", "carry_right", "other"):
+                k = 2
+            else:
+                k = 1
+            k = max(1, min(k, len(xs)))
+            m = kmeans(xs, k, seed=13)
+            if slot == "eyes" and ch == OWN and len(m) > 1:
+                # a pixel-art eye is its iris: the white takes the iris colour
+                chroma = np.hypot(m[:, 1], m[:, 2])
+                m[np.argmax(m[:, 0])] = m[np.argmax(chroma)]
+            sh = np.bincount(nearest(xs, m), minlength=len(m)) / max(1, len(x))
+            self.group[g] = list(range(len(self.mats), len(self.mats) + len(m)))
+            for j in range(len(m)):
+                self.mats.append(m[j])
+                self.share.append(float(sh[j]))
+                self.code.append(g)
+        self.mats = np.array(self.mats)
+        self.share = np.array(self.share)
+        self.code = np.array(self.code)
+        # each channel's main material: what its colour options are aimed at
+        self.ref = {}
+        for ch in (OWN, SKIN):
+            idx = self.group.get(ch * 4, [])
+            if idx:
+                self.ref[ch] = self.mats[max(idx, key=lambda i: self.share[i])]
+        self.channels = [c for c in (OWN, SKIN) if any(cd // 4 == c for cd in self.code)]
+        self.n_labels = len(self.mats) * LABELS_PER_MAT
+
+    # ---- which material each pixel is
+    def material(self, r, n):
+        """Material index (F, n, n) of every pixel (-1 where the item is not)."""
+        F = r["fl"].shape[0]
+        out = np.full(r["fl"].shape, -1, np.int16)
+        chn = r["chn"]
+        if self.hair:
+            h = r["hair"]
+            cr = COLOUR_SMOOTH.get("hair", 0) if n == SUMMARY else 0
+            if cr:
+                s, w = box(h, r["fl"], cr)
+                h = s / np.maximum(w, 1e-6)[..., None]
+            strand = h[..., 2] > 0.5
+            bi = np.digitize(h[..., 0], HAIR_R)
+            bj = np.digitize(h[..., 1], HAIR_G)
+            hm = np.where(strand, bi * 3 + bj, 9)
+            is_hair = (chn // 4) != FIXED
+            out = np.where(is_hair & (r["fl"] > 0), hm, out).astype(np.int16)
+        col = surface_colour(r)
+        cr = COLOUR_SMOOTH.get(self.slot, 0) if n == SUMMARY else 0
+        if cr:
+            s, w = box(col, r["fl"], cr)
+            col = s / np.maximum(w, 1e-6)[..., None]
+        lab = lin_to_oklab(col)
+        for g, idx in self.group.items():
+            if self.hair and g // 4 != FIXED:
+                continue
+            m = (chn == g) & (r["fl"] > 0)
+            if m.any():
+                out[m] = np.array(idx)[nearest(lab[m], self.mats[idx])]
+        # a pixel of a channel the samples never saw: the nearest material at all
+        left = (out < 0) & (r["fl"] > 0)
+        if left.any() and not self.hair:
+            out[left] = nearest(lab[left], self.mats)
+        elif left.any():
+            out[left] = 9
+        return out
+
+    # ---- the labels' colours
+    def material_colours(self, choice):
+        """Stylised colour (OKLab) of every material for choice = {channel: option}."""
+        out = []
+        for i, (m, cd) in enumerate(zip(self.mats, self.code)):
+            ch, sub = divmod(int(cd), 4)
+            if self.hair and ch == OWN:
+                c = HAIR[choice.get("own") or "brown"]
+                if sub == 1:
+                    raw = lin_to_oklab(np.array(c["base"]))
+                else:
+                    bi, bj = divmod(i, 3)
+                    t = (1 - c["ombre"]) * HAIR_R_MID[bi] + c["ombre"] * HAIR_G_MID[bj]
+                    raw = lin_to_oklab(hair_dye(c, np.array(t)))
+            else:
+                raw = m
+                opt = choice.get(CHANNEL_NAMES.get(ch))
+                if opt and ch in self.ref:
+                    tgt = lin_to_oklab(swatch_rgb(opt))
+                    if ch == SKIN:
+                        tgt = tgt.copy()
+                        tgt[0] = max(tgt[0], 0.30)
+                    raw = recolour(m, self.ref[ch], tgt)
+            out.append(raw)
+        return slot_colour(base_colour(np.array(out)), self.slot)
+
+    def label_colours(self, choice):
+        """Colour (OKLab) of every label: per material shadow, mid, light,
+        glow, inner line, outer line."""
+        base = self.material_colours(choice)
+        out = []
+        for b in base:
+            out += [shade(b, np.array(0)), shade(b, np.array(1)), shade(b, np.array(2)),
+                    shade(b, np.array(3)), line_colour(b, np.array(False)),
+                    line_colour(b, np.array(True))]
+        return np.array(out)
+
+    def label_channel(self, label):
+        return CHANNEL_NAMES.get(int(self.code[label // LABELS_PER_MAT]) // 4)
+
+    def options(self):
+        """{channel name: [option, ...]} this item can take."""
+        return {CHANNEL_NAMES[c]: channel_options(self.key, CHANNEL_NAMES[c]) for c in self.channels}
+
+    def default_choice(self):
+        return {"own": "brown"} if self.hair else {}
+
+    def colour_samples(self):
+        """(label colours, weight) of every option, for building the palette:
+        the item's own colours count most."""
+        share = np.repeat(np.sqrt(np.maximum(self.share, 1e-4)), LABELS_PER_MAT)
+        yield self.label_colours(self.default_choice()), share
+        for ch, opts in self.options().items():
+            w = 0.6 if self.hair else 0.3
+            for o in opts:
+                yield self.label_colours({ch: o}), share * w
+
+    # ---- the files
+    def variants(self, pal):
+        """variants.json: every label's colour (palette-snapped) in every option."""
+        chans = {}
+        for ch, opts in self.options().items():
+            labels = [i for i in range(self.n_labels) if self.label_channel(i) == ch]
+            table, swatch = {}, {}
+            for o in opts:
+                cols = pal.snap_labels(self.label_colours({ch: o}))
+                table[o] = ["#%02x%02x%02x" % tuple(cols[i]) for i in labels]
+                main = self.group.get((0 if ch == "own" else 1) * 4, [0])
+                main = max(main, key=lambda i: self.share[i]) if main else 0
+                swatch[o] = "#%02x%02x%02x" % tuple(cols[main * LABELS_PER_MAT + 1])
+            chans[ch] = dict(labels=labels, options=table, swatch=swatch)
+        return {"version": 1, "labels": self.n_labels,
+                "default": self.default_choice(), "channels": chans}
+
+
+def nearest(lab, pal):
+    flat = lab.reshape(-1, 3)
+    out = np.empty(len(flat), np.int16)
+    for i in range(0, len(flat), 65536):
+        d = ((flat[i:i + 65536, None, :] - pal[None]) ** 2).sum(-1)
+        out[i:i + 65536] = d.argmin(1)
+    return out.reshape(lab.shape[:-1])
+
+
+# ------------------------------------------------------------------ drawing
+def bands(r, slot, n):
+    """0 shadow, 1 mid, 2 light, 3 glow, per pixel."""
     radius = max(1, SMOOTH.get(slot, SMOOTH["default"]) * n // SUMMARY) if n == SUMMARY else \
         max(0, SMOOTH.get(slot, SMOOTH["default"]) - 1)
     nrm = r["nrm"]
@@ -258,19 +612,7 @@ def fills(r, mats, slot, n):
     nrm = nrm / np.maximum(np.linalg.norm(nrm, axis=-1, keepdims=True), 1e-6)
     d = nrm @ LIGHT
     band = np.where(d > BANDS[0], 2, np.where(d > BANDS[1], 1, 0))
-    col = surface_colour(r)
-    cr = COLOUR_SMOOTH.get(slot, 0) if n == SUMMARY else 0
-    if cr:
-        s, w = box(col, r["fl"], cr)
-        col = s / np.maximum(w, 1e-6)[..., None]
-    base = slot_colour(base_colour(mats[nearest(lin_to_oklab(col), mats)]), slot)
-    lab = shade(base, band)
-    glow = r["emi"]
-    g = glow.max(-1)
-    if (g > 0.02).any():
-        lit = lin_to_oklab(np.clip(oklab_to_lin(lab) + glow * 1.5, 0, 1))
-        lab = np.where((g > 0.02)[..., None], lit, lab)
-    return lab, base
+    return np.where(r["emi"].max(-1) > 0.02, 3, band)
 
 
 def lines(r, vis, slot, n, elev, lower=None):
@@ -332,29 +674,32 @@ def visible(r, slot, n=SUMMARY):
 
 class Sheet:
     """Every item's summary and own lines for one (state, elevation, direction)
-    at one size, worked out once and shared: an item's lines depend on the
+    at one size - of the right-handed character, or mirrored for the
+    left-handed one - worked out once and shared: an item's lines depend on the
     lines of the items it is drawn over."""
 
-    def __init__(self, cache, holdouts, state, elev, direction, n):
+    def __init__(self, cache, holdouts, state, elev, direction, n, mirror=False):
         self.cache, self.holdouts = cache, holdouts
         self.state, self.elev, self.direction, self.n = state, elev, direction, n
+        self.mirror = mirror
         self.memo = {}
 
     def own(self, key):
         """(summary, visible, own lines) of one item, or None if it is not cached."""
         if key not in self.memo:
-            src = TOP_FROM[self.direction][0] if self.elev == "top" else self.direction
+            d = MIRROR[self.direction] if self.mirror else self.direction
+            src = TOP_FROM[d][0] if self.elev == "top" else d
             if not os.path.exists(os.path.join(self.cache, key, f"{self.state}_{self.elev}_{src}.npz")):
                 self.memo[key] = None
             else:
                 slot = key.split("/")[0]
-                r = reduce(load(self.cache, key, self.state, self.elev, self.direction), self.n)
+                r = reduce(load(self.cache, key, self.state, self.elev, self.direction, self.mirror), self.n)
                 vis = visible(r, slot, self.n)
                 self.memo[key] = (r, vis, lines(r, vis, slot, self.n, self.elev))
         return self.memo[key]
 
-    def draw(self, key, palette, mats):
-        """Palette indices (F, n, n) of one item: -1 transparent, else 0..63."""
+    def draw(self, key, ic):
+        """Label indices (F, n, n) of one item: -1 transparent, else 0.. (ItemColours ic)."""
         slot = key.split("/")[0]
         r, vis, own = self.own(key)
         if slot in UNLINED:
@@ -368,18 +713,17 @@ class Sheet:
                 if b is not None:
                     lower |= b[2] > 0
             ln = lines(r, vis, slot, self.n, self.elev, lower)
-        return draw(r, slot, self.n, palette, mats, vis, ln)
+        return draw(r, slot, self.n, ic, vis, ln)
 
 
-def draw(r, slot, n, palette, mats, vis, ln):
-    """Palette indices (F, n, n) from an item's summary, visibility and lines."""
-    lab, base = fills(r, mats, slot, n)
-    idx = np.full(vis.shape, -1, np.int16)
-    idx[vis] = nearest(lab[vis], palette["fills"])
-    idx = np.where(vis, despeckle(idx, vis & (ln == 0)), -1).astype(np.int16)
-    on_line = vis & (ln > 0)
-    idx[on_line] = nearest(line_colour(base[on_line], ln[on_line] == 2), palette["lines"]) \
-        + len(palette["fills"])
+def draw(r, slot, n, ic, vis, ln):
+    """Label indices (F, n, n) from an item's summary, visibility and lines."""
+    mat = ic.material(r, n)
+    band = bands(r, slot, n)
+    idx = np.where(vis & (mat >= 0), mat * LABELS_PER_MAT + band, -1).astype(np.int16)
+    idx = np.where(vis, despeckle(idx, vis & (ln == 0) & (idx >= 0)), -1).astype(np.int16)
+    on_line = vis & (ln > 0) & (mat >= 0)
+    idx[on_line] = (mat[on_line] * LABELS_PER_MAT + np.where(ln[on_line] == 2, 5, 4)).astype(np.int16)
     return idx
 
 
@@ -395,53 +739,6 @@ def despeckle(idx, mask):
     return np.where(lone, nb[0], idx)
 
 
-def item_materials(cache, key, samples=(("idle", "side", "se"), ("walk", "middle", "e"),
-                                         ("attack", "side", "sw"), ("run", "top", "s"),
-                                         ("jump", "side", "n"), ("sprint", "middle", "w"),
-                                         ("idle", "side", "s"), ("walk", "side", "nw")),
-                   with_share=False):
-    """The item's few materials (OKLab), from its well-covered pixels in a spread
-    of sheets; with_share, also the fraction of those pixels each covers."""
-    slot = key.split("/")[0]
-    labs, cover = [], []
-    for state, elev, direction in samples:
-        src = TOP_FROM[direction][0] if elev == "top" else direction
-        if not os.path.exists(os.path.join(cache, key, f"{state}_{elev}_{src}.npz")):
-            continue
-        r = reduce(load(cache, key, state, elev, direction), SUMMARY)
-        some = r["fl"] > 0
-        labs.append(lin_to_oklab(surface_colour(r)[some]))
-        cover.append(r["fl"][some])
-    x, cover = np.concatenate(labs), np.concatenate(cover)
-    # pixels the item covers entirely - or, for a thing too small to cover any
-    # (a hoop, a bangle), the best-covered it has
-    for t in (0.99, 0.5, 0.25, 0.0):
-        if (cover > t).sum() >= 50 or t == 0.0:
-            x = x[cover > t] if (cover > t).any() else x
-            break
-    if len(x) > 40000:
-        x = x[np.random.default_rng(5).choice(len(x), 40000, replace=False)]
-    k = min(MATERIALS.get(slot, MATERIALS["default"]), max(1, len(x)))
-    mats = kmeans(x, k, seed=13)
-    if slot == "eyes" and len(mats) > 1:
-        # a pixel-art eye is its iris: the white takes the iris colour
-        chroma = np.hypot(mats[:, 1], mats[:, 2])
-        mats[np.argmax(mats[:, 0])] = mats[np.argmax(chroma)]
-    if not with_share:
-        return mats
-    share = np.bincount(nearest(x, mats), minlength=len(mats)) / max(1, len(x))
-    return mats, share
-
-
-def nearest(lab, pal):
-    flat = lab.reshape(-1, 3)
-    out = np.empty(len(flat), np.int16)
-    for i in range(0, len(flat), 65536):
-        d = ((flat[i:i + 65536, None, :] - pal[None]) ** 2).sum(-1)
-        out[i:i + 65536] = d.argmin(1)
-    return out.reshape(lab.shape[:-1])
-
-
 # ------------------------------------------------------------------ palette
 def kmeans(x, k, iters=60, seed=7, w=None):
     """k-means (k-means++ seeding) of the rows of x, each weighted by w."""
@@ -455,7 +752,8 @@ def kmeans(x, k, iters=60, seed=7, w=None):
         c.append(x[rng.choice(len(x), p=d / d.sum())] if d.sum() > 0 else x[rng.integers(len(x))])
     c = np.array(c)
     for _ in range(iters):
-        lab = ((x[:, None, :] - c[None]) ** 2).sum(-1).argmin(1)
+        lab = np.concatenate([((x[i:i + 20000, None, :] - c[None]) ** 2).sum(-1).argmin(1)
+                              for i in range(0, len(x), 20000)])
         for j in range(len(c)):
             m = lab == j
             if m.any():
@@ -465,73 +763,68 @@ def kmeans(x, k, iters=60, seed=7, w=None):
     return c
 
 
-def build_palette(cache, keys):
-    """64 colours for everything: 48 fills, 16 line darks. Every item puts in its
-    materials in all three bands and the line shades that edge them, weighted by
-    the square root of how much of the item each material covers - so the gold of
-    an earring or the blue of a ribbon gets a colour even beside acres of skin."""
+class Palette:
+    """The 128 colours: N_FILLS for fills, N_LINES for lines."""
+
+    def __init__(self, rgb):
+        self.rgb = np.asarray(rgb, np.uint8)
+        lab = srgb8_to_oklab(self.rgb)
+        self.fills, self.lines = lab[:N_FILLS], lab[N_FILLS:]
+
+    def snap_labels(self, lab):
+        """sRGB8 palette colour of every label colour (labels are fills, then lines, per material)."""
+        lab = np.asarray(lab)
+        j = np.arange(len(lab)) % LABELS_PER_MAT
+        out = np.zeros((len(lab), 3), np.uint8)
+        f = j < 4
+        out[f] = self.rgb[:N_FILLS][nearest(lab[f], self.fills)]
+        out[~f] = self.rgb[N_FILLS:][nearest(lab[~f], self.lines)]
+        return out
+
+
+def build_palette(items):
+    """128 colours for everything: every item's labels in every colour option,
+    fills and lines apart, weighted by how much of the item a material covers
+    (square-rooted - so the gold of an earring or a navy ribbon gets a colour
+    beside acres of skin) and by whether it is the item's own colour."""
     fill_c, fill_w, line_c, line_w = [], [], [], []
-    for key in keys:
-        slot = key.split("/")[0]
-        mats, share = item_materials(cache, key, with_share=True)
-        base = slot_colour(base_colour(mats), slot)
-        wt = np.sqrt(share)
-        for band in (0, 1, 2):
-            fill_c.append(shade(base, np.full(len(base), band)))
-            fill_w.append(wt * (1.0 if band == 1 else 0.8))
-        for outer in (False, True):
-            line_c.append(line_colour(base, np.full(len(base), outer)))
-            line_w.append(wt)
-        glow = glow_colours(cache, key, mats, slot)
-        if len(glow):
-            fill_c.append(glow)
-            fill_w.append(np.full(len(glow), 0.5 / len(glow)))
-    fills_ = kmeans(np.concatenate(fill_c), 48, w=np.concatenate(fill_w))
-    lines_ = kmeans(np.concatenate(line_c), 16, seed=11, w=np.concatenate(line_w))
+    for ic in items:
+        for cols, w in ic.colour_samples():
+            j = np.arange(len(cols)) % LABELS_PER_MAT
+            f = j < 4
+            band_w = np.where(j == 1, 1.0, np.where(j == 3, 0.25, 0.8))
+            fill_c.append(cols[f])
+            fill_w.append((w * band_w)[f])
+            line_c.append(cols[~f])
+            line_w.append(w[~f])
+    fills_ = kmeans(np.concatenate(fill_c), N_FILLS, w=np.concatenate(fill_w), iters=40)
+    lines_ = kmeans(np.concatenate(line_c), N_LINES, seed=11, w=np.concatenate(line_w), iters=40)
     # snap to what an 8-bit PNG can hold, so matching is against the real colours
-    return palette_from_rgb(oklab_to_srgb8(np.concatenate([fills_, lines_])))
-
-
-def glow_colours(cache, key, mats, slot, n=8):
-    """A few representative colours of an item's glowing pixels (none if it has none)."""
-    sheets = [s for s in ("idle", "walk", "attack") if os.path.exists(os.path.join(cache, key, f"{s}_side_s.npz"))]
-    if not sheets:
-        return np.zeros((0, 3))
-    r = reduce(load(cache, key, sheets[0], "side", "s"), SUMMARY)
-    if r["emi"].max() <= 0.02:
-        return np.zeros((0, 3))
-    lab, _ = fills(r, mats, slot, SUMMARY)
-    g = (r["emi"].max(-1) > 0.02) & (r["fl"] > 0.3)
-    return kmeans(lab[g], min(n, int(g.sum())), seed=5) if g.any() else np.zeros((0, 3))
-
-
-def palette_from_rgb(rgb):
-    rgb = np.asarray(rgb, np.uint8)
-    lab = srgb8_to_oklab(rgb)
-    return dict(rgb=rgb, fills=lab[:48], lines=lab[48:])
+    return Palette(oklab_to_srgb8(np.concatenate([fills_, lines_])))
 
 
 def save_palette(pal, base):
-    rgb = pal["rgb"]
+    rgb = pal.rgb
     with open(base + ".json", "w") as fh:
-        json.dump({"fills": rgb[:48].tolist(), "lines": rgb[48:].tolist()}, fh, indent=1)
+        json.dump({"fills": rgb[:N_FILLS].tolist(), "lines": rgb[N_FILLS:].tolist()}, fh, indent=1)
     with open(base + ".gpl", "w") as fh:
-        fh.write("GIMP Palette\nName: Larson's Game pixel art\nColumns: 8\n#\n")
+        fh.write("GIMP Palette\nName: Larson's Game pixel art\nColumns: 16\n#\n")
         for i, (r, g, b) in enumerate(rgb):
-            fh.write(f"{r:3d} {g:3d} {b:3d}\t{'fill' if i < 48 else 'line'} {i}\n")
-    sw = np.repeat(np.repeat(rgb.reshape(8, 8, 3), 24, 0), 24, 1)
+            fh.write(f"{r:3d} {g:3d} {b:3d}\t{'fill' if i < N_FILLS else 'line'} {i}\n")
+    sw = np.repeat(np.repeat(rgb.reshape(8, 16, 3), 24, 0), 24, 1)
     Image.fromarray(sw).save(base + ".png")
 
 
 def load_palette(path):
     with open(path) as fh:
         j = json.load(fh)
-    return palette_from_rgb(j["fills"] + j["lines"])
+    return Palette(j["fills"] + j["lines"])
 
 
 # ------------------------------------------------------------------ sheets
-def sheet_image(idx, n, pal):
-    """Palette PNG of a state's frames in a full grid; 0 transparent, 1 the marker."""
+def sheet_image(idx, n, plte):
+    """Palette PNG of a state's frames in a full grid; 0 transparent, 1 the
+    marker, 2.. the item's labels (plte: their colours, sRGB8)."""
     F = idx.shape[0]
     cols = COLS.get(F) or int(np.ceil(np.sqrt(F)))
     rows = -(-F // cols)
@@ -543,33 +836,52 @@ def sheet_image(idx, n, pal):
             cell[0, 0] = 1           # a blank frame keeps its place in the sheet
         canvas[r * n:(r + 1) * n, c * n:(c + 1) * n] = cell
     im = Image.fromarray(canvas, "P")
-    colours = [0, 0, 0, 0, 0, 0] + pal["rgb"].reshape(-1).tolist()
-    im.putpalette(colours)
-    im.info["transparency"] = bytes([0, 1] + [255] * len(pal["rgb"]))
+    im.putpalette([0, 0, 0, 0, 0, 0] + np.asarray(plte, np.uint8).reshape(-1).tolist())
+    im.info["transparency"] = bytes([0, 1] + [255] * len(plte))
     return im
 
 
-def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES):
-    """Write every sheet of every item in keys, at every size, for states."""
-    mats = {key: item_materials(cache, key) for key in keys}
+def twin(key, keys):
+    """The item a left-handed character's `key` is the mirror image of."""
+    if key in TWIN_ITEM and TWIN_ITEM[key] in keys:
+        return TWIN_ITEM[key]
+    slot, item = key.split("/")
+    if slot in TWIN_SLOT and f"{TWIN_SLOT[slot]}/{item}" in keys:
+        return f"{TWIN_SLOT[slot]}/{item}"
+    return key
+
+
+def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, hands=("right", "left"),
+                 all_keys=None):
+    """Write every sheet of every item in keys, at every size, for both hands."""
+    all_keys = all_keys or keys
+    need = set(keys) | {twin(k, all_keys) for k in keys}
+    colours = {k: ItemColours(cache, k) for k in sorted(need)}
+    plte = {k: pal.snap_labels(ic.label_colours(ic.default_choice())) for k, ic in colours.items()}
     for n in sizes:
-        folders = {}
-        for key in keys:
-            slot, item = key.split("/")
-            folders[key] = os.path.join(out_root, slot, item + SUFFIX[n])
-            os.makedirs(folders[key], exist_ok=True)
-            with open(os.path.join(folders[key], "profile.json"), "w") as fh:
-                json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True}, fh)
-                fh.write("\n")
-        for state in states:
-            for elev in ELEVATIONS:
-                for direction in DIRECTIONS:
-                    sheet = Sheet(cache, holdouts, state, elev, direction, n)
-                    for key in keys:
-                        im = sheet_image(sheet.draw(key, pal, mats[key]), n, pal)
-                        im.save(os.path.join(folders[key], f"{state}_{elev}_{direction}.png"),
-                                optimize=True, transparency=im.info["transparency"])
-            print(f"[pixel-art] {n}px {state}: {len(keys)} items", flush=True)
+        for hand in hands:
+            folders = {}
+            for key in keys:
+                src = key if hand == "right" else twin(key, all_keys)
+                slot, item = key.split("/")
+                folders[key] = os.path.join(out_root, slot, item + SUFFIX[n] + HAND_SUFFIX[hand])
+                os.makedirs(folders[key], exist_ok=True)
+                with open(os.path.join(folders[key], "profile.json"), "w") as fh:
+                    json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True}, fh)
+                    fh.write("\n")
+                with open(os.path.join(folders[key], "variants.json"), "w") as fh:
+                    json.dump(colours[src].variants(pal), fh, separators=(",", ":"))
+                    fh.write("\n")
+            for state in states:
+                for elev in ELEVATIONS:
+                    for direction in DIRECTIONS:
+                        sheet = Sheet(cache, holdouts, state, elev, direction, n, mirror=hand == "left")
+                        for key in keys:
+                            src = key if hand == "right" else twin(key, all_keys)
+                            im = sheet_image(sheet.draw(src, colours[src]), n, plte[src])
+                            im.save(os.path.join(folders[key], f"{state}_{elev}_{direction}.png"),
+                                    optimize=True, transparency=im.info["transparency"])
+                print(f"[pixel-art] {n}px {hand} {state}: {len(keys)} items", flush=True)
 
 
 def cached_items(cache):
@@ -591,23 +903,25 @@ def main():
     cache, out_root = (os.path.abspath(a) for a in sys.argv[1:3])
     opts = dict(a.split("=", 1) for a in sys.argv[3:] if "=" in a)
     keys = cached_items(cache)
+    ready = [k for k in keys if complete(cache, k)]
     want = opts["items"].split(",") if "items" in opts else None
     todo = [k for k in keys if want is None or k in want or k.split("/")[1] in want
             or k.split("/")[0] in want]
-    sizes = [int(s) for s in opts.get("sizes", "128,64").split(",")]
-    if "palette" in opts:
-        pal = load_palette(opts["palette"])
-    else:
-        pal = build_palette(cache, [k for k in keys if complete(cache, k)] or keys)
-        save_palette(pal, os.path.join(HERE, "pixel_palette"))
-    with open(os.path.join(cache, "holdouts.json")) as fh:
-        holdouts = json.load(fh)
-    ready = [k for k in todo if complete(cache, k)]
     for key in todo:
         if key not in ready:
             print(f"[pixel-art] {key}: passes incomplete, skipped", flush=True)
+    todo = [k for k in todo if k in ready]
+    sizes = [int(s) for s in opts.get("sizes", "128,64").split(",")]
+    hands = opts.get("hands", "right,left").split(",")
+    if "palette" in opts:
+        pal = load_palette(opts["palette"])
+    else:
+        pal = build_palette([ItemColours(cache, k) for k in ready])
+        save_palette(pal, os.path.join(HERE, "pixel_palette"))
+    with open(os.path.join(cache, "holdouts.json")) as fh:
+        holdouts = json.load(fh)
     states = opts["states"].split(",") if "states" in opts else list(STATES)
-    render_items(cache, out_root, ready, sizes, pal, holdouts, states)
+    render_items(cache, out_root, todo, sizes, pal, holdouts, states, hands, all_keys=ready)
 
 
 if __name__ == "__main__":

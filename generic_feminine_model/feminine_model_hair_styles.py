@@ -90,6 +90,11 @@ STYLES = {
     "D": "Pixie",
     "E": "Braids",
     "F": "Curls",
+    "G": "CrewCut",
+    "H": "SidePart",
+    "I": "Undercut",
+    "J": "BeanieLong",
+    "K": "BeanieShort",
 }
 # the long waves as feminine_model_face_hair_pants.py left them -> their names here
 OLD_NAMES = {"Hair": "Hair_LongWaves", "HairBase": "HairBase_LongWaves",
@@ -140,6 +145,8 @@ HAIR_COLORS = {
                tip=(0.620, 0.960, 0.620), base=(0.120, 0.340, 0.150), at=0.08, ombre=0.0),
     "13": dict(name="GreenOmbre", kind="dyed", root=(0.020, 0.011, 0.010), mid=(0.030, 0.045, 0.020),
                tip=(0.160, 0.700, 0.080), base=(0.030, 0.015, 0.018), at=0.40, ombre=1.0),
+    "14": dict(name="RoyalBlue", kind="dyed", root=(0.010, 0.016, 0.150), mid=(0.030, 0.058, 0.450),
+               tip=(0.070, 0.120, 0.640), base=(0.012, 0.018, 0.140), at=0.08, ombre=0.0),
 }
 
 
@@ -1077,6 +1084,251 @@ def style_pixie(head, rs):
     return H
 
 
+# ======================================================= G, H, I. short cuts
+def short_cut(head, rs, name, lengths, flow, heights, n=16000, M=10, guides=480, keep=None,
+              clump_amt=(0.35, 0.65), cap=None):
+    """A short style combed over the head: roots all over the scalp (keep()
+    can leave a parting bare), strands laid along flow() for lengths(R), at
+    heights(R, t, lift), gathered a little into textured pieces at the tips."""
+    H = Hair(name)
+    t = np.linspace(0, 1, M)
+    cand, _ = head.sample_scalp(8000, rs, margin=0.0, keep=keep)
+    Rg = cand[fps(cand, guides, rs)]
+    Lg = lengths(Rg) * rs.uniform(0.9, 1.1, len(Rg))
+    G = head.comb(Rg, flow, Lg, heights(Rg, t, rs.uniform(0.2, 0.6, len(Rg))), M)
+    Rc, _ = head.sample_scalp(n, rs, margin=0.0, keep=keep)
+    Lc = lengths(Rc) * rs.uniform(0.85, 1.1, n)
+    S = head.comb(Rc, flow, Lc, heights(Rc, t, rs.uniform(0.1, 0.4, n)), M)
+    I, _D = knn(Rc, Rg, 1)
+    Gi = resample(G[I[:, 0]], M, None, np.clip(Lc / np.maximum(Lg[I[:, 0]], 1e-6), 0.2, 1.0))
+    tip = smoothstep(0.35, 1.0, t)[None] * rs.uniform(clump_amt[0], clump_amt[1], (n, 1))
+    S = clump(S, Gi, tip)
+    S = wobble(S, rs, 0.03, (0.8, 2.0))
+    s = arc(S)
+    S = head.settle(S, HAIR_CLEAR * 0.7 * smoothstep(0.0, 0.8, s), label=" " + name.lower())
+    tt = s / np.maximum(s[:, -1:], 1e-6)
+    rad = STRAND_R * np.clip(np.minimum(0.3 + 0.7 * smoothstep(0.0, 0.5, s), 1.0 - 0.8 * smoothstep(0.55, 1.0, tt)),
+                             0.15, 1.0)
+    H.add(S, rad, 0.0)
+    H.cap = cap or dict(margin=0.3, offset=0.10)
+    log(f"{name}: {n} strands, lengths {Lc.min():.1f}..{Lc.max():.1f}")
+    return H
+
+
+def _combing(head):
+    C = head.C
+    ear_dirs = unit(head.ears - C)
+    back = lambda D: unit(tangential(head.direction(180.0, 0.0) - D, D) + 1e-9)
+
+    def round_ears(D, f):
+        for e in ear_dirs:
+            near = smoothstep(0.93, 0.985, D @ e)
+            f = f + back(D) * (1.2 * near)[:, None]
+        return f
+    return C, back, round_ears
+
+
+def style_crew(head, rs):
+    """A crew cut: back and sides clipped short and tapered at the nape and
+    over the ears, the top a little longer and pushed forward and up."""
+    C, back, round_ears = _combing(head)
+
+    def top_of(D):
+        az, el, _ = head.polar(C + D)
+        return az, el, smoothstep(26.0, 52.0, el) * smoothstep(-0.5, 0.4, np.cos(np.radians(az)) + 0.35)
+
+    def flow(D):
+        az, el, top = top_of(D)
+        sides = unit(head.meridian_down(D) + 0.6 * back(D))
+        fwd = unit(tangential(head.direction(0.0, 25.0) - D, D) + 1e-9)
+        return unit(round_ears(D, sides * (1 - top)[:, None] + fwd * top[:, None]))
+
+    def lengths(R):
+        az, el, top = top_of(unit(R - C))
+        L = 0.75 * (1 - top) + 2.1 * top
+        return L * (0.55 + 0.45 * smoothstep(0.0, 8.0, el - head.hairline(az)))
+
+    def heights(R, t, lift):
+        _az, _el, top = top_of(unit(R - C))
+        base = 0.05 + 0.10 * top
+        return 0.03 + (base[:, None] - 0.03) * smoothstep(0.0, 0.4, t[None]) + \
+            (0.35 * lift * top)[:, None] * smoothstep(0.3, 1.0, t[None])
+
+    return short_cut(head, rs, "CrewCut", lengths, flow, heights)
+
+
+PART_AZ = 34.0            # the side parting, degrees round from the front (the character's left)
+
+
+def style_side_part(head, rs):
+    """A classic short back and sides with a side parting: the top left long
+    enough to comb over from the parting to the right, a little forward."""
+    C, back, round_ears = _combing(head)
+
+    def top_of(D):
+        az, el, _ = head.polar(C + D)
+        return az, el, smoothstep(24.0, 44.0, el) * smoothstep(-0.6, 0.3, np.cos(np.radians(az)) + 0.3)
+
+    def flow(D):
+        az, el, top = top_of(D)
+        sides = unit(head.meridian_down(D) + 0.45 * back(D))
+        # away from the parting: a little down on its near side, across the
+        # top and down to the right on the far side, sweeping forward
+        away = np.where(az > PART_AZ, 1.0, -1.0)
+        across = unit(tangential(head.direction(az + away * 80.0, el - 25.0) - D, D) + 1e-9)
+        fwd = unit(tangential(head.direction(0.0, 15.0) - D, D) + 1e-9)
+        comb = unit(across + 0.35 * fwd * (away < 0)[:, None])
+        return unit(round_ears(D, sides * (1 - top)[:, None] + comb * top[:, None]))
+
+    def lengths(R):
+        az, el, top = top_of(unit(R - C))
+        L = 1.0 * (1 - top) + 3.6 * top
+        return L * (0.55 + 0.45 * smoothstep(0.0, 8.0, el - head.hairline(az)))
+
+    def heights(R, t, lift):
+        _az, _el, top = top_of(unit(R - C))
+        base = 0.06 + 0.22 * top
+        return 0.03 + (base[:, None] - 0.03) * smoothstep(0.0, 0.3, t[None]) + \
+            (0.25 * lift * top)[:, None] * smoothstep(0.2, 0.7, t[None])
+
+    def keep(az, el, P):
+        return ~((np.abs(az - PART_AZ) < 2.2) & (el > 30.0))
+
+    return short_cut(head, rs, "SidePart", lengths, flow, heights, keep=keep, M=12)
+
+
+def style_undercut(head, rs):
+    """An undercut with a quiff: back and sides clipped very short, the top
+    long, lifted at the front and swept up and back."""
+    C, back, round_ears = _combing(head)
+
+    def top_of(D):
+        az, el, _ = head.polar(C + D)
+        # a sharp line: the undercut
+        return az, el, smoothstep(34.0, 40.0, el) * smoothstep(-0.25, 0.05, np.cos(np.radians(az)) + 0.1)
+
+    def flow(D):
+        az, el, top = top_of(D)
+        sides = unit(head.meridian_down(D) + 0.5 * back(D))
+        up_back = unit(tangential(head.direction(180.0, 45.0) - D, D) + 1e-9)
+        return unit(round_ears(D, sides * (1 - top)[:, None] + up_back * top[:, None]))
+
+    def lengths(R):
+        az, el, top = top_of(unit(R - C))
+        L = 0.4 * (1 - top) + 5.2 * top * (0.7 + 0.3 * np.clip(np.cos(np.radians(az)), 0, 1))
+        return L * (0.6 + 0.4 * smoothstep(0.0, 6.0, el - head.hairline(az)))
+
+    def heights(R, t, lift):
+        az, el, top = top_of(unit(R - C))
+        front = np.clip(np.cos(np.radians(az)), 0, 1) * smoothstep(80.0, 50.0, el)
+        base = 0.04 + 0.2 * top
+        quiff = (0.6 + 1.1 * front) * top * (0.7 + 0.6 * lift)
+        return 0.03 + (base[:, None] - 0.03) * smoothstep(0.0, 0.3, t[None]) + \
+            quiff[:, None] * np.sin(np.pi * np.clip(t[None], 0, 1)) ** 0.8
+
+    return short_cut(head, rs, "Undercut", lengths, flow, heights, M=12, clump_amt=(0.45, 0.8))
+
+
+# ======================================================= J, K. under a beanie
+BEANIE = "Beanie"
+BEANIE_CLEAR = 0.30       # hair kept this far inside the beanie's inner surface
+
+
+def under_beanie(H, head):
+    """Press everything of a style that would come out through the beanie
+    (feminine_model_wardrobe.py's) back in under it: along the line from the
+    skull centre, no point beyond the beanie's inner surface less
+    BEANIE_CLEAR. Below the beanie's rim nothing moves."""
+    from mathutils.bvhtree import BVHTree
+    ob = bpy.data.objects.get(BEANIE)
+    if ob is None:
+        raise RuntimeError("no Beanie: run feminine_model_wardrobe.py items=beanie first")
+    me = ob.data
+    V = [tuple(v.co) for v in me.vertices]                  # armature rest space = the hair's
+    me.calc_loop_triangles()
+    bvh = BVHTree.FromPolygons(V, [tuple(t.vertices) for t in me.loop_triangles], all_triangles=True)
+    C = Vector(head.C)
+
+    def press(P):
+        shp = P.shape
+        Q = P.reshape(-1, 3).copy()
+        n = 0
+        for i in range(len(Q)):
+            d = Vector(Q[i]) - C
+            r = d.length
+            if r < 1e-6:
+                continue
+            d /= r
+            hit = bvh.ray_cast(C, d, 30.0)
+            if hit[0] is None:
+                continue
+            rb = (hit[0] - C).length - BEANIE_CLEAR
+            if r > rb:
+                Q[i] = tuple(C + d * rb)
+                n += 1
+        return Q.reshape(shp), n
+
+    tot = 0
+    groups = []
+    for S, rad, free in H.groups:
+        S2, n = press(S)
+        tot += n
+        groups.append((S2, rad, free))
+    H.groups = groups
+    rib = []
+    for V_, F_, fr_ in H.ribbons:
+        V2, n = press(np.asarray(V_))
+        tot += n
+        rib.append((V2, F_, fr_))
+    H.ribbons = rib
+    log(f"{H.name}: {tot} points pressed in under the beanie")
+    return H
+
+
+def style_beanie_long(head, rs):
+    """Long straight hair worn under a beanie: combed straight down from the
+    whole scalp, hanging past the shoulders, pressed flat where the beanie
+    covers it so it comes out from under the knitted cuff."""
+    H = Hair("BeanieLong")
+    C = head.C
+    M = 34
+    cand, _ = head.sample_scalp(9000, rs, margin=0.4)
+    R = cand[fps(cand, 420, rs)]
+    _az, el_r, _ = head.polar(R)
+    rank = np.argsort(np.argsort(el_r)) / max(len(el_r) - 1, 1)
+    G = head.drape(R, 0.2 + 0.55 * rank ** 1.2 + rs.uniform(0, 0.05, len(R)), M)
+    z_cut = head.eye_z - 21.0
+
+    def line(P):
+        gaz = np.degrees(np.arctan2(P[..., 0] - head.x0, -(P[..., 1] - C[1])))
+        return z_cut + np.interp(np.abs(gaz), [0, 70, 180], [2.5, 0.8, 0.0])
+
+    G = cut_at(G, G[..., 2] < line(G), M)
+    cR, _ = head.sample_scalp(15000, rs, margin=0.0)
+    S = interpolate(G, R, np.zeros(len(R), int), cR, np.zeros(len(cR), int), k=4, keep_offset=0.5)
+    S = wobble(S, rs, 0.06, (0.5, 1.4))
+    S = cut_at(S, S[..., 2] < line(S) + rs.normal(0.0, 0.25, (len(S), 1)), M)
+    S = head.clear_face(S, fade_top=head.eye_z + 3.0, margin=0.4)
+    s = arc(S)
+    S = head.settle(S, HAIR_CLEAR * smoothstep(0.0, 1.2, s), label=" beanie long")
+    rad = STRAND_R * taper(M)
+    free = 0.55 * smoothstep(head.eye_z - 1.0, head.eye_z - 7.0, S[..., 2]) * smoothstep(1.0, 5.0, s)
+    H.add(S, rad[None], free)
+    gfree = 0.55 * smoothstep(head.eye_z - 1.0, head.eye_z - 7.0, G[..., 2]) * smoothstep(1.0, 5.0, arc(G))
+    H.ribbons.append(ribbons_from(G, head, 0.6, free=gfree))
+    H.cap = dict(margin=0.3, offset=0.12)
+    log(f"beanie long: {len(S)} strands down to z {z_cut:.1f}")
+    return under_beanie(H, head)
+
+
+def style_beanie_short(head, rs):
+    """The crew cut under a beanie: what shows is the nape, the sideburns and
+    a little over the ears, below the knitted cuff."""
+    H = style_crew(head, rs)
+    H.name = "BeanieShort"
+    return under_beanie(H, head)
+
+
 # ================================================================= E. braids
 def rope(head, P0, clear, n=90, iters=60, gravity=0.05, fixed=2, stiff=3):
     """Settle a rope (a plait's centre line) from its first guess P0: gravity,
@@ -1889,7 +2141,9 @@ def set_color(key):
     _tick(COLOR_GROUP, "HairColor", key)
 
 
-STYLE_FUNCS = {"B": style_bob, "C": style_ponytail, "D": style_pixie, "E": style_braids, "F": style_curls}
+STYLE_FUNCS = {"B": style_bob, "C": style_ponytail, "D": style_pixie, "E": style_braids, "F": style_curls,
+               "G": style_crew, "H": style_side_part, "I": style_undercut, "J": style_beanie_long,
+               "K": style_beanie_short}
 
 
 def main():
@@ -1924,7 +2178,7 @@ def main():
     txt = bpy.data.texts.get("face_variants.py") or bpy.data.texts.new("face_variants.py")
     txt.from_string(SWITCH_TEXT)
     sc.frame_set(frame0)
-    bpy.ops.wm.save_as_mainfile(filepath=out_path)
+    bpy.ops.wm.save_as_mainfile(filepath=out_path, compress=True)
     log(f"saved {out_path} ({time.time() - t0:.0f} s)")
 
 

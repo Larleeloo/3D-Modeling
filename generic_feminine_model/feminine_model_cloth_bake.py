@@ -38,6 +38,8 @@ import struct
 import sys
 import time
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -59,11 +61,29 @@ GARMENTS = {
     "Shirt_ClothSim": dict(colliders=[BODY, "Pants_ClothSim"], mass=0.18, tension=18.0,
                            bending=1.2, shear=6.0, air=1.2, pin_stiffness=1.2, quality=8,
                            dist=0.0020, max_dev=0.035, guard=True),
-    "Cape": dict(colliders=[BODY], mass=0.3, tension=15.0, bending=1.0,
-                 shear=5.0, air=1.0, pin_stiffness=1.0, quality=8, dist=0.0030,
-                 max_dev=0.12, guard=False),
+    "LacedShirt": dict(colliders=[BODY, "Pants_ClothSim"], mass=0.18, tension=16.0,
+                       bending=1.0, shear=6.0, air=1.2, pin_stiffness=1.2, quality=8,
+                       dist=0.0020, max_dev=0.035, guard=True),
+    "LacedDress": dict(colliders=[BODY], mass=0.2, tension=16.0, bending=3.5,
+                       shear=6.0, air=2.8, pin_stiffness=1.2, quality=10, dist=0.0035,
+                       max_dev=0.16, guard=True),
+    "Cape": dict(colliders=[BODY, "Shirt_ClothSim"], mass=0.3, tension=15.0, bending=2.5,
+                 shear=5.0, air=1.0, pin_stiffness=1.0, quality=8, dist=0.0045,
+                 max_dev=0.20, guard=False, wind=True),
 }
-ORDER = ["Pants_ClothSim", "Shirt_ClothSim", "Cape"]
+ORDER = ["Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"]
+# the sprites run in place, so nothing moves the air past the cape: a wind from
+# ahead does, as strong as the state is fast (and a breeze when standing), with
+# a little turbulence so it flutters
+CAPE_WIND = {"idle": 0.3, "walk": 0.8, "run": 1.5, "sprint": 2.0, "jump": 1.0, "attack": 0.6}
+CAPE_WIND_NOISE = 0.6
+# the jeans' knees: at a sprint's high knee the kneecap folds its own skin
+# inside out, which the Cloth_Guard (a shrinkwrap, going by the skin's
+# normals) cannot see - so the cached cloth is pushed out past the knee along
+# the leg bones' radial direction, this far clear of the skin
+KNEE_GUARD = dict(margin=0.0045, reach=0.09, girth=0.06, fold=0.012,
+                  bones=[("mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot"),
+                         ("mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot")])
 PIN_GROUP = "Cloth_Pin"
 
 
@@ -100,7 +120,16 @@ def pin_weights(name, ob):
         w = np.maximum(w, leg)
         w = np.where(z < 0.16, 0.50 + 0.12 * (z / 0.16), w)
         return w
-    if name == "Shirt_ClothSim":
+    if name == "LacedDress":
+        # the bodice and sleeves like a shirt's, the skirt free below the hips
+        ax = np.abs(x)
+        # (the skirt keeps a little pull to its flared shape: a wool skirt
+        # holds its line, and settles instead of swinging on)
+        body = np.array([1.0 if zz > 0.64 else max(0.85 * smooth((zz - 0.56) / 0.08),
+                                                   0.04 + 0.08 * smooth((zz - 0.2) / 0.36)) for zz in z])
+        sleeve = 1.0 - 0.55 * np.array([smooth((a - 0.10) / 0.17) for a in ax])
+        return np.where((ax > 0.095) & (z > 0.62), sleeve, body)
+    if name in ("Shirt_ClothSim", "LacedShirt"):
         ax = np.abs(x)
         body = 1.0 - 0.62 * np.array([smooth((0.73 - zz) / 0.14) for zz in z])     # yoke -> hem
         sleeve = 1.0 - 0.58 * np.array([smooth((a - 0.10) / 0.17) for a in ax])  # shoulder -> cuff
@@ -109,9 +138,13 @@ def pin_weights(name, ob):
         # the collar is held; across the shoulder blades the cape rests on the
         # back (held softly, which keeps its width); below that it hangs free,
         # with the faintest pull back to its hanging shape
+        # the collar is held; below it the cape hangs and flows free, with the
+        # faintest pull back to its hanging shape
         top = z.max()
+        # below the collar it follows its swinging bone loosely: the solver
+        # adds the lag, the flutter and the folds
         return np.array([1.0 if zz > top - 0.018 else
-                         0.03 + 0.97 * smooth((zz - (top - 0.10)) / 0.082) ** 1.5 for zz in z])
+                         0.10 + 0.25 * smooth((zz - (top - 0.16)) / 0.14) for zz in z])
     raise KeyError(name)
 
 
@@ -248,6 +281,87 @@ def unplay(arm, tr):
     arm.animation_data.nla_tracks.remove(tr)
 
 
+def add_wind(state):
+    """A wind field blowing from ahead of the character (from -Y to +Y)."""
+    # (a new empty has no force field: the operator makes one)
+    bpy.ops.object.effector_add(type='WIND', location=(0.0, -1.0, 0.8),
+                                rotation=(math.radians(-90.0), 0.0, 0.0))   # local +Z -> world +Y
+    ob = bpy.context.object
+    ob.name = "_cape_wind"
+    ob.field.strength = CAPE_WIND[state]
+    ob.field.noise = CAPE_WIND_NOISE * CAPE_WIND[state]
+    ob.field.seed = 7
+    ob.field.flow = 0.0
+    ob.field.shape = 'PLANE'
+    return ob
+
+
+def knee_guard(ob, frames, first, cfg):
+    """Push the cached cloth out past the knees (KNEE_GUARD): for every frame,
+    each vertex near a knee is moved out from the leg's bones until it is
+    `margin` beyond the outermost skin along that line."""
+    sc = bpy.context.scene
+    arm = bpy.data.objects[ARM_NAME]
+    body = bpy.data.objects[BODY]
+    Mi = np.array(ob.matrix_world.inverted())
+    M = np.array(ob.matrix_world)
+    moved = 0
+    for fi in range(len(frames)):
+        sc.frame_set(fi + 1)
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = body.evaluated_get(dg)
+        me = ev.to_mesh()
+        Mb = body.matrix_world
+        co = [Mb @ v.co for v in me.vertices]
+        me.calc_loop_triangles()
+        tris = [tuple(t.vertices) for t in me.loop_triangles]
+        ev.to_mesh_clear()
+        bvh = BVHTree.FromPolygons(co, tris, all_triangles=True)
+        W = frames[fi] @ M[:3, :3].T + M[:3, 3]
+        for up, knee, foot in cfg["bones"]:
+            pb = arm.pose.bones
+            A = arm.matrix_world @ pb[up].head
+            K = arm.matrix_world @ pb[knee].head
+            F = arm.matrix_world @ pb[foot].head
+            near = np.nonzero(np.linalg.norm(W - np.array(K), axis=1) < cfg["reach"])[0]
+            for i in near:
+                p = Vector(W[i])
+                best = None
+                for h, t in ((A, K), (K, F)):
+                    seg = t - h
+                    k = max(0.0, min(1.0, (p - h).dot(seg) / max(seg.length_squared, 1e-12)))
+                    c = h + seg * k
+                    if best is None or (p - c).length < (p - best).length:
+                        best = c
+                d = p - best
+                r = d.length
+                if r < 1e-6:
+                    continue
+                d /= r
+                # out along the line to the leg's own skin: through any folds
+                # of it (hits close behind each other), but never on to the
+                # other leg (a gap) or past a knee's girth
+                o, far = best, None
+                for _ in range(12):
+                    hit = bvh.ray_cast(o, d, cfg["girth"])
+                    if hit[0] is None:
+                        break
+                    if far is not None and (hit[0] - far).length > cfg["fold"]:
+                        break
+                    if (hit[0] - best).length > cfg["girth"]:
+                        break
+                    far = hit[0]
+                    o = hit[0] + d * 1e-5
+                if far is None:
+                    continue
+                need = (far - best).length + cfg["margin"]
+                if r < need:
+                    W[i] = tuple(best + d * need)
+                    moved += 1
+        frames[fi] = W @ Mi[:3, :3].T + Mi[:3, 3]
+    return moved
+
+
 # ================================================================== PC2
 def write_pc2(path, frames):
     frames = np.asarray(frames, dtype=np.float32)
@@ -292,6 +406,7 @@ def bake(name, state, cache_dir, blend_dir):
             set_cache(co, "//" + os.path.join(CACHE_DIR, f"{cn}_{state}.pc2").replace(os.sep, "/"))
         colliders.append((co, add_collision(co, 0.0025 if cn == BODY else 0.0015)))
     cl = add_cloth(ob, cfg, total)
+    wind = add_wind(state) if cfg.get("wind") else None
     show_heavy(ob, False)
     sc.frame_start, sc.frame_end = 1, total
     frames = []
@@ -304,6 +419,8 @@ def bake(name, state, cache_dir, blend_dir):
     frames = np.array(frames)
     # the skinned shape the solver was pulled towards, frame by frame
     ob.modifiers.remove(cl)
+    if wind is not None:
+        bpy.data.objects.remove(wind, do_unlink=True)
     for co, m in colliders:
         co.modifiers.remove(m)
     goal = []
@@ -319,6 +436,7 @@ def bake(name, state, cache_dir, blend_dir):
     over = mag > dmax
     frames = np.where(over, goal + dev * (dmax / np.maximum(mag, 1e-9)), frames)
     clamped = int(over.any(axis=0).sum())
+    guarded = knee_guard(ob, frames, first, KNEE_GUARD) if name == "Pants_ClothSim" else 0
     info = SA.STATE[state]
     if info["loops"]:
         c3 = frames[(LOOP_CYCLES - 2) * N:(LOOP_CYCLES - 1) * N]
@@ -335,6 +453,7 @@ def bake(name, state, cache_dir, blend_dir):
     path = os.path.join(cache_dir, f"{name}_{state}.pc2")
     write_pc2(path, out)
     note += f", {clamped} vertices reined in" if clamped else ""
+    note += f", {guarded} vertex-frames pushed out past the knees" if guarded else ""
     # clean up: the solver is gone, the cache takes its place
     show_heavy(ob, True)
     set_cache(ob, "//" + os.path.join(CACHE_DIR, f"{name}_{state}.pc2").replace(os.sep, "/"))

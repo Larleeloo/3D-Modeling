@@ -107,6 +107,26 @@ VARIANTS = {
 }
 
 
+def hair_colour_irises():
+    """An iris for each of the hair colours (feminine_model_hair_styles.py's
+    HAIR_COLORS, royal blue included), for close-ups: its roots in the dark
+    outer ring, its lengths and ends towards the pupil and in the fibres."""
+    import feminine_model_hair_styles as HS
+    out = {}
+    for i, (_k, c) in enumerate(sorted(HS.HAIR_COLORS.items())):
+        root, mid, tip = (np.array(c[p]) for p in ("root", "mid", "tip"))
+        key = chr(ord("D") + i)
+        out[key] = dict(name=c["name"], iris_deg=25.0, pupil=("round", 0.31),
+                        limbus=tuple(root * 0.45), outer=tuple(0.5 * root + 0.5 * mid),
+                        mid=tuple(mid), inner=tuple(np.clip(0.55 * mid + 0.55 * tip, 0, 1)),
+                        fibre=tuple(np.clip(tip * 1.15 + 0.04, 0, 1)), fibre_amt=0.5, crypts=0.3,
+                        sclera=(0.64, 0.60, 0.56), emission=0.0)
+    return out
+
+
+VARIANTS.update(hair_colour_irises())
+
+
 # ================================================================ lid shapes
 def lid_curve(sh, which, n=80):
     """Upper or lower lid margin, inner corner -> outer corner, as (x, z)."""
@@ -714,8 +734,10 @@ def set_eye_variant(key):
             lc.collection.hide_viewport = False
 
 
-SWITCH_TEXT = '''"""Show one of the eye variants: run this script, or call set_eye_variant("A" | "B" | "C").
-A = Hazel (round pupil), B = IceBlue (small round pupil), C = AmberSlit (slit pupil, glowing)."""
+SWITCH_TEXT = '''"""Show one of the eye variants: run this script, or call set_eye_variant("A" .. "Q").
+A = Hazel (round pupil), B = IceBlue (small round pupil), C = AmberSlit (slit pupil, glowing);
+D .. Q = the hair colours: D Brown, E Black, F Auburn, G Copper, H HoneyBlonde, I Platinum,
+J CherryRed, K Pink, L ElectricBlue, M VioletOmbre, N Emerald, O Mint, P GreenOmbre, Q RoyalBlue."""
 import bpy
 
 
@@ -764,7 +786,7 @@ def main():
     txt = bpy.data.texts.get("eye_variants.py") or bpy.data.texts.new("eye_variants.py")
     txt.from_string(SWITCH_TEXT.replace('set_eye_variant("A")\n', f'set_eye_variant("{active}")\n'))
     sc.frame_set(frame0)
-    bpy.ops.wm.save_as_mainfile(filepath=out_path)
+    bpy.ops.wm.save_as_mainfile(filepath=out_path, compress=True)
     log("saved", out_path)
 
 

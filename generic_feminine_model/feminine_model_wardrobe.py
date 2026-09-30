@@ -56,8 +56,20 @@ ROOT = "Wardrobe"
 MM = 0.1 / SA.METRES_PER_UNIT      # one real millimetre in armature units (100 per world unit)
 D = math.radians
 
-ITEMS = ["caps", "briefs", "boots", "gloves", "bangle", "hoops", "sunhat", "cape", "shield", "sword"]
+ITEMS = ["caps", "briefs", "boots", "gloves", "bangle", "hoops", "sunhat", "cape", "shield", "sword",
+         "nipples", "bangle_l", "necklace", "belt", "sheath_l", "sheath_r", "sword_l", "shield_r",
+         "beanie", "tunic", "dress"]
 COLLECTION = {
+    "bangle_l": "WristwearLeft_A_GoldBangle",
+    "necklace": "Necklace_A_Gold",
+    "belt": "Belt_A_Leather",
+    "sheath_l": "Sheath_A_SwordLeftHip",
+    "sheath_r": "Sheath_B_SwordRightHip",
+    "sword_l": "CarryLeft_B_Sword",
+    "shield_r": "CarryRight_B_RoundShield",
+    "beanie": "Hat_B_Beanie",
+    "tunic": "Shirt_B_LacedShirt",
+    "dress": "Shirt_C_LacedDress",
     "caps": "Body_Caps",
     "briefs": "Underwear_A_Briefs",
     "boots": "Shoes_A_AnkleBoots",
@@ -313,6 +325,22 @@ def item_materials():
         grip=material("Sword_Grip", (0.10, 0.05, 0.025), 0.55, bump=0.3, pattern="weave",
                       color2=(0.07, 0.035, 0.02)),
         cap_dark=material("Body_Socket", (0.012, 0.008, 0.008), 0.6),
+        belt=material("Belt_Leather", (0.075, 0.035, 0.016), 0.45, bump=0.10, coat=0.15,
+                      pattern="noise", color2=(0.055, 0.025, 0.012)),
+        buckle=material("Belt_Buckle", (0.80, 0.60, 0.26), 0.25, metal=1.0),
+        scabbard=material("Scabbard_Leather", (0.045, 0.020, 0.010), 0.42, bump=0.08, coat=0.2,
+                          pattern="noise", color2=(0.032, 0.014, 0.008)),
+        knit=material("Beanie_Knit", (0.030, 0.180, 0.190), 0.9, sheen=0.5, bump=0.25,
+                      pattern="weave", color2=(0.022, 0.140, 0.150)),
+        rib=material("Beanie_Rib", (0.026, 0.160, 0.170), 0.9, sheen=0.5, bump=0.35,
+                     pattern="weave", color2=(0.018, 0.120, 0.130)),
+        linen=material("Shirt_Linen", (0.56, 0.46, 0.31), 0.85, sheen=0.4, bump=0.06,
+                       pattern="weave", color2=(0.50, 0.41, 0.27)),
+        lace=material("Shirt_Lace", (0.09, 0.045, 0.02), 0.5),
+        dress=material("Dress_Wool", (0.10, 0.19, 0.075), 0.85, sheen=0.5, bump=0.06,
+                       pattern="weave", color2=(0.085, 0.16, 0.062)),
+        dress_band=material("Dress_Band", (0.62, 0.46, 0.16), 0.55, sheen=0.3, bump=0.08,
+                            pattern="weave", color2=(0.55, 0.40, 0.13)),
     )
 
 
@@ -567,6 +595,10 @@ def landmarks(fr):
     # inner knees nearly touch the midline in the rest pose, so skip the legs)
     crotch = S[(np.abs(S[:, 0]) < 0.012) & pelvis & (S[:, 2] > 0.3)]
     lm["crotch"] = float(crotch[:, 2].min())
+    # ... which is the top of the pelvis-weighted skin there: the crotch itself,
+    # the lowest point between the legs, is weighted to the thighs
+    between = S[(np.abs(S[:, 0]) < 0.004) & (S[:, 2] > 0.35) & (S[:, 2] < lm["crotch"] + 0.01)]
+    lm["crotch_low"] = float(between[:, 2].min()) if len(between) else lm["crotch"]
     lm["hip_joint"] = float(bone_std("mixamorig:LeftUpLeg").z)
     lm["ankle"] = float(bone_std("mixamorig:LeftFoot").z)
     lm["wrist_x"] = abs(float(bone_std("mixamorig:LeftHand").x))
@@ -577,6 +609,95 @@ def landmarks(fr):
     lm["back_y"] = float(np.median(back[:, 1])) if len(back) else -0.07
     log("landmarks (standing, world units): " + ", ".join(f"{k} {v:.4f}" for k, v in lm.items()))
     return lm
+
+
+# ================================================================== the body
+NIPPLE_R = 0.0034          # nipple radius, world units (~6 mm)
+NIPPLE_H = 0.0021          # how far it stands out (~3.5 mm)
+AREOLA_R = 0.0092          # areola radius (~16 mm)
+AREOLA_H = 0.0004          # its faint rise
+
+
+def build_nipples(fr, coll, mats, lm):
+    """Nipples on the base body: the mesh round each breast's apex is
+    refined (new vertices are appended, so the body keeps its vertex order,
+    weights and UVs), a nipple and a faintly raised areola are shaped into
+    it, and a point attribute "areola" (1 at the centre, 0 outside) darkens
+    the skin there in the body's skin material - a deeper shade of the same
+    skin tone. Runs once: a body that has the attribute is left alone."""
+    body = fr.body
+    me = body.data
+    if "areola" in me.attributes:
+        log("nipples: already there")
+        return None
+    U = 100.0
+    S = np.column_stack([fr.pts[:, 0] * 0.01, fr.pts[:, 1] * 0.01, (fr.pts[:, 2] - fr.sole) * 0.01])
+    apexes = []
+    for sgn in (1, -1):
+        m = (S[:, 0] * sgn > 0.02) & (S[:, 0] * sgn < 0.13) & (S[:, 2] > 0.68) & (S[:, 2] < 0.82)
+        idx = np.nonzero(m)[0]
+        i = idx[np.argmin(S[idx, 1])]                       # the most forward point
+        apexes.append(Vector(fr.pts[i]))
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    Ai = fr.A.inverted()
+    for _ in range(2):
+        near = set()
+        for f in bm.faces:
+            c = fr.A @ f.calc_center_median()
+            if min((c - a).length for a in apexes) < 0.028 * U:
+                near.add(f)
+        edges = {e for f in near for e in f.edges}
+        bmesh.ops.subdivide_edges(bm, edges=list(edges), cuts=1, use_grid_fill=True)
+    bm.verts.ensure_lookup_table()
+    bm.normal_update()
+    lay = []
+    for v in bm.verts:
+        p = fr.A @ v.co
+        a = min(apexes, key=lambda q: (p - q).length)
+        d = (p - a).length / U
+        if d > AREOLA_R * 1.25:
+            lay.append(0.0)
+            continue
+        # outward: forward and a little out from the chest's midline
+        n = Vector((0.25 * (1 if a.x > 0 else -1), -1.0, 0.1)).normalized()
+        h = NIPPLE_H * math.cos(0.5 * math.pi * min(d / NIPPLE_R, 1.0)) ** 2 \
+            + AREOLA_H * math.cos(0.5 * math.pi * min(d / AREOLA_R, 1.0)) ** 2
+        v.co = Ai @ (p + n * h * U)
+        t = min(max((AREOLA_R - d) / (0.25 * AREOLA_R), 0.0), 1.0)
+        lay.append(t * t * (3 - 2 * t))
+    bm.to_mesh(me)
+    bm.free()
+    at = me.attributes.new("areola", 'FLOAT', 'POINT')
+    at.data.foreach_set("value", np.array(lay, np.float32))
+    me.update()
+    # the skin material: a deeper, slightly rosier shade of the same skin
+    mat = bpy.data.materials["tripo_mat_bae24199"]
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    link = bsdf.inputs["Base Color"].links[0] if bsdf.inputs["Base Color"].links else None
+    if link is not None and nt.nodes.get("Areola_Mix") is None:
+        src = link.from_socket
+        att = nt.nodes.new("ShaderNodeAttribute")
+        att.name = "Areola_Attr"
+        att.attribute_type = 'GEOMETRY'
+        att.attribute_name = "areola"
+        att.location = (bsdf.location.x - 600, bsdf.location.y + 300)
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.name = "Areola_Mix"
+        mix.data_type = 'RGBA'
+        mix.blend_type = 'MULTIPLY'
+        mix.location = (bsdf.location.x - 300, bsdf.location.y + 250)
+        a_in = next(x for x in mix.inputs if x.name == "A" and x.type == 'RGBA')
+        b_in = next(x for x in mix.inputs if x.name == "B" and x.type == 'RGBA')
+        out = next(x for x in mix.outputs if x.name == "Result" and x.type == 'RGBA')
+        b_in.default_value = (0.66, 0.54, 0.52, 1.0)
+        nt.links.new(src, a_in)
+        nt.links.new(att.outputs["Fac"], mix.inputs["Factor"])
+        nt.links.new(out, bsdf.inputs["Base Color"])
+    log(f"nipples: {len(me.vertices)} body vertices; apexes at "
+        + ", ".join(str(tuple(round(c, 3) for c in fr.std(a))) for a in apexes))
+    return None
 
 
 # ================================================================== items
@@ -637,7 +758,7 @@ def build_caps(fr, coll, mats):
 
 
 def build_briefs(fr, coll, mats, lm):
-    c = lm["crotch"]
+    c = lm["crotch_low"]
 
     def keep(s, dom):
         if any(d.startswith(("mixamorig:LeftLeg", "mixamorig:RightLeg", "mixamorig:LeftFoot",
@@ -647,17 +768,19 @@ def build_briefs(fr, coll, mats, lm):
         if ax > 0.2:
             return False
         back = s.y > 0.0
-        top = c + (0.082 if back else 0.070) - 0.010 * min(ax / 0.1, 1.0)
+        # the waistband just below the hip bones, a little higher at the back
+        top = c + (0.098 if back else 0.086) - 0.010 * min(ax / 0.1, 1.0)
         if s.z > top:
             return False
-        # leg opening: from the inner thigh at the crotch up to the hip
-        lift = 0.62 if not back else 0.34
-        leg = c - 0.004 + max(0.0, ax - 0.012) * lift
+        # leg openings: from the inner thigh at the crotch up to the hip in
+        # front; at the back along the fold under the seat, which is covered
         if back:
-            leg -= 0.012 * min(max(s.y / 0.05, 0.0), 1.0)
+            leg = c - 0.010 + max(0.0, ax - 0.012) * 0.30 - 0.018 * min(max(s.y / 0.05, 0.0), 1.0)
+        else:
+            leg = c - 0.004 + max(0.0, ax - 0.012) * 0.62
         return s.z >= leg
 
-    bm = cut_shell(fr, "Briefs", keep, offset_mm=1.6, relax=8)
+    bm = cut_shell(fr, "Briefs", keep, offset_mm=2.4, relax=8)
     return shell_object(fr, coll, "Briefs", bm, [mats["briefs"]], 1.2)
 
 
@@ -717,12 +840,12 @@ def frame_matrix(origin, x, y, z):
     return M
 
 
-def build_bangle(fr, coll, mats, lm):
-    """A bangle round the right forearm just above the wrist, wide enough to sit
-    over a glove's cuff."""
+def build_bangle(fr, coll, mats, lm, side="Right", name="GoldBangle"):
+    """A bangle round the right (or left) forearm just above the wrist, wide
+    enough to sit over a glove's cuff."""
     B = fr.arm.data.bones
-    fa = B["mixamorig:RightForeArm"]
-    hd = B["mixamorig:RightHand"]
+    fa = B[f"mixamorig:{side}ForeArm"]
+    hd = B[f"mixamorig:{side}Hand"]
     axis = (hd.head_local - fa.head_local).normalized()
     centre = hd.head_local - axis * (0.036 * 100 / 1.0) * 0.5
     # the arm's radius there, from the body
@@ -744,10 +867,10 @@ def build_bangle(fr, coll, mats, lm):
     verts = [M @ p for p in v]
     # a flattened band: squash the tube along the arm
     verts = [centre + (p - centre) - axis * ((p - centre).dot(axis) * -0.8) for p in verts]
-    me = mesh_from("GoldBangle", verts, f)
+    me = mesh_from(name, verts, f)
     me.materials.append(mats["gold"])
     shade_smooth(me)
-    ob = new_object(fr, "GoldBangle", me, coll, groups={"mixamorig:RightForeArm": 1.0})
+    ob = new_object(fr, name, me, coll, groups={f"mixamorig:{side}ForeArm": 1.0})
     log(f"bangle: arm radius {arm_r / 100:.4f}, ring radius {R / 100:.4f} units")
     return ob
 
@@ -931,11 +1054,11 @@ def lathe(profile, n=32):
     return verts, faces
 
 
-def build_sword(fr, coll, mats, grips):
+def build_sword(fr, coll, mats, grips, key="r", name="Sword"):
     """A short arming sword, 0.39 units (66 cm) long. Modelled along +Z with
     the edges along X, then set in the right fist: the grip's centre on the
     fist's, the blade along the fist's blade axis, the edges fore and aft."""
-    g = grips["r"]
+    g = grips[key]
     U = 100.0                                   # armature units per world unit
     grip_r = max(min(g["radius"], 0.0085 * U), 0.0055 * U)
     parts = []
@@ -973,7 +1096,8 @@ def build_sword(fr, coll, mats, grips):
     edge = g["hdir"] - blade * g["hdir"].dot(blade)
     edge.normalize()
     M = frame_matrix(g["centre"], edge, blade.cross(edge), blade)
-    return assemble(fr, coll, "Sword", parts, mats, M, {"mixamorig:RightHand": 1.0})
+    side = "Right" if key == "r" else "Left"
+    return assemble(fr, coll, name, parts, mats, M, {f"mixamorig:{side}Hand": 1.0})
 
 
 def box(c, size):
@@ -1013,26 +1137,35 @@ def assemble(fr, coll, name, parts, mats, M, groups):
     return ob
 
 
-def build_shield(fr, coll, mats, grips, sk, ref, hands):
+# where the shield sits on the forearm: its centre this far from the elbow to
+# the wrist, lifted this far (units) off the back of the forearm; its radius
+SHIELD_ALONG = 0.55
+SHIELD_OUT = 0.068
+SHIELD_RADIUS = 0.13
+
+
+def build_shield(fr, coll, mats, grips, sk, ref, hands, key="l", name="RoundShield"):
     """A round shield, 0.26 units (44 cm) across, on the back of the left
     forearm in the carry pose, its face turned out from the body."""
     U = 100.0
     B = fr.arm.data.bones
-    fa, hd = B["mixamorig:LeftForeArm"], B["mixamorig:LeftHand"]
+    bside = "Left" if key == "l" else "Right"
+    fa, hd = B[f"mixamorig:{bside}ForeArm"], B[f"mixamorig:{bside}Hand"]
     # carry pose (the idle's) for the forearm and palm, back into the rest frame
     basis = dict(ref.basis)
-    SA.apply_ops(sk, basis, SA.arm_ops(sk, hands, "l", 2.5, 13.0, 77.0, SA.FIST["l"]))
+    SA.apply_ops(sk, basis, SA.arm_ops(sk, hands, key, 2.5, 13.0, 77.0, SA.FIST[key]))
     pose = sk.fk(basis)
-    fn = "mixamorig:LeftForeArm"
+    fn = f"mixamorig:{bside}ForeArm"
     to_rest = sk.rest[fn] @ pose[fn].inverted()
     e = pose[fn].translation
-    w = pose["mixamorig:LeftHand"].translation
-    Rh = pose["mixamorig:LeftHand"].to_3x3().normalized() @ sk.rest["mixamorig:LeftHand"].to_3x3().normalized().inverted()
-    palm = (Rh @ hands["l"]["palm"]).normalized()
+    hn = f"mixamorig:{bside}Hand"
+    w = pose[hn].translation
+    Rh = pose[hn].to_3x3().normalized() @ sk.rest[hn].to_3x3().normalized().inverted()
+    palm = (Rh @ hands[key]["palm"]).normalized()
     f = (w - e).normalized()
     out = -(palm - f * palm.dot(f)).normalized()       # the back of the forearm
-    R_disc = 0.13 * U
-    centre_p = e + (w - e) * 0.55 + out * (0.030 * U + 0.006 * U)
+    R_disc = SHIELD_RADIUS * U
+    centre_p = e + (w - e) * SHIELD_ALONG + out * (SHIELD_OUT * U)
     up = f                                               # the shield's own "up" along the forearm
     side = out.cross(up)
     Mp = frame_matrix(centre_p, side, up, out)            # disc in XY, face along +Z
@@ -1075,11 +1208,561 @@ def build_shield(fr, coll, mats, grips, sk, ref, hands):
         hv, hf = box(Vector((0, yy, 0.012 * U * (1 - (abs(yy) / R_disc) ** 2) + 0.001 * U)),
                      Vector((2 * math.sqrt(R_disc ** 2 - yy ** 2) * 0.98, 0.016 * U, 0.003 * U)))
         parts.append((hv, hf, "iron"))
-    return assemble(fr, coll, "RoundShield", parts, mats, M, {"mixamorig:LeftForeArm": 1.0})
+    return assemble(fr, coll, name, parts, mats, M, {f"mixamorig:{bside}ForeArm": 1.0})
+
+
+# ------------------------------------------------------------------ necklace
+def ring_on_body(fr, centre, zs, n, lift, reach=None):
+    """Points round the body at angle a (0 = straight ahead), height zs(a)
+    (armature units), found by casting out from the axis at `centre` (x, y),
+    each put `lift` out along the surface normal; plus those normals. Where
+    the surface is farther out than reach(a) (a shoulder's top, not the
+    neck), the point climbs until it is not."""
+    pts, nrms = [], []
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        d = Vector((math.sin(a), -math.cos(a), 0.0))
+        z = zs(a)
+        for _ in range(60):
+            # from the neck's axis outwards: the first surface is the neck's own
+            o = Vector((centre[0], centre[1], z))
+            hit, nrm, _i, _d = fr.bvh.ray_cast(o, d)
+            if hit is None or reach is None or (hit - o).length <= reach(a):
+                break
+            z += 0.25
+        if hit is None:
+            hit, nrm = o + d * 5.0, d
+        if nrm.dot(d) < 0:
+            nrm = -nrm
+        pts.append(hit + nrm * lift)
+        nrms.append(nrm)
+    return pts, nrms
+
+
+def smooth_loop(P, iters=6):
+    P = [p.copy() for p in P]
+    n = len(P)
+    for _ in range(iters):
+        P = [(P[i - 1] + P[i] * 2 + P[(i + 1) % n]) / 4 for i in range(n)]
+    return P
+
+
+def build_necklace(fr, coll, mats, lm):
+    """A gold chain lying round the base of the neck - low on the chest in
+    front, at the base of the neck behind - with a drop pendant on the
+    breastbone. Skinned to the skin under it."""
+    U = 100.0
+    B = fr.arm.data.bones
+    neck = B["mixamorig:Neck"].head_local
+    r_chain = 1.8 * MM
+    front_z, back_z = neck.z - 0.034 * U, neck.z + 0.004 * U
+    zs = lambda a: back_z + (front_z - back_z) * (0.5 + 0.5 * math.cos(a)) ** 1.5
+    reach = lambda a: (0.052 + 0.012 * abs(math.cos(a))) * U
+    P, N = ring_on_body(fr, (neck.x, neck.y - 0.004 * U), zs, 72, r_chain + 1.0 * MM, reach)
+    P = smooth_loop(P, 12)
+    # re-seat on the skin after smoothing
+    Q = []
+    for p in P:
+        loc, nrm, _i, d = fr.bvh.find_nearest(p)
+        out = (p - loc).normalized() if (p - loc).length > 1e-6 else Vector((0, -1, 0))
+        Q.append(loc + out * (r_chain + 1.0 * MM))
+    verts, faces = [], []
+    ring = 8
+    n = len(Q)
+    for i in range(n):
+        t = (Q[(i + 1) % n] - Q[i - 1]).normalized()
+        u = (Q[i] - Vector((neck.x, neck.y, Q[i].z))).normalized()
+        u = (u - t * u.dot(t)).normalized()
+        w = t.cross(u)
+        for j in range(ring):
+            b = 2 * math.pi * j / ring
+            verts.append(Q[i] + (u * math.cos(b) + w * math.sin(b)) * r_chain)
+    for i in range(n):
+        for j in range(ring):
+            a0, a1 = i * ring + j, i * ring + (j + 1) % ring
+            b0, b1 = ((i + 1) % n) * ring + j, ((i + 1) % n) * ring + (j + 1) % ring
+            faces.append((a0, a1, b1, b0))
+    # the pendant: a gold drop on the breastbone, below the front of the chain
+    front = min(Q, key=lambda q: q.z)
+    loc, nrm, _i, _d = fr.bvh.find_nearest(front - Vector((0, 0, 0.020 * U)))
+    if nrm.y > 0:
+        nrm = -nrm
+    c = loc + nrm * 3.2 * MM
+    up = Vector((0, 0, 1))
+    side = up.cross(nrm).normalized()
+    up = nrm.cross(side).normalized()
+    base = len(verts)
+    k = 20
+    for layer, (dz, sc) in enumerate(((-2.2 * MM, 0.75), (0.0, 1.0), (2.2 * MM, 0.75))):
+        for i in range(k):
+            b = 2 * math.pi * i / k
+            # a drop: round below, pointed at the top
+            rr = 0.0085 * U * sc * (1.0 - 0.45 * max(0.0, math.sin(b)) ** 3)
+            verts.append(c + side * math.cos(b) * rr * 0.72 + up * math.sin(b) * rr + nrm * dz)
+    for layer in range(2):
+        for i in range(k):
+            j = (i + 1) % k
+            a0, a1 = base + layer * k + i, base + layer * k + j
+            faces.append((a0, a1, a1 + k, a0 + k))
+    cb, cf = len(verts), len(verts) + 1
+    verts += [c - nrm * 2.2 * MM, c + nrm * 2.2 * MM]
+    for i in range(k):
+        j = (i + 1) % k
+        faces.append((base + j, base + i, cb))
+        faces.append((base + 2 * k + i, base + 2 * k + j, cf))
+    # a little bail joining the drop to the chain
+    bv, bf = torus(1.6 * MM, 0.5 * MM, 12, 6)
+    M = frame_matrix((front + c + up * 0.0085 * U) / 2, side, nrm, up)
+    base = len(verts)
+    verts += [M @ Matrix.Rotation(math.pi / 2, 4, 'X') @ p for p in bv]
+    faces += [tuple(i + base for i in fc) for fc in bf]
+    me = mesh_from("GoldNecklace", verts, faces)
+    me.materials.append(mats["gold"])
+    bmx = bmesh.new()
+    bmx.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bmx, faces=bmx.faces[:])
+    bmx.to_mesh(me)
+    bmx.free()
+    shade_smooth(me)
+    P = np.array([tuple(v.co) for v in me.vertices])
+    W = fr.weights_at(P)
+    keep = np.array([any(k in n for k in ("Spine", "Neck", "Shoulder")) for n in fr.wnames])
+    W[:, ~keep] = 0.0
+    W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
+    ob = new_object(fr, "GoldNecklace", me, coll, W=W, names=fr.wnames, preserve_volume=False)
+    log(f"necklace: chain of {n} links from z {min(q.z for q in Q) / U:.3f} to "
+        f"{max(q.z for q in Q) / U:.3f} (armature), pendant at {tuple(round(v / U, 3) for v in c)}")
+    return ob
+
+
+# ------------------------------------------------------------------ belt
+BELT_Z = (0.590, 0.611)       # standing height of its lower and upper edge in front (world units)
+BELT_BACK_RISE = 0.008        # ... raised this much at the back
+
+
+def build_belt(fr, coll, mats, lm):
+    """A leather belt round the hips at the jeans' waistband, with a brass
+    buckle in front: a band cut from the body's surface, smoothed into an
+    envelope standing well off the skin (outside the jeans and a shirt), and
+    skinned to the pelvis and spine only, so it stays a hoop."""
+    U = 100.0
+
+    def keep(s, dom):
+        if any(("Arm" in d or "Hand" in d) for d in dom):
+            return False
+        rise = BELT_BACK_RISE * min(max(s.y / 0.05, 0.0), 1.0)
+        return BELT_Z[0] + rise <= s.z <= BELT_Z[1] + rise
+
+    bm = cut_shell(fr, "LeatherBelt", keep, offset_mm=9.0, relax=10)
+    smooth_envelope(fr, bm, 9.0 * MM, steps=30)
+    me = bpy.data.meshes.new("LeatherBelt")
+    bm.to_mesh(me)
+    bm.free()
+    shade_smooth(me)
+    P = np.array([tuple(v.co) for v in me.vertices])
+    W = fr.weights_at(P)
+    keepb = np.array([n in ("mixamorig:Hips", "mixamorig:Spine") for n in fr.wnames])
+    W[:, ~keepb] = 0.0
+    W[W.sum(1) <= 1e-9, list(fr.wnames).index("mixamorig:Hips")] = 1.0
+    W /= W.sum(1, keepdims=True)
+    # the buckle: a brass frame in front, on the belt's surface
+    front = P[np.argmin(P[:, 1] + np.abs(P[:, 0]) * 0.5)]
+    zc = (P[:, 2].min() + P[:, 2].max()) / 2
+    c = Vector((0.0, float(front[1]) - 1.5 * MM, float(zc)))
+    parts = []
+    w, h, t, bar = 0.028 * U, 0.030 * U, 2.2 * MM, 0.0045 * U
+    for dx, dz, sx, sz in ((0, h / 2 - bar / 2, w, bar), (0, -h / 2 + bar / 2, w, bar),
+                           (w / 2 - bar / 2, 0, bar, h), (-w / 2 + bar / 2, 0, bar, h),
+                           (0, 0, bar * 0.6, h * 0.95)):
+        bv, bf = box(c + Vector((dx, 0, dz)), Vector((sx, t, sz)))
+        parts.append((bv, bf))
+    base = len(me.vertices)
+    bmx = bmesh.new()
+    bmx.from_mesh(me)
+    vs = []
+    for bv, bf in parts:
+        nv = [bmx.verts.new(p) for p in bv]
+        for fc in bf:
+            f = bmx.faces.new([nv[i] for i in fc])
+            f.material_index = 1
+            f.smooth = False
+        vs += bv
+    bmx.to_mesh(me)
+    bmx.free()
+    me.materials.append(mats["belt"])
+    me.materials.append(mats["buckle"])
+    W = np.vstack([W, np.tile(np.eye(len(fr.wnames))[list(fr.wnames).index("mixamorig:Hips")], (len(vs), 1))])
+    ob = new_object(fr, "LeatherBelt", me, coll, W=W, names=fr.wnames, preserve_volume=False)
+    sol = ob.modifiers.new("Thickness", 'SOLIDIFY')
+    sol.thickness = 3.0 * MM
+    sol.offset = 1.0
+    sol.use_rim = True
+    log(f"belt: {len(me.vertices)} verts, {P[:, 2].min() / U:.3f}..{P[:, 2].max() / U:.3f} (armature z)")
+    return ob
+
+
+# ------------------------------------------------------------------ scabbards
+SCABBARD_TILT = 28.0          # degrees the scabbard's tip swings back from straight down
+SCABBARD_SPLAY = 7.0          # ... and out, clear of the thigh
+
+
+def build_scabbard(fr, coll, mats, lm, sgn=1.0, name="Scabbard_LeftHip"):
+    """A leather scabbard for the arming sword, hung from the belt on the left
+    hip (sgn 1; -1 the right): brass locket at the throat and chape at the tip,
+    a strap up to the belt; the tip swung back and out so a stride clears it.
+    Rigid on the pelvis."""
+    U = 100.0
+    rise = BELT_BACK_RISE
+    z_belt = fr.sole + (BELT_Z[0] + 0.3 * rise) * U
+    # where the belt's lower edge is at the side of the hip, a little behind
+    a = math.radians(100.0) * sgn
+    d = Vector((math.sin(a), -math.cos(a), 0.0))
+    hit, nrm, _i, _d = fr.bvh.ray_cast(Vector((0, 0.01 * U, z_belt)) + d * 30.0, -d)
+    top = hit + d * (0.024 * U)
+    L = 0.335 * U
+    axis = Vector((0, 0, -1))
+    axis = Matrix.Rotation(math.radians(SCABBARD_TILT), 3, 'X') @ axis        # tip back (+Y)
+    axis = Matrix.Rotation(math.radians(-SCABBARD_SPLAY * sgn), 3, 'Y') @ axis
+    axis.normalize()
+    # flat side faces out from the hip
+    flat = d - axis * d.dot(axis)
+    flat.normalize()
+    wide = axis.cross(flat).normalized()
+    M = frame_matrix(top, wide, flat, -axis)          # local +Z runs up the scabbard
+    parts = []
+    # body: an elliptical tube tapering to the tip, local z from -L (tip) to 0 (throat)
+    ring, rows = 16, 14
+    v, f = [], []
+    for k in range(rows + 1):
+        u = k / rows                                  # 0 throat .. 1 tip
+        z = -L * u
+        ww = (0.0135 * U) * (1.0 - 0.68 * u) + 0.002 * U
+        tt = (0.0052 * U) * (1.0 - 0.45 * u)
+        for i in range(ring):
+            b = 2 * math.pi * i / ring
+            v.append(Vector((ww * math.cos(b), tt * math.sin(b), z)))
+    for k in range(rows):
+        for i in range(ring):
+            j = (i + 1) % ring
+            f.append((k * ring + i, k * ring + j, (k + 1) * ring + j, (k + 1) * ring + i))
+    tip = len(v)
+    v.append(Vector((0, 0, -L - 0.006 * U)))
+    for i in range(ring):
+        f.append(((rows) * ring + i, (rows) * ring + (i + 1) % ring, tip))
+    parts.append((v, f, "scabbard"))
+    # locket and chape: brass bands
+    for z0, z1, gr in ((-0.004 * U, 0.004 * U, 1.18), (-L - 0.002 * U, -L + 0.040 * U, 1.15)):
+        bv, bf = [], []
+        for k, z in enumerate((z0, z1)):
+            u = min(max(-z / L, 0.0), 1.0)
+            ww = ((0.0135 * U) * (1.0 - 0.68 * u) + 0.002 * U) * gr
+            tt = ((0.0052 * U) * (1.0 - 0.45 * u)) * gr
+            for i in range(ring):
+                b = 2 * math.pi * i / ring
+                bv.append(Vector((ww * math.cos(b), tt * math.sin(b), z)))
+        for i in range(ring):
+            j = (i + 1) % ring
+            bf.append((i, j, ring + j, ring + i))
+        parts.append((bv, bf, "buckle"))
+    # a strap from the locket up to the belt
+    sv, sf = box(Vector((0, 0, 0.018 * U)), Vector((0.012 * U, 0.003 * U, 0.036 * U)))
+    parts.append((sv, sf, "belt"))
+    ob = assemble(fr, coll, name, parts, mats, M, {"mixamorig:Hips": 1.0})
+    log(f"scabbard {name}: throat at {tuple(round(c, 3) for c in fr.std(top))}, "
+        f"tip {tuple(round(c, 3) for c in fr.std(top + axis * L))}")
+    return ob
+
+
+# ------------------------------------------------------------------ beanie
+BEANIE_RIM = (0.935, 0.030)   # rim height (standing) at the sides, and how much higher in front / lower behind
+BEANIE_OFFSET = 8.0           # mm over the scalp: room for the hair pressed under it
+
+
+def build_beanie(fr, coll, mats, lm):
+    """A knitted beanie: a shell over the skull from the middle of the
+    forehead, above the ears, to the back of the head, standing
+    BEANIE_OFFSET off the scalp (the beanie hair styles lie in that room),
+    with a little slouch at the back of the crown and a folded, ribbed cuff."""
+    U = 100.0
+    head = fr.arm.data.bones["mixamorig:Head"]
+    cx, cy = head.head_local.x, head.head_local.y
+
+    def rim(s):
+        a = math.atan2(s.x * 100 - cx, -(s.y * 100 - cy))       # 0 = forward
+        return BEANIE_RIM[0] + BEANIE_RIM[1] * math.cos(a)
+
+    def keep(s, dom):
+        return all(d == "mixamorig:Head" for d in dom) and s.z >= rim(s)
+
+    bm = cut_shell(fr, "Beanie", keep, offset_mm=BEANIE_OFFSET, relax=10)
+    smooth_envelope(fr, bm, BEANIE_OFFSET * MM, steps=40)
+    top = max(v.co.z for v in bm.verts)
+    zr = min(v.co.z for v in bm.verts)
+    cuff = []
+    for v in bm.verts:
+        s = fr.std(v.co)
+        up = v.co.z - zr
+        # the slouch: the crown's back eased out and down a little
+        back = min(max((v.co.y - cy) / 6.0, 0.0), 1.0)
+        crown = min(max((v.co.z - (top - 0.06 * U)) / (0.06 * U), 0.0), 1.0)
+        c = Vector((cx, cy, zr + 0.02 * U))
+        out = (v.co - c).normalized()
+        v.co += out * (4.0 * MM * back * crown) + Vector((0, 2.0 * MM, -1.5 * MM)) * back * crown
+        # the folded cuff: the lowest band, pushed out a little
+        if (s.z - rim(s)) < 0.020:
+            v.co += out * 2.5 * MM
+            cuff.append(v.index)
+    me = bpy.data.meshes.new("Beanie")
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(mats["knit"])
+    me.materials.append(mats["rib"])
+    cs = set(cuff)
+    for p in me.polygons:
+        if sum(1 for i in p.vertices if i in cs) >= len(p.vertices) - 1:
+            p.material_index = 1
+    shade_smooth(me)
+    ob = new_object(fr, "Beanie", me, coll, groups={"mixamorig:Head": 1.0}, preserve_volume=False)
+    sol = ob.modifiers.new("Thickness", 'SOLIDIFY')
+    sol.thickness = 3.0 * MM
+    sol.offset = 1.0
+    sol.use_rim = True
+    sub = ob.modifiers.new("Subdivision", 'SUBSURF')
+    sub.levels = 1
+    sub.render_levels = 1
+    ob.modifiers.move(len(ob.modifiers) - 1, 1)
+    log(f"beanie: {len(me.vertices)} verts, rim {zr / U:.3f}, top {top / U:.3f} (armature z)")
+    return ob
+
+
+# ------------------------------------------------------------------ tunic and dress
+NECK_V = (0.752, 0.842, 0.034)   # V-neck: bottom height, top height, half-width at the top (standing)
+
+
+def garment_top(fr, name, hem, sleeve_end=0.90, off_mm=9.0):
+    """A loose top cut from the body: from a V neckline (laced shut in front)
+    down to `hem` (standing height), long sleeves to `sleeve_end` of the
+    forearm, smoothed into an envelope off_mm off the skin, a little looser
+    down the sleeves. Returns the bmesh (armature space)."""
+    B = fr.arm.data.bones
+    neck = B["mixamorig:Neck"].head_local
+    arms = {}
+    for side in ("Left", "Right"):
+        e, w = B[f"mixamorig:{side}ForeArm"].head_local, B[f"mixamorig:{side}Hand"].head_local
+        arms[side] = (e, w)
+    z_neck = (neck.z - fr.sole) / 100.0
+    v_lo, v_hi, v_w = NECK_V
+
+    def keep(s, dom):
+        if any(d.startswith(("mixamorig:Head", "mixamorig:LeftHand", "mixamorig:RightHand",
+                             "mixamorig:LeftLeg", "mixamorig:RightLeg", "mixamorig:LeftFoot",
+                             "mixamorig:RightFoot", "mixamorig:LeftToe", "mixamorig:RightToe"))
+               or d in ("jaw",) or d.startswith(("lip", "cheek", "nostril", "brow", "lid", "eye"))
+               for d in dom):
+            return False
+        if s.z < hem:
+            return False
+        # the neckline: round the base of the neck (its skin is the neck's)
+        if any(d.startswith("mixamorig:Neck") for d in dom) or s.z > z_neck + 0.006:
+            return False
+        # the V in front
+        if s.y < 0.012 and s.z > v_lo:
+            half = v_w * (s.z - v_lo) / (v_hi - v_lo)
+            if abs(s.x) < half:
+                return False
+        # the sleeves end short of the wrist
+        for side, (e, w) in arms.items():
+            if any(d.startswith(f"mixamorig:{side}ForeArm") for d in dom):
+                p = fr.arm_pt(s)
+                t = (p - e).dot(w - e) / max((w - e).length_squared, 1e-9)
+                if t > sleeve_end:
+                    return False
+        return True
+
+    bm = cut_shell(fr, name, keep, offset_mm=off_mm, relax=10)
+    smooth_envelope(fr, bm, off_mm * MM, steps=36, extra={"Arm": (off_mm + 3.0) * MM,
+                                                          "ForeArm": (off_mm + 8.0) * MM})
+    return bm
+
+
+def neck_loop(bm):
+    """The boundary loop of the neck opening (the highest one)."""
+    loops = boundary_loops(bm)
+    return max(loops, key=lambda L: sum(v.co.z for v in L) / len(L))
+
+
+def lacing(fr, bm, name, coll, mats, n=5):
+    """A cord laced criss-cross over the V: eyelets up both of its edges."""
+    loop = neck_loop(bm)
+    pts = [v.co.copy() for v in loop]
+    v_lo = fr.arm_pt(Vector((0, 0, NECK_V[0]))).z
+    v_hi = fr.arm_pt(Vector((0, 0, NECK_V[1]))).z
+    front = [p for p in pts if p.y < min(q.y for q in pts) + 4.0]
+    sides = {}
+    for sgn in (1, -1):
+        edge = sorted([p for p in front if p.x * sgn > 0.05], key=lambda p: p.z)
+        sides[sgn] = edge
+    eyelets = {1: [], -1: []}
+    for i in range(n):
+        z = v_lo + (v_hi - v_lo) * (0.12 + 0.76 * i / (n - 1))
+        for sgn, edge in sides.items():
+            if not edge:
+                continue
+            q = min(edge, key=lambda p: abs(p.z - z))
+            eyelets[sgn].append(Vector((q.x - sgn * 0.25, q.y - 0.12, z)))
+    path_a, path_b = [], []
+    for i in range(min(len(eyelets[1]), len(eyelets[-1]))):
+        a, b = (eyelets[1][i], eyelets[-1][i]) if i % 2 == 0 else (eyelets[-1][i], eyelets[1][i])
+        path_a.append(a)
+        path_b.append(b)
+    verts, faces = [], []
+    for path in (path_a, path_b):
+        for k in range(len(path) - 1):
+            tv, tf = [], []
+            p0, p1 = path[k], path[k + 1]
+            d = (p1 - p0).normalized()
+            u = d.cross(Vector((0, -1, 0))).normalized()
+            w = d.cross(u)
+            ring = 6
+            base = len(verts)
+            for j, p in enumerate((p0, p1)):
+                for r in range(ring):
+                    b = 2 * math.pi * r / ring
+                    verts.append(p + (u * math.cos(b) + w * math.sin(b)) * 1.6 * MM)
+            for r in range(ring):
+                faces.append((base + r, base + (r + 1) % ring, base + ring + (r + 1) % ring, base + ring + r))
+    if not verts:
+        return None
+    me = mesh_from(name, verts, faces)
+    me.materials.append(mats["lace"])
+    shade_smooth(me)
+    P = np.array([tuple(v.co) for v in me.vertices])
+    W = fr.weights_at(P)
+    keepb = np.array([("Spine" in n or "Neck" in n) for n in fr.wnames])
+    W[:, ~keepb] = 0.0
+    W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
+    return new_object(fr, name, me, coll, W=W, names=fr.wnames, preserve_volume=False)
+
+
+def cloth_object(fr, coll, name, bm, mats, mat_of=None, thickness_mm=1.6):
+    """A garment ready for the cloth solver: skinned like the skin under it,
+    subdivided, given thickness (the solver and its cache go before the
+    subdivision, feminine_model_cloth_bake.py puts them there)."""
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for m in mats:
+        me.materials.append(m)
+    if mat_of is not None:
+        for p in me.polygons:
+            p.material_index = mat_of(p)
+    shade_smooth(me)
+    P = np.array([tuple(v.co) for v in me.vertices])
+    W = fr.weights_at(P)
+    ob = new_object(fr, name, me, coll, W=W, names=fr.wnames)
+    sub = ob.modifiers.new("Subdivision", 'SUBSURF')
+    sub.levels = 1
+    sub.render_levels = 1
+    sol = ob.modifiers.new("Solidify", 'SOLIDIFY')
+    sol.thickness = thickness_mm * MM
+    sol.offset = 0.0
+    sol.use_rim = True
+    return ob
+
+
+def build_tunic(fr, coll, mats, lm):
+    """A plain linen shirt in the medieval way: long loose sleeves, a hem over
+    the hips, a V at the throat laced shut with a leather cord.
+    Cloth-simulated per action like the jeans (feminine_model_cloth_bake.py)."""
+    bm = garment_top(fr, "LacedShirt", hem=0.555)
+    lace = lacing(fr, bm, "LacedShirt_Lace", coll, mats)
+    ob = cloth_object(fr, coll, "LacedShirt", bm, [mats["linen"]])
+    log(f"laced shirt: {len(ob.data.vertices)} verts" + (", lacing" if lace else ""))
+    return ob
+
+
+DRESS_HEM = 0.19          # standing height of the skirt's hem (mid-calf)
+DRESS_FLARE = 0.105       # how much wider (radius, world units) the hem is than the hips
+
+
+def build_dress(fr, coll, mats, lm):
+    """A long dress: the laced bodice and sleeves of the shirt down to the
+    hips, and from there a flared skirt to mid-calf with a contrasting band
+    at the hem. Cloth-simulated per action; the skirt hangs free."""
+    U = 100.0
+    bm = garment_top(fr, "LacedDress", hem=0.600)
+    lace = lacing(fr, bm, "LacedDress_Lace", coll, mats)
+    loops = boundary_loops(bm)
+    hem = min(loops, key=lambda L: sum(v.co.z for v in L) / len(L))
+    cx = sum(v.co.x for v in hem) / len(hem)
+    cy = sum(v.co.y for v in hem) / len(hem)
+    z0 = sum(v.co.z for v in hem) / len(hem)
+    z1 = fr.sole + DRESS_HEM * U
+    rows = 18
+    prev = hem
+    band = []
+    for k in range(1, rows + 1):
+        t = k / rows
+        ring = []
+        for v in hem:
+            d = Vector((v.co.x - cx, v.co.y - cy, 0.0))
+            r = d.length
+            d.normalize()
+            # an A-line: out fast over the seat, then straight down
+            rr = r + DRESS_FLARE * U * (1.0 - (1.0 - t) ** 1.6)
+            z = v.co.z + (z1 - z0) * t
+            ring.append(bm.verts.new(Vector((cx, cy, 0.0)) + d * rr + Vector((0, 0, z))))
+        n = len(hem)
+        for i in range(n):
+            j = (i + 1) % n
+            f = bm.faces.new((prev[i], prev[j], ring[j], ring[i]))
+            if k > rows - 2:
+                band.append(f)
+        prev = ring
+    for f in band:
+        f.material_index = 1
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    skirt = {v.index for v in bm.verts if v.co.z < z0 - 0.5}
+    ob = cloth_object(fr, coll, "LacedDress", bm, [mats["dress"], mats["dress_band"]])
+    # the skirt hangs from the pelvis: skinned to the hips alone (the cloth
+    # solver moves it round the legs), not to the thighs under it
+    names = [g.name for g in ob.vertex_groups]
+    hips = ob.vertex_groups.get("mixamorig:Hips") or ob.vertex_groups.new(name="mixamorig:Hips")
+    for g in list(ob.vertex_groups):
+        if g != hips:
+            g.remove(list(skirt))
+    hips.add(list(skirt), 1.0, 'REPLACE')
+    log(f"dress: {len(ob.data.vertices)} verts, skirt of {rows} rows x {len(hem)} to {DRESS_HEM} m"
+        + (", lacing" if lace else ""))
+    return ob
 
 
 # ------------------------------------------------------------------ cape
 CAPE_ROWS, CAPE_COLS = 22, 26
+CAPE_BONE = "cape_swing"
+
+
+def cape_bone(fr, head, length):
+    """The bone the cape hangs from below its collar: at the back of the neck,
+    pointing down the back, a child of the upper spine."""
+    arm = fr.arm
+    bpy.context.view_layer.objects.active = arm
+    for o in bpy.context.view_layer.objects:
+        o.select_set(o == arm)
+    was_hidden = arm.hide_viewport
+    arm.hide_viewport = False
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = arm.data.edit_bones
+    b = eb.get(CAPE_BONE) or eb.new(CAPE_BONE)
+    b.head = head
+    b.tail = head + Vector((0.0, 0.0, -max(length, 5.0)))
+    b.roll = 0.0
+    b.parent = eb["mixamorig:Spine2"]
+    b.use_connect = False
+    b.use_deform = True
+    bpy.ops.object.mode_set(mode='OBJECT')
+    arm.hide_viewport = was_hidden
+    log(f"cape bone at {tuple(round(c / 100, 3) for c in head)}")
 
 
 def build_cape(fr, coll, mats, lm):
@@ -1141,6 +1824,23 @@ def build_cape(fr, coll, mats, lm):
         if u < 0.02:
             W[i, ic["mixamorig:Neck"]] = 0.25
     ob = new_object(fr, "Cape", me, coll, W=W, names=fr.wnames, preserve_volume=False)
+    # below the collar the cape hangs from a bone of its own, which the actions
+    # swing back as the character goes faster (feminine_model_sprite_actions.py)
+    cape_bone(fr, Vector((0.0, (sum(v.y for v in verts[:cols]) / cols), top_z)), (top_z - bottom_z))
+    swing = ob.vertex_groups.new(name=CAPE_BONE)
+    for i in range(len(verts)):
+        u = (i // cols) / (rows - 1)
+        k = min(max((u - 0.03) / 0.10, 0.0), 1.0)
+        k = k * k * (3 - 2 * k)
+        if k <= 0:
+            continue
+        for g in ob.vertex_groups:
+            if g.name in ("mixamorig:Spine2", "mixamorig:Neck"):
+                try:
+                    g.add([i], g.weight(i) * (1 - k), 'REPLACE')
+                except RuntimeError:
+                    pass
+        swing.add([i], k, 'REPLACE')
     g = ob.vertex_groups.new(name="Cape_Pin")
     for i, w in enumerate(pin):
         if w > 0:
@@ -1173,6 +1873,10 @@ def main():
     for key in ITEMS:
         if only and key not in only:
             continue
+        if key == "nipples":
+            build_nipples(fr, None, mats, lm)
+            fr = Frames()                     # the body has more vertices now
+            continue
         coll = collection_for(key)
         if key == "caps":
             build_caps(fr, coll, mats)
@@ -1190,14 +1894,34 @@ def main():
             build_sunhat(fr, coll, mats, lm)
         elif key == "cape":
             build_cape(fr, coll, mats, lm)
-        elif key in ("sword", "shield"):
+        elif key == "bangle_l":
+            build_bangle(fr, coll, mats, lm, side="Left", name="GoldBangle_L")
+        elif key == "necklace":
+            build_necklace(fr, coll, mats, lm)
+        elif key == "belt":
+            build_belt(fr, coll, mats, lm)
+        elif key == "sheath_l":
+            build_scabbard(fr, coll, mats, lm, 1.0, "Scabbard_LeftHip")
+        elif key == "sheath_r":
+            build_scabbard(fr, coll, mats, lm, -1.0, "Scabbard_RightHip")
+        elif key == "beanie":
+            build_beanie(fr, coll, mats, lm)
+        elif key == "tunic":
+            build_tunic(fr, coll, mats, lm)
+        elif key == "dress":
+            build_dress(fr, coll, mats, lm)
+        elif key in ("sword", "shield", "sword_l", "shield_r"):
             if grips is None:
                 grips, sk, ref, hands = posed_grip(fr)
                 hands = SA.solve_hand_frames(sk, ref, hands)
             if key == "sword":
                 build_sword(fr, coll, mats, grips)
-            else:
+            elif key == "sword_l":
+                build_sword(fr, coll, mats, grips, key="l", name="Sword_L")
+            elif key == "shield":
                 build_shield(fr, coll, mats, grips, sk, ref, hands)
+            else:
+                build_shield(fr, coll, mats, grips, sk, ref, hands, key="r", name="RoundShield_R")
     if out:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(out), compress=True)
         log("saved", out)

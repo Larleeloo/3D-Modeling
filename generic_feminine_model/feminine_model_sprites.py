@@ -66,17 +66,33 @@ BODY = SA.MESH_NAME
 MARGIN_PX = 8
 
 # ------------------------------------------------------------------ the items
-FACE = ["Body_Caps", "Brows_Arched"]
+FACE = ["Body_Caps"]
+HAIR_STYLES = [("long_waves", "A_LongWaves", "LongWaves"), ("bob", "B_Bob", "Bob"),
+               ("ponytail", "C_Ponytail", "Ponytail"), ("pixie", "D_Pixie", "Pixie"),
+               ("braids", "E_Braids", "Braids"), ("curls", "F_Curls", "Curls"),
+               ("crew_cut", "G_CrewCut", "CrewCut"), ("side_part", "H_SidePart", "SidePart"),
+               ("undercut", "I_Undercut", "Undercut"), ("beanie_long", "J_BeanieLong", "BeanieLong"),
+               ("beanie_short", "K_BeanieShort", "BeanieShort")]
+HAIR_TIES = {"Ponytail": ["HairTie_Ponytail"],
+             "Braids": ["HairTie_Braid.L", "HairTie_BraidTop.L", "HairTie_Braid.R", "HairTie_BraidTop.R"]}
 ITEMS = {
-    # slot/item: objects shown; collections to switch on (hair colour)
-    "body/feminine": dict(objects=[BODY, "Body_Caps", "Brows_Arched"]),
+    # slot/item: objects shown; collections to switch on (hair style and colour);
+    # holdouts: another item of a slot to cut this one against than the slot's first
+    "body/feminine": dict(objects=[BODY, "Body_Caps"]),
     "underwear/cotton_briefs": dict(objects=["Briefs"]),
     "bra/leather_bralette": dict(objects=["Bralette"]),
     "shoes/leather_ankle_boots": dict(objects=["AnkleBoots"]),
     "pants/denim_jeans": dict(objects=["Pants_ClothSim"]),
     "shirt/plaid_flannel": dict(objects=["Shirt_ClothSim"]),
+    "shirt/laced_shirt": dict(objects=["LacedShirt", "LacedShirt_Lace"]),
+    "shirt/laced_dress": dict(objects=["LacedDress", "LacedDress_Lace"]),
+    "belt/leather_belt": dict(objects=["LeatherBelt"]),
+    "necklace/gold_pendant": dict(objects=["GoldNecklace"]),
     "gloves/black_leather": dict(objects=["Gloves"]),
     "wristwear/gold_bangle": dict(objects=["GoldBangle"]),
+    "wristwear_left/gold_bangle": dict(objects=["GoldBangle_L"]),
+    "sheath/sword_left_hip": dict(objects=["Scabbard_LeftHip"]),
+    "sheath/sword_right_hip": dict(objects=["Scabbard_RightHip"]),
     "ears/round": dict(objects=["Ears_Round"]),
     "ears/pointed": dict(objects=["Ears_Pointed"]),
     "ears/elven": dict(objects=["Ears_Elven"]),
@@ -87,18 +103,32 @@ ITEMS = {
     "eyes/hazel": dict(objects=["Eye_Hazel.L", "Eye_Hazel.R"]),
     "eyes/ice_blue": dict(objects=["Eye_IceBlue.L", "Eye_IceBlue.R"]),
     "eyes/amber_slit": dict(objects=["Eye_AmberSlit.L", "Eye_AmberSlit.R"]),
+    "eyebrows/arched": dict(objects=["Brows_Arched"]),
+    "eyebrows/soft": dict(objects=["Brows_Soft"]),
+    "eyebrows/thin": dict(objects=["Brows_Thin"]),
+    "makeup/noir": dict(objects=["Makeup_Noir"], collections=["Makeup_A_Noir"]),
+    "makeup/rose": dict(objects=["Makeup_Rose"], collections=["Makeup_B_Rose"]),
+    "makeup/plum": dict(objects=["Makeup_Plum"], collections=["Makeup_C_Plum"]),
     "mouth/full": dict(objects=["Mouth_Full", "Teeth_Upper_Full", "Teeth_Lower_Full", "Tongue_Full"]),
     "mouth/wide": dict(objects=["Mouth_Wide", "Teeth_Upper_Wide", "Teeth_Lower_Wide", "Tongue_Wide"]),
     "mouth/heart": dict(objects=["Mouth_Heart", "Teeth_Upper_Heart", "Teeth_Lower_Heart", "Tongue_Heart"]),
-    "hair/long_waves_brown": dict(objects=["Hair_LongWaves", "HairBase_LongWaves", "HairCap_LongWaves"],
-                                  collections=["Hair_A_LongWaves", "HairColor_01_Brown"]),
+}
+for _item, _coll, _name in HAIR_STYLES:
+    ITEMS[f"hair/{_item}"] = dict(
+        objects=[f"Hair_{_name}", f"HairBase_{_name}", f"HairCap_{_name}"] + HAIR_TIES.get(_name, []),
+        collections=[f"Hair_{_coll}", "HairColor_01_Brown"])
+ITEMS.update({
     "hat/straw_sun_hat": dict(objects=["SunHat"]),
+    "hat/beanie": dict(objects=["Beanie"], holdouts={"hair": "hair/beanie_long"}),
     "other/wool_mantle": dict(objects=["Cape"]),
     "carry_left/round_shield": dict(objects=["RoundShield"]),
+    "carry_left/sword": dict(objects=["Sword_L"]),
     "carry_right/sword": dict(objects=["Sword"]),
-}
-SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "gloves", "wristwear", "ears",
-         "earrings", "nose", "eyes", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
+    "carry_right/round_shield": dict(objects=["RoundShield_R"]),
+})
+SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves",
+         "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
+         "makeup", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
 # the outfit the holdouts are cut against: the first item of every slot above
 REFERENCE = {}
 for key in ITEMS:
@@ -108,25 +138,28 @@ for key in ITEMS:
 # garments are held out by the body only (so a shirt swapped for another does
 # not leave holes in the layers above it); what hangs or is carried outside
 # the clothes is held out by everything worn under it
-FACE_SLOTS = ["ears", "earrings", "nose", "eyes", "mouth"]
+FACE_SLOTS = ["ears", "earrings", "nose", "eyes", "eyebrows", "makeup", "mouth"]
+WORN = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves",
+        "wristwear", "wristwear_left"]
 HOLDOUT = {
     "body": [],
     "underwear": ["body"], "bra": ["body"], "shoes": ["body"], "pants": ["body", "shoes"],
-    "shirt": ["body", "pants"], "gloves": ["body"], "wristwear": ["body", "gloves"],
+    "shirt": ["body", "pants"], "belt": ["body"], "necklace": ["body", "bra", "shirt"],
+    "gloves": ["body"], "wristwear": ["body", "gloves"], "wristwear_left": ["body", "gloves"],
+    "sheath": WORN,
     "ears": ["body"], "earrings": ["body", "ears"], "nose": ["body"], "eyes": ["body"],
-    "mouth": ["body"],
-    "hair": ["body", "bra", "shirt", "gloves", "wristwear"] + FACE_SLOTS,
+    "eyebrows": ["body"], "makeup": ["body"], "mouth": ["body"],
+    "hair": ["body", "bra", "shirt", "necklace", "gloves", "wristwear", "wristwear_left"] + FACE_SLOTS,
     "hat": ["body", "hair"] + FACE_SLOTS,
-    "other": ["body", "underwear", "bra", "shoes", "pants", "shirt", "gloves", "wristwear", "hair",
-              "hat"] + FACE_SLOTS,
-    "carry_left": ["body", "underwear", "bra", "shoes", "pants", "shirt", "gloves", "wristwear",
-                   "hair", "hat", "other"] + FACE_SLOTS,
-    "carry_right": ["body", "underwear", "bra", "shoes", "pants", "shirt", "gloves", "wristwear",
-                    "hair", "hat", "other", "carry_left"] + FACE_SLOTS,
+    "other": WORN + ["sheath", "hair", "hat"] + FACE_SLOTS,
+    "carry_left": WORN + ["sheath", "hair", "hat", "other"] + FACE_SLOTS,
+    "carry_right": WORN + ["sheath", "hair", "hat", "other", "carry_left"] + FACE_SLOTS,
 }
+# per item: the garments that are not cut against a slot's first item
+HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"]}
 # the caps that close the face's cuts must not hide the parts that fill them
 NOT_HOLDOUT_FOR = {"Body_Caps": set(FACE_SLOTS) - {"earrings"}}
-CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "Cape"}
+CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"}
 
 # frames per row of a sheet: a full grid, never an empty cell
 COLS = {60: 10, 28: 7, 30: 6, 20: 5, 16: 4, 27: 9, 18: 6, 24: 6}
@@ -151,14 +184,20 @@ def lc_find(lc, name):
     return None
 
 
+def holdout_items(key):
+    """The items (one per slot) that can stand in front of `key`."""
+    slot = key.split("/")[0]
+    over = ITEMS[key].get("holdouts", {})
+    return [over.get(s, REFERENCE[s]) for s in HOLDOUT_ITEM.get(key, HOLDOUT[slot])]
+
+
 def setup_visibility(key):
     """The item's objects render; the holdouts render as holdout; everything
     else is out of the render (and, where it can be, out of evaluation)."""
     slot = key.split("/")[0]
     show = set(objects_of(key))
     hold = set()
-    for s in HOLDOUT[slot]:
-        ref = REFERENCE[s]
+    for ref in holdout_items(key):
         for ob in objects_of(ref):
             if slot in NOT_HOLDOUT_FOR.get(ob.name, ()):
                 continue
@@ -167,8 +206,8 @@ def setup_visibility(key):
     # collections the item needs switched on (hair styles and colours are
     # collections whose checkboxes drive the shading)
     want_coll = set(ITEMS[key].get("collections", []))
-    for s in HOLDOUT[slot]:
-        want_coll |= set(ITEMS[REFERENCE[s]].get("collections", []))
+    for ref in holdout_items(key):
+        want_coll |= set(ITEMS[ref].get("collections", []))
     for grp in ("Hairstyles", "HairColors"):
         lc = lc_find(vl.layer_collection, grp)
         if lc is None:
@@ -186,7 +225,11 @@ def setup_visibility(key):
                 ch.exclude = False
     mk = lc_find(vl.layer_collection, "Makeup")
     if mk is not None:
-        mk.exclude = True
+        # makeup is a slot of its own now: only its item's collection is on
+        # (the collections also drive the mouths' lipstick, which stays off)
+        mk.exclude = not any(c.startswith("Makeup_") for c in want_coll)
+        for ch in mk.children:
+            ch.exclude = ch.name not in want_coll
     needed = show | hold
     for ob in bpy.data.objects:
         if ob.type in {'MESH', 'CURVES', 'CURVE', 'SURFACE', 'META', 'FONT', 'VOLUME'}:
