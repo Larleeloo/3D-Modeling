@@ -1,68 +1,132 @@
 GIMP Palette
 Name: Larson's Game pixel art
-Columns: 8
+Columns: 16
 #
-168 131  92	fill 0
-140   0  52	fill 1
- 43  43  90	fill 2
-160  88  92	fill 3
-255 222 130	fill 4
-188  33  59	fill 5
-102  33  29	fill 6
- 64  77 140	fill 7
- 74  28   0	fill 8
-135  73  46	fill 9
- 48  70 104	fill 10
- 34   2   0	fill 11
- 89  42   8	fill 12
-239 166  49	fill 13
-163 104  61	fill 14
-193 148 113	fill 15
-255 255 255	fill 16
-204 160  86	fill 17
-130  87  52	fill 18
-237 238 242	fill 19
-208 177 242	fill 20
-103 103 106	fill 21
-170 168 174	fill 22
-151 137 208	fill 23
-249 201 255	fill 24
-219 181 114	fill 25
-255 244 134	fill 26
-145 143 149	fill 27
- 68   0  13	fill 28
-105  55  23	fill 29
-183 126  43	fill 30
- 53  47  47	fill 31
-123  62  35	fill 32
- 86  21  42	fill 33
-240 200 124	fill 34
-129  62  57	fill 35
- 95  28  22	fill 36
-141  78  50	fill 37
-225  66  53	fill 38
- 76  91 128	fill 39
- 72  68  67	fill 40
-150  93  56	fill 41
-121 124 135	fill 42
-241 159 150	fill 43
- 84  17  15	fill 44
- 99  99 169	fill 45
- 24  30  67	fill 46
-194 193 198	fill 47
- 23  22  23	line 48
- 77  36  14	line 49
- 41  11  12	line 50
- 98  95 144	line 51
-135  92  43	line 52
-143 143 146	line 53
- 19  20  38	line 54
-177 119  49	line 55
- 59  59  63	line 56
- 20  12  57	line 57
- 40  14   3	line 58
- 48   2   8	line 59
- 20  18  45	line 60
- 91  64  61	line 61
- 40  14   0	line 62
- 70   0  25	line 63
+142   0  17	fill 0
+ 82 172   0	fill 1
+ 54  47  36	fill 2
+254 172   0	fill 3
+255  51 162	fill 4
+183  84   0	fill 5
+ 90 156 255	fill 6
+255  98 147	fill 7
+ 71  47 241	fill 8
+  0  92  28	fill 9
+162 254 166	fill 10
+245  17 255	fill 11
+129  55  83	fill 12
+143 217 118	fill 13
+  1   0   0	fill 14
+113   0   0	fill 15
+206 202 224	fill 16
+ 97  97 255	fill 17
+  0 151   0	fill 18
+120  61  35	fill 19
+156 122  84	fill 20
+136 255   0	fill 21
+  0   8 113	fill 22
+255   0   0	fill 23
+ 33  14 167	fill 24
+227 190 140	fill 25
+196   0   0	fill 26
+203  55   0	fill 27
+179   0 103	fill 28
+ 18   0   0	fill 29
+237   0   0	fill 30
+152  92  49	fill 31
+233 103   0	fill 32
+255 245 255	fill 33
+ 38   0  75	fill 34
+ 63   0 199	fill 35
+131  77  32	fill 36
+  0 196   0	fill 37
+255  85 141	fill 38
+122   0   0	fill 39
+237 162 226	fill 40
+  0  72 219	fill 41
+  0  83   0	fill 42
+  0 151  89	fill 43
+209 128   0	fill 44
+230   0 121	fill 45
+  0 156  56	fill 46
+ 63   7   0	fill 47
+ 42   0   0	fill 48
+170   0   0	fill 49
+255  59 255	fill 50
+ 24  22 208	fill 51
+155 161 197	fill 52
+  0 110 255	fill 53
+106 117 207	fill 54
+255 241 128	fill 55
+ 72  71  70	fill 56
+  0 180  21	fill 57
+ 80  24  13	fill 58
+255 202   0	fill 59
+  0 132  29	fill 60
+255   5  94	fill 61
+ 91   0   0	fill 62
+ 87  39   8	fill 63
+ 41  23  28	fill 64
+255   0 163	fill 65
+130   0 250	fill 66
+  0 225   0	fill 67
+255 246 193	fill 68
+194   0 255	fill 69
+152  54   0	fill 70
+ 82 247  60	fill 71
+ 18   0  75	fill 72
+ 18  11   9	fill 73
+214 255 186	fill 74
+ 45 112   0	fill 75
+ 50   0 166	fill 76
+ 65   0   0	fill 77
+ 88 196 117	fill 78
+255 223 115	fill 79
+ 89 105 255	fill 80
+ 99   0 107	fill 81
+105  49   2	fill 82
+255   0   0	fill 83
+  0 115   0	fill 84
+138   9   0	fill 85
+173   0  96	fill 86
+ 46  75 244	fill 87
+255 137   0	fill 88
+165  60   0	fill 89
+  0  44   0	fill 90
+132   0 185	fill 91
+196 122  71	fill 92
+ 29  30   0	fill 93
+255 151 188	fill 94
+180   0 192	fill 95
+196 164 115	fill 96
+186 255 140	fill 97
+255 212 158	fill 98
+ 94 101 104	fill 99
+154   0 114	line 100
+ 27  19  24	line 101
+ 99  29   0	line 102
+ 92   0  18	line 103
+170  96   6	line 104
+ 99   0  65	line 105
+135   0   0	line 106
+ 21   0  79	line 107
+  0  96  62	line 108
+ 49   1   3	line 109
+ 68   0 161	line 110
+  0  35  10	line 111
+ 69   0  19	line 112
+ 44 157 118	line 113
+ 52  51  96	line 114
+106  76  47	line 115
+ 40  13   7	line 116
+113  97 127	line 117
+  0  52   8	line 118
+ 31   0 108	line 119
+165 136 110	line 120
+ 56   0  35	line 121
+ 66   0   0	line 122
+ 32   0 126	line 123
+ 51   2   0	line 124
+  0  29  14	line 125
+  0 134  28	line 126
+ 32   0  74	line 127

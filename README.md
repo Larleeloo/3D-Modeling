@@ -509,10 +509,12 @@ python feminine_model_pixel_art.py /tmp/pixel_cache /path/to/Larsons-Game/assets
 The drawing step needs numpy and Pillow (Blender's own Python has numpy). With
 `palette=pixel_palette.json` it keeps the colours the other items were drawn
 in, so one item can be redrawn on its own. On four CPU cores the passes took
-@@PASSES@@ for all 52 items (in four processes, split with `items=`; existing
-files are skipped - and a process can run out of memory on the heavier items,
-so keep four at most within 14 GB and restart any that stop), and drawing all
-@@SHEETS@@ sheets @@DRAW@@ (four processes split with `states=`).
+about eight hours for all 52 items (four processes, split with `items=`; the
+carried items, hats and mantle are the slowest, as they are cut against the
+whole outfit, long hair and all). Existing files are skipped, so a process that
+stops picks up where it left off - which matters, as a heavy item can take a
+process to 4 GB and four of them fill 14 GB. Drawing all 29,952 sheets took
+about 40 minutes (four processes split with `states=` and `hands=`).
 
 The hair styles and colours, the colours of the other items, the new items and
 the left-handed character, at 128 pixels (idle, first frame, shown at twice the
