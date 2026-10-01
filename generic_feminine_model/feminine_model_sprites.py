@@ -521,7 +521,7 @@ def assemble(key, states, frames_root, out_root):
     total = 0
     for state in states:
         N = SA.STATE[state]["frames"]
-        cols = COLS.get(N) or max(1, int(math.ceil(math.sqrt(N))))
+        cols = SA.ST.sheet_columns(N)
         rows = int(math.ceil(N / cols))
         for elev in ELEVATIONS:
             for direction in DIRECTIONS:

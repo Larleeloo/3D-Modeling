@@ -86,8 +86,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves",
          "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
          "makeup", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
-STATES = {"idle": 60, "walk": 28, "run": 20, "sprint": 16, "jump": 27, "attack": 18}
-COLS = {60: 10, 28: 7, 20: 5, 16: 4, 27: 9, 18: 6, 90: 10, 120: 12}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import feminine_model_states as ST          # noqa: E402  (every state, plain Python)
+STATES = {name: ST.frames(name) for name in ST.STATE}
 ELEVATIONS = ("side", "middle", "top")
 DIRECTIONS = ("s", "se", "e", "ne", "n", "nw", "w", "sw")
 TOP_FROM = {"s": ("s", 0), "e": ("s", 1), "n": ("s", 2), "w": ("s", 3),
@@ -453,7 +454,7 @@ class ItemColours:
         self.slot = slot = key.split("/")[0]
         self.hair = slot == "hair"
         labs, cover, codes = [], [], []
-        for state, elev, direction in self.SAMPLES:
+        for state, elev, direction in self.samples(cache, key):
             src = TOP_FROM[direction][0] if elev == "top" else direction
             if not os.path.exists(os.path.join(cache, key, f"{state}_{elev}_{src}.npz")):
                 continue
@@ -538,6 +539,22 @@ class ItemColours:
         if self.slot == "eyes" and ch == OWN:
             return max(idx, key=lambda i: np.hypot(self.mats[i][1], self.mats[i][2]))
         return max(idx, key=lambda i: self.share[i])
+
+    def samples(self, cache, key):
+        """The sheets the materials are found from: the first six states', or -
+        for a weapon of a stance, which has only that stance's - their
+        counterparts in it (idle, walk, run, sprint; its attack; its block)."""
+        if os.path.exists(os.path.join(cache, key, "idle_side_se.npz")):
+            return self.SAMPLES
+        d = os.path.join(cache, key)
+        names = os.listdir(d) if os.path.isdir(d) else []
+        stance = next((s for s in ("axe", "bow", "crossbow") if any(n.startswith(s + "_") for n in names)), None)
+        if stance is None:
+            return self.SAMPLES
+        strike = {"axe": "axe_attack", "bow": "bow_draw", "crossbow": "crossbow_fire"}[stance]
+        swap = {"idle": f"{stance}_idle", "walk": f"{stance}_walk", "run": f"{stance}_run",
+                "sprint": f"{stance}_sprint", "attack": strike, "jump": f"{stance}_block"}
+        return tuple((swap[s], e, d_) for s, e, d_ in self.SAMPLES)
 
     # ---- which material each pixel is
     def material(self, r, n):
@@ -962,7 +979,7 @@ def sheet_image(idx, n, plte):
     """Palette PNG of a state's frames in a full grid; 0 transparent, 1 the
     marker, 2.. the item's labels (plte: their colours, sRGB8)."""
     F = idx.shape[0]
-    cols = COLS.get(F) or int(np.ceil(np.sqrt(F)))
+    cols = ST.sheet_columns(F)
     rows = -(-F // cols)
     canvas = np.zeros((rows * n, cols * n), np.uint8)
     for i in range(F):
@@ -988,11 +1005,15 @@ def twin(key, keys):
 
 
 def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, hands=("right", "left"),
-                 all_keys=None, views=None, profile=None):
+                 all_keys=None, views=None, profile=None, plan=None):
     """Write every sheet of every item in keys, at every size, for both hands
     (views: (elevation, direction) pairs, all 24 by default; profile: more
-    profile.json fields, for framing other than the sprites')."""
+    profile.json fields, for framing other than the sprites'; plan: {key:
+    [states]} where the items do not all draw the same ones)."""
     views = views or [(e, d) for e in ELEVATIONS for d in DIRECTIONS]
+    plan = plan or {k: list(states) for k in keys}
+    states = [s for s in STATES if any(s in v for v in plan.values())] + \
+        [s for s in dict.fromkeys(x for v in plan.values() for x in v) if s not in STATES]
     all_keys = all_keys or keys
     need = set(keys) | {twin(k, all_keys) for k in keys}
     colours = {k: ItemColours(cache, k) for k in sorted(need)}
@@ -1012,14 +1033,17 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
                     json.dump(colours[src].variants(pal), fh, separators=(",", ":"))
                     fh.write("\n")
             for state in states:
+                drawn = [k for k in keys if state in plan.get(k, ())]
+                if not drawn:
+                    continue
                 for elev, direction in views:
                     sheet = Sheet(cache, holdouts, state, elev, direction, n, mirror=hand == "left")
-                    for key in keys:
+                    for key in drawn:
                         src = key if hand == "right" else twin(key, all_keys)
                         im = sheet_image(sheet.draw(src, colours[src]), n, plte[src])
                         im.save(os.path.join(folders[key], f"{state}_{elev}_{direction}.png"),
                                 optimize=True, transparency=im.info["transparency"])
-                print(f"[pixel-art] {n}px {hand} {state}: {len(keys)} items", flush=True)
+                print(f"[pixel-art] {n}px {hand} {state}: {len(drawn)} items", flush=True)
 
 
 def cached_items(cache):
@@ -1029,6 +1053,20 @@ def cached_items(cache):
         if os.path.isdir(d):
             keys += [f"{slot}/{i}" for i in sorted(os.listdir(d))]
     return keys
+
+
+def has_state(cache, key, state):
+    """Whether every view of one state of an item has its passes."""
+    return all(os.path.exists(os.path.join(cache, key, f"{state}_{e}_{d}.npz"))
+               for e in ("side", "middle") for d in DIRECTIONS) and \
+        all(os.path.exists(os.path.join(cache, key, f"{state}_top_{d}.npz")) for d in ("s", "se"))
+
+
+def drawable(cache, key, state, holdouts):
+    """A state of an item can be drawn once it and what it is drawn over (whose
+    lines decide its own) have their passes."""
+    return has_state(cache, key, state) and all(
+        has_state(cache, h, state) for h in holdouts.get(key, []) if os.path.isdir(os.path.join(cache, h)))
 
 
 def complete(cache, key, framing=None):
@@ -1051,14 +1089,29 @@ def main():
             framing = json.load(fh)
     global CLOSE
     CLOSE = framing is not None
-    ready = [k for k in keys if complete(cache, k, framing)]
+    with open(os.path.join(cache, "holdouts.json")) as fh:
+        holdouts = json.load(fh)
     want = opts["items"].split(",") if "items" in opts else None
     todo = [k for k in keys if want is None or k in want or k.split("/")[1] in want
             or k.split("/")[0] in want]
-    for key in todo:
-        if key not in ready:
-            print(f"[pixel-art] {key}: passes incomplete, skipped", flush=True)
-    todo = [k for k in todo if k in ready]
+    plan = None
+    if framing:
+        ready = [k for k in keys if complete(cache, k, framing)]
+        for key in todo:
+            if key not in ready:
+                print(f"[pixel-art] {key}: passes incomplete, skipped", flush=True)
+        todo = [k for k in todo if k in ready]
+    else:
+        # the game sprites: each item the states it has passes for (with what it
+        # is drawn over); an item with none of the asked-for states is skipped
+        asked = opts["states"].split(",") if "states" in opts else list(STATES)
+        ready = [k for k in keys if any(has_state(cache, k, s) for s in STATES)]
+        plan = {k: [s for s in asked if drawable(cache, k, s, holdouts)] for k in todo}
+        for key in todo:
+            missing = [s for s in asked if s not in plan[key] and has_state(cache, key, s)]
+            if missing:
+                print(f"[pixel-art] {key}: {', '.join(missing)} wait for what it is drawn over", flush=True)
+        todo = [k for k in todo if plan[k]]
     sizes = [int(s) for s in opts.get("sizes", "128,64").split(",")]
     hands = opts.get("hands", "right" if framing else "right,left").split(",")
     if "palette" in opts:
@@ -1066,14 +1119,12 @@ def main():
     else:
         pal = build_palette([ItemColours(cache, k) for k in ready])
         save_palette(pal, os.path.join(HERE, "pixel_palette"))
-    with open(os.path.join(cache, "holdouts.json")) as fh:
-        holdouts = json.load(fh)
     states = opts["states"].split(",") if "states" in opts else list(framing["clips"] if framing else STATES)
     views = [tuple(v) for v in framing["views"]] if framing else None
     profile = {"frameWorldSize": framing["frameWorldSize"], "pivotHeight": framing["pivotHeight"]} \
         if framing else None
     render_items(cache, out_root, todo, sizes, pal, holdouts, states, hands, all_keys=ready,
-                 views=views, profile=profile)
+                 views=views, profile=profile, plan=plan)
 
 
 if __name__ == "__main__":
