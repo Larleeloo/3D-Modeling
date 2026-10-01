@@ -21,7 +21,11 @@ outline belongs.
 Usage:
   blender -b generic_feminine_model.blend --factory-startup \\
       --python feminine_model_pixel_passes.py -- CACHE_DIR [items=body,sword] \\
-      [states=walk] [views=side:s,middle:e] [threads=2]
+      [states=walk] [views=side:s,middle:e] [threads=2] [closeup]
+
+With closeup it renders the cutscene close-ups instead (the conversation clips
+of feminine_model_conversation.py, close framed, from their one view, of every
+item a close-up can show) - into a cache of their own.
 
 CACHE_DIR/<slot>/<item>/<state>_<elevation>_<direction>.npz, one per sheet;
 existing files are skipped, so an interrupted run resumes. CACHE_DIR/holdouts.json
@@ -319,6 +323,23 @@ def main():
             or k.split("/")[0] in items]
     states = opts["states"].split(",") if "states" in opts else [s[0] for s in S.SA.STATES]
     views = S.parse_views(opts["views"]) if "views" in opts else S.all_views()
+    if "closeup" in opts or "closeup" in argv:
+        # the cutscene close-ups (feminine_model_conversation.py): the
+        # conversation clips, from their one view, in the close framing, of
+        # every item that can show in it
+        import feminine_model_conversation as C
+        S.FRAME_WORLD = C.CLOSEUP["frame"] / S.SA.METRES_PER_UNIT
+        S.PIVOT_Z = C.CLOSEUP["pivot"] / S.SA.METRES_PER_UNIT
+        if "states" not in opts:
+            states = [c[0] for c in S.SA.CLIPS]
+        if "views" not in opts:
+            views = list(C.CLOSEUP["views"])
+        keys = [k for k in keys if k in C.closeup_items(S.ITEMS)]
+        # what feminine_model_pixel_art.py needs to know of them
+        with open(os.path.join(cache, "framing.json"), "w") as fh:
+            json.dump({"frameWorldSize": C.CLOSEUP["frame"], "pivotHeight": C.CLOSEUP["pivot"],
+                       "views": [list(v) for v in C.CLOSEUP["views"]],
+                       "clips": {c[0]: c[1] for c in S.SA.CLIPS}}, fh, indent=1)
     sc = bpy.context.scene
     setup(sc, int(opts.get("threads", 2)))
     rig = S.Rig(sc)

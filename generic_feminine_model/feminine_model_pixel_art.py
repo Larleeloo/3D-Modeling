@@ -64,6 +64,12 @@ Usage (Python with numpy and Pillow; Blender's own Python does too):
 The palette is built from every item in the cache and saved as
 pixel_palette.json/.png/.gpl beside this script; with palette= an existing one
 is used instead (so redrawing one item keeps the colours of the rest).
+
+A cache of the cutscene close-ups (feminine_model_pixel_passes.py ... closeup)
+says so in its framing.json: its sheets are drawn for its clips and its one
+view, right-handed only (a cutscene draws the character on the right as the
+mirror image), with the close framing in every profile.json - into the
+game's assets/closeups/ rather than assets/sprites/.
 """
 
 import ast
@@ -79,7 +85,7 @@ SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklac
          "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
          "makeup", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
 STATES = {"idle": 60, "walk": 28, "run": 20, "sprint": 16, "jump": 27, "attack": 18}
-COLS = {60: 10, 28: 7, 20: 5, 16: 4, 27: 9, 18: 6}
+COLS = {60: 10, 28: 7, 20: 5, 16: 4, 27: 9, 18: 6, 90: 10, 120: 12}
 ELEVATIONS = ("side", "middle", "top")
 DIRECTIONS = ("s", "se", "e", "ne", "n", "nw", "w", "sw")
 TOP_FROM = {"s": ("s", 0), "e": ("s", 1), "n": ("s", 2), "w": ("s", 3),
@@ -450,6 +456,15 @@ class ItemColours:
             labs.append(lin_to_oklab(surface_colour(r)[some]))
             cover.append(r["fl"][some])
             codes.append(r["chn"][some])
+        if not labs:
+            # a cache of other states and views (the cutscene close-ups): every sheet it has
+            for f in sorted(os.listdir(os.path.join(cache, key))):
+                state, elev, direction = f[:-4].rsplit("_", 2)
+                r = reduce(load(cache, key, state, elev, direction), SUMMARY)
+                some = r["fl"] > 0
+                labs.append(lin_to_oklab(surface_colour(r)[some]))
+                cover.append(r["fl"][some])
+                codes.append(r["chn"][some])
         x, cover, code = np.concatenate(labs), np.concatenate(cover), np.concatenate(codes)
         # pixels the item covers entirely - or, for a thing too small to cover any
         # (a hoop, a bangle), the best-covered it has
@@ -952,8 +967,11 @@ def twin(key, keys):
 
 
 def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, hands=("right", "left"),
-                 all_keys=None):
-    """Write every sheet of every item in keys, at every size, for both hands."""
+                 all_keys=None, views=None, profile=None):
+    """Write every sheet of every item in keys, at every size, for both hands
+    (views: (elevation, direction) pairs, all 24 by default; profile: more
+    profile.json fields, for framing other than the sprites')."""
+    views = views or [(e, d) for e in ELEVATIONS for d in DIRECTIONS]
     all_keys = all_keys or keys
     need = set(keys) | {twin(k, all_keys) for k in keys}
     colours = {k: ItemColours(cache, k) for k in sorted(need)}
@@ -967,20 +985,19 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
                 folders[key] = os.path.join(out_root, slot, item + SUFFIX[n] + HAND_SUFFIX[hand])
                 os.makedirs(folders[key], exist_ok=True)
                 with open(os.path.join(folders[key], "profile.json"), "w") as fh:
-                    json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True}, fh)
+                    json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True, **(profile or {})}, fh)
                     fh.write("\n")
                 with open(os.path.join(folders[key], "variants.json"), "w") as fh:
                     json.dump(colours[src].variants(pal), fh, separators=(",", ":"))
                     fh.write("\n")
             for state in states:
-                for elev in ELEVATIONS:
-                    for direction in DIRECTIONS:
-                        sheet = Sheet(cache, holdouts, state, elev, direction, n, mirror=hand == "left")
-                        for key in keys:
-                            src = key if hand == "right" else twin(key, all_keys)
-                            im = sheet_image(sheet.draw(src, colours[src]), n, plte[src])
-                            im.save(os.path.join(folders[key], f"{state}_{elev}_{direction}.png"),
-                                    optimize=True, transparency=im.info["transparency"])
+                for elev, direction in views:
+                    sheet = Sheet(cache, holdouts, state, elev, direction, n, mirror=hand == "left")
+                    for key in keys:
+                        src = key if hand == "right" else twin(key, all_keys)
+                        im = sheet_image(sheet.draw(src, colours[src]), n, plte[src])
+                        im.save(os.path.join(folders[key], f"{state}_{elev}_{direction}.png"),
+                                optimize=True, transparency=im.info["transparency"])
                 print(f"[pixel-art] {n}px {hand} {state}: {len(keys)} items", flush=True)
 
 
@@ -993,7 +1010,10 @@ def cached_items(cache):
     return keys
 
 
-def complete(cache, key):
+def complete(cache, key, framing=None):
+    if framing:
+        return all(os.path.exists(os.path.join(cache, key, f"{s}_{e}_{d}.npz"))
+                   for s in framing["clips"] for e, d in framing["views"])
     return all(os.path.exists(os.path.join(cache, key, f"{s}_{e}_{d}.npz"))
                for s in STATES for e in ("side", "middle") for d in DIRECTIONS) and \
         all(os.path.exists(os.path.join(cache, key, f"{s}_top_{d}.npz")) for s in STATES for d in ("s", "se"))
@@ -1003,7 +1023,12 @@ def main():
     cache, out_root = (os.path.abspath(a) for a in sys.argv[1:3])
     opts = dict(a.split("=", 1) for a in sys.argv[3:] if "=" in a)
     keys = cached_items(cache)
-    ready = [k for k in keys if complete(cache, k)]
+    # a cache of the cutscene close-ups says how they were framed
+    framing = None
+    if os.path.exists(os.path.join(cache, "framing.json")):
+        with open(os.path.join(cache, "framing.json")) as fh:
+            framing = json.load(fh)
+    ready = [k for k in keys if complete(cache, k, framing)]
     want = opts["items"].split(",") if "items" in opts else None
     todo = [k for k in keys if want is None or k in want or k.split("/")[1] in want
             or k.split("/")[0] in want]
@@ -1012,7 +1037,7 @@ def main():
             print(f"[pixel-art] {key}: passes incomplete, skipped", flush=True)
     todo = [k for k in todo if k in ready]
     sizes = [int(s) for s in opts.get("sizes", "128,64").split(",")]
-    hands = opts.get("hands", "right,left").split(",")
+    hands = opts.get("hands", "right" if framing else "right,left").split(",")
     if "palette" in opts:
         pal = load_palette(opts["palette"])
     else:
@@ -1020,8 +1045,12 @@ def main():
         save_palette(pal, os.path.join(HERE, "pixel_palette"))
     with open(os.path.join(cache, "holdouts.json")) as fh:
         holdouts = json.load(fh)
-    states = opts["states"].split(",") if "states" in opts else list(STATES)
-    render_items(cache, out_root, todo, sizes, pal, holdouts, states, hands, all_keys=ready)
+    states = opts["states"].split(",") if "states" in opts else list(framing["clips"] if framing else STATES)
+    views = [tuple(v) for v in framing["views"]] if framing else None
+    profile = {"frameWorldSize": framing["frameWorldSize"], "pivotHeight": framing["pivotHeight"]} \
+        if framing else None
+    render_items(cache, out_root, todo, sizes, pal, holdouts, states, hands, all_keys=ready,
+                 views=views, profile=profile)
 
 
 if __name__ == "__main__":
