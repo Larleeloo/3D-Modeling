@@ -1811,10 +1811,11 @@ def cape_bone(fr, head, length):
 def build_cape(fr, coll, mats, lm):
     """A long wool cape, from the shoulders down to the ankles: its collar
     wraps the shoulders, pinned to the chest and neck bones; below that it
-    hangs from its swing bone as a smooth, gently curved panel that widens to
-    the hem, straight down from the rearmost point of the back above it (the
-    shoulder blades, then the seat) and a little further off with every
-    hand's breadth it falls, so a stride does not kick it. The cloth solver
+    hangs from its swing bone as a smooth panel that widens to the hem,
+    straight down from the rearmost point of the back above it (the shoulder
+    blades, then the seat) and a little further off with every hand's breadth
+    it falls, so a stride does not kick it, and curves forward round her
+    sides, more the lower it goes, so it has width from the side. The cloth solver
     adds the lag, the flutter and the folds. (Every measure below is in how
     far a row is below the collar, so the cape's length can change.)"""
     U = 100.0
@@ -1839,7 +1840,7 @@ def build_cape(fr, coll, mats, lm):
         half = half_top * (0.55 + 0.45 * min(drop / 3.9, 1.0)) + drop * CAPE_FLARE
         # below the collar it hangs straight down from the rearmost point of
         # the back above it (the shoulder blades), never coming back in, as a
-        # smooth, shallow arc whose sides come a little forward
+        # smooth arc whose sides come forward round her, the more towards the hem
         spine = [fr.bvh.ray_cast(Vector((sx, 40.0, z)), Vector((0, -1, 0)))[0] for sx in (-6.0, 0.0, 6.0)]
         drape_y = max([drape_y] + [h.y for h in spine if h is not None])
         depth = CAPE_ARC[1] + (CAPE_ARC[0] - CAPE_ARC[1]) * (1.0 - u)

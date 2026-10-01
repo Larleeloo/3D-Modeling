@@ -342,8 +342,10 @@ Fixes in this round:
   [Cloth](#cloth-step-12)).
 * **The mantle** is a long cape: from a collar round the back of the neck
   down to just above the ankles (`CAPE_HEM`), widening as it falls
-  (`CAPE_FLARE`) into a smooth, gently curved panel that hangs from the
-  shoulder blades and slopes a little out behind the legs (`CAPE_SLOPE`). It
+  (`CAPE_FLARE`) into a smooth panel that hangs from the shoulder blades,
+  slopes a little out behind the legs (`CAPE_SLOPE`) and curves forward round
+  her sides, more the lower it goes (`CAPE_ARC`, 27 cm at the hem), so it has
+  width from the side instead of being a flat sheet seen edge-on. It
   hangs from a bone of its own, `cape_swing` (a child of `mixamorig:Spine2` at
   the back of the neck), which every action swings back as a run would stream
   it - 3 degrees at idle, 14 at a walk, 30 at a run, 42 at a sprint, up behind
