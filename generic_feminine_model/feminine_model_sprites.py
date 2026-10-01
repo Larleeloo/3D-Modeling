@@ -254,13 +254,20 @@ def setup_visibility(key):
 
 
 def set_cloth_state(state):
+    """Point every cloth garment at its cache for `state` - adding the cache
+    (and its guard) where a garment has none, as one rebuilt by the wardrobe
+    script and not yet saved by a bake would otherwise render unsimulated."""
+    import feminine_model_cloth_bake as CB
     for name in CLOTH:
         ob = bpy.data.objects.get(name)
         if ob is None:
             continue
+        path = f"//cloth_cache/{name}_{state}.pc2"
         m = ob.modifiers.get("Cloth_Cache")
         if m is not None:
-            m.filepath = f"//cloth_cache/{name}_{state}.pc2"
+            m.filepath = path
+        elif os.path.exists(bpy.path.abspath(path)):
+            CB.set_cache(ob, path)
 
 
 def set_state(state):
