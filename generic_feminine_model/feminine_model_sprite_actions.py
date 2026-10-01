@@ -78,6 +78,17 @@ STATES = [
 ]
 STATE = {s[0]: dict(frames=s[1], loops=s[2], start=s[3]) for s in STATES}
 NLA_TRACK = "Sprite_States"
+# the cutscene close-ups' conversation clips (feminine_model_conversation.py):
+# looping, authored and rendered on their own (only close up), but a state to
+# the cloth bake and the renderers like the six above
+CLIPS = [
+    ("listen", 90, True, 701),
+    ("talk", 120, True, 801),
+    ("explain", 120, True, 931),
+    ("laugh", 60, True, 1061),
+    ("surprise", 60, True, 1131),
+]
+STATE.update({c[0]: dict(frames=c[1], loops=c[2], start=c[3]) for c in CLIPS})
 
 # Larson's Game player speeds (world/Player.java), metres per second
 GAME_SPEED = {"walk": 1.7, "run": 4.2, "sprint": 7.0}
