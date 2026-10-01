@@ -11,7 +11,7 @@ sprite stack that the model did not already have:
   wristwear     Wristwear_A_GoldBangle         a gold bangle on the right wrist
   earrings      Earrings_A_GoldHoops           gold hoops in both lobes
   hat           Hat_A_SunHat                   a wide-brimmed straw sun hat with a navy ribbon
-  other         Other_A_Cape                   a wool cape (cloth-simulated per action)
+  other         Other_A_Cape                   a long wool cape to the ankles (cloth-simulated)
   carry_left    CarryLeft_A_RoundShield        a round wooden shield strapped to the left forearm
   carry_right   CarryRight_A_Sword             a short arming sword in the right fist
   body          (on the body itself)           nipples in the skin's own tone (items=nipples)
@@ -40,11 +40,12 @@ How they are made:
   * the rigid pieces are modelled in the frame of the bone that carries them
     (the sword along the right fist's grip axis, the shield on the back of the
     left forearm, the hat's crown fitted round the long waves) and weighted 100 %;
-  * the cape is a panel hung from the shoulders, pinned along its collar and
-    below it skinned to the swing bone; the cloth simulation
-    (feminine_model_cloth_bake.py) adds the lag, flutter and folds - as it
-    does for the laced shirt and dress, whose bodies are cut from the body
-    like the fitted pieces.
+  * the cape is a panel hung from the shoulders down to the ankles, pinned
+    along its collar and below it skinned to the swing bone; the cloth
+    simulation (feminine_model_cloth_bake.py) adds the lag, flutter and folds
+    - as it does for the laced shirt and dress, whose bodies are cut from the
+    body like the fitted pieces (the dress's skirt skinned to the hips and,
+    part way down, to each thigh, so it goes with the legs).
 
 Everything lives under the collection "Wardrobe", one collection per item, all
 skinned to Armature.001 with an Armature modifier, like the rest of the model.
@@ -102,6 +103,11 @@ COLLECTION = {
 
 def log(*a):
     print("[wardrobe]", *a, flush=True)
+
+
+def smoothstep(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
 
 
 # ================================================================== frames
@@ -1700,12 +1706,17 @@ def build_tunic(fr, coll, mats, lm):
 
 DRESS_HEM = 0.19          # standing height of the skirt's hem (mid-calf)
 DRESS_FLARE = 0.105       # how much wider (radius, world units) the hem is than the hips
+DRESS_LEG_FOLLOW = 0.5    # how much of the thigh's motion the skirt's hem follows
+DRESS_LEG_SPLIT = 0.05    # the front and back blend between the thighs over this much either side (world units)
 
 
 def build_dress(fr, coll, mats, lm):
     """A long dress: the laced bodice and sleeves of the shirt down to the
     hips, and from there a flared skirt to mid-calf with a contrasting band
-    at the hem. Cloth-simulated per action; the skirt hangs free."""
+    at the hem. Cloth-simulated per action. The skirt hangs from the hips and,
+    more towards the hem, follows the thigh on its side (the middle of the
+    front and back between both), so it goes where the legs go; the cloth
+    bake also keeps the legs inside it (vertex group Dress_Skirt)."""
     U = 100.0
     bm = garment_top(fr, "LacedDress", hem=0.600)
     lace = lacing(fr, bm, "LacedDress_Lace", coll, mats)
@@ -1739,25 +1750,39 @@ def build_dress(fr, coll, mats, lm):
     for f in band:
         f.material_index = 1
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    skirt = {v.index for v in bm.verts if v.co.z < z0 - 0.5}
+    skirt = {v.index: ((v.co.x - cx), (z0 - v.co.z) / (z0 - z1)) for v in bm.verts if v.co.z < z0 - 0.5}
     ob = cloth_object(fr, coll, "LacedDress", bm, [mats["dress"], mats["dress_band"]])
-    # the skirt hangs from the pelvis: skinned to the hips alone (the cloth
-    # solver moves it round the legs), not to the thighs under it
-    names = [g.name for g in ob.vertex_groups]
+    # the skirt hangs from the pelvis and, further down, follows the thigh on
+    # its side - up to DRESS_LEG_FOLLOW at the hem; the middle of the front
+    # and the back between both thighs - so the goal the cloth is pulled
+    # towards moves with the legs instead of hanging still while they stride
     hips = ob.vertex_groups.get("mixamorig:Hips") or ob.vertex_groups.new(name="mixamorig:Hips")
+    legs = {side: ob.vertex_groups.get(f"mixamorig:{side}UpLeg") or ob.vertex_groups.new(name=f"mixamorig:{side}UpLeg")
+            for side in ("Left", "Right")}
     for g in list(ob.vertex_groups):
         if g != hips:
             g.remove(list(skirt))
-    hips.add(list(skirt), 1.0, 'REPLACE')
+    mark = ob.vertex_groups.new(name="Dress_Skirt")
+    for i, (dx, t) in skirt.items():
+        follow = DRESS_LEG_FOLLOW * smoothstep(0.08, 0.55, t)
+        left = smoothstep(-DRESS_LEG_SPLIT * U, DRESS_LEG_SPLIT * U, dx)
+        hips.add([i], 1.0 - follow, 'REPLACE')
+        if follow > 0:
+            legs["Left"].add([i], follow * left, 'REPLACE')
+            legs["Right"].add([i], follow * (1.0 - left), 'REPLACE')
+        mark.add([i], 1.0, 'REPLACE')
     log(f"dress: {len(ob.data.vertices)} verts, skirt of {rows} rows x {len(hem)} to {DRESS_HEM} m"
         + (", lacing" if lace else ""))
     return ob
 
 
 # ------------------------------------------------------------------ cape
-CAPE_ROWS, CAPE_COLS = 22, 26
+CAPE_ROWS, CAPE_COLS = 40, 30
 CAPE_BONE = "cape_swing"
 CAPE_ARC = (6.0, 2.5)     # how far the cape's sides come forward of its middle: below the collar .. at the hem
+CAPE_HEM = 0.025          # the hem this far (world units) above the ankles
+CAPE_FLARE = 0.18         # the cape widens by this much (each side) per unit it falls
+CAPE_SLOPE = 0.10         # ... and stands this much further off the back per unit it falls
 
 
 def cape_bone(fr, head, length):
@@ -1784,10 +1809,14 @@ def cape_bone(fr, head, length):
 
 
 def build_cape(fr, coll, mats, lm):
-    """A short wool cape - a mantle - hung from the shoulders down to the
-    hips: a panel behind the upper back, its collar pinned to the chest and
-    neck bones; the rest is left to the cloth solver. It stops above the seat
-    so the legs never kick it."""
+    """A long wool cape, from the shoulders down to the ankles: its collar
+    wraps the shoulders, pinned to the chest and neck bones; below that it
+    hangs from its swing bone as a smooth, gently curved panel that widens to
+    the hem, straight down from the rearmost point of the back above it (the
+    shoulder blades, then the seat) and a little further off with every
+    hand's breadth it falls, so a stride does not kick it. The cloth solver
+    adds the lag, the flutter and the folds. (Every measure below is in how
+    far a row is below the collar, so the cape's length can change.)"""
     U = 100.0
     B = fr.arm.data.bones
     neck = B["mixamorig:Neck"].head_local
@@ -1797,7 +1826,7 @@ def build_cape(fr, coll, mats, lm):
     # casts from behind; the collar follows the shoulders' top
     rows, cols = CAPE_ROWS, CAPE_COLS
     top_z = neck.z - 1.0
-    bottom_z = fr.sole + (lm["crotch"] + 0.005) * U
+    bottom_z = fr.sole + (lm["ankle"] + CAPE_HEM) * U
     half_top = abs(sh_l.x - sh_r.x) / 2 + 1.0
     verts = []
     pin = []
@@ -1805,29 +1834,29 @@ def build_cape(fr, coll, mats, lm):
     for r in range(rows):
         u = r / (rows - 1)
         z = top_z + (bottom_z - top_z) * u
-        # the cape flares out below the shoulders
-        half = half_top * (0.55 + 0.45 * min(u / 0.16, 1.0)) + u * 4.5
+        drop = top_z - z
+        # the cape flares out below the shoulders, and on down to the hem
+        half = half_top * (0.55 + 0.45 * min(drop / 3.9, 1.0)) + drop * CAPE_FLARE
         # below the collar it hangs straight down from the rearmost point of
         # the back above it (the shoulder blades), never coming back in, as a
         # smooth, shallow arc whose sides come a little forward
         spine = [fr.bvh.ray_cast(Vector((sx, 40.0, z)), Vector((0, -1, 0)))[0] for sx in (-6.0, 0.0, 6.0)]
         drape_y = max([drape_y] + [h.y for h in spine if h is not None])
         depth = CAPE_ARC[1] + (CAPE_ARC[0] - CAPE_ARC[1]) * (1.0 - u)
-        k = min(max((u - 0.06) / 0.16, 0.0), 1.0)
-        k = k * k * (3 - 2 * k)
+        k = smoothstep(1.45, 5.3, drop)
         for c in range(cols):
             t = c / (cols - 1) * 2 - 1              # -1 right .. +1 left
             x = t * half
             # the collar wraps round the shoulders: it follows the body
             hit, _n, _i, _d = fr.bvh.ray_cast(Vector((x * 0.9, 40.0, z)), Vector((0, -1, 0)))
             back_y = hit.y if hit is not None else drape_y
-            y_wrap = back_y + 2.4 + max(0.0, 0.08 - u) * 20
-            y_hang = drape_y + 2.4 + 2.5 * u - depth * t * t
+            y_wrap = back_y + 2.4 + max(0.0, 1.9 - drop) * 0.84
+            y_hang = drape_y + 2.4 + CAPE_SLOPE * drop - depth * t * t
             y = (1 - k) * y_wrap + k * y_hang
             if r == 0:
                 y = min(y, neck.y + 5.5)
             verts.append(Vector((x, y, z)))
-            pin.append(max(0.0, 1.0 - u / 0.07))
+            pin.append(max(0.0, 1.0 - drop / 1.7))
     faces = []
     for r in range(rows - 1):
         for c in range(cols - 1):
@@ -1847,10 +1876,9 @@ def build_cape(fr, coll, mats, lm):
     W = np.zeros((len(verts), len(fr.wnames)))
     ic = {n: i for i, n in enumerate(fr.wnames)}
     for i in range(len(verts)):
-        r = i // cols
-        u = r / (rows - 1)
-        W[i, ic["mixamorig:Spine2"]] = 0.75 if u < 0.02 else 1.0
-        if u < 0.02:
+        drop = top_z - verts[i].z
+        W[i, ic["mixamorig:Spine2"]] = 0.75 if drop < 0.5 else 1.0
+        if drop < 0.5:
             W[i, ic["mixamorig:Neck"]] = 0.25
     ob = new_object(fr, "Cape", me, coll, W=W, names=fr.wnames, preserve_volume=False)
     # below the collar the cape hangs from a bone of its own, which the actions
@@ -1858,9 +1886,7 @@ def build_cape(fr, coll, mats, lm):
     cape_bone(fr, Vector((0.0, (sum(v.y for v in verts[:cols]) / cols), top_z)), (top_z - bottom_z))
     swing = ob.vertex_groups.new(name=CAPE_BONE)
     for i in range(len(verts)):
-        u = (i // cols) / (rows - 1)
-        k = min(max((u - 0.03) / 0.10, 0.0), 1.0)
-        k = k * k * (3 - 2 * k)
+        k = smoothstep(0.7, 3.1, top_z - verts[i].z)
         if k <= 0:
             continue
         for g in ob.vertex_groups:

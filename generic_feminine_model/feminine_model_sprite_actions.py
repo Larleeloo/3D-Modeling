@@ -1203,18 +1203,18 @@ def face_keys(arm, act, name, N):
 # it back as a run would (degrees from hanging straight: a base, a swing with
 # the steps, and how many swings a cycle), and the cloth solver follows it.
 CAPE_BONE = "cape_swing"
-CAPE_SWING = {"idle": (4.0, 2.0, 1), "walk": (18.0, 4.0, 2), "run": (38.0, 6.0, 2),
-              "sprint": (55.0, 7.0, 2), "attack": (10.0, 0.0, 0)}
+CAPE_SWING = {"idle": (3.0, 1.5, 1), "walk": (14.0, 3.0, 2), "run": (30.0, 5.0, 2),
+              "sprint": (42.0, 6.0, 2), "attack": (9.0, 0.0, 0)}
 
 
 def cape_angle(name, f, N):
     if name == "jump":
         # hanging at the crouch, streaming up behind in the air, dropping at the landing
         air = smooth((f - 5) / 4) * (1 - smooth((f - 21) / 5))
-        return 6.0 + 30.0 * air
+        return 5.0 + 24.0 * air
     base, amp, k = CAPE_SWING[name]
     if name == "attack":
-        return base + 14.0 * smooth((f - 4) / 4) * (1 - smooth((f - 13) / 4))
+        return base + 12.0 * smooth((f - 4) / 4) * (1 - smooth((f - 13) / 4))
     return base + amp * math.sin(2 * math.pi * k * (f - 1) / N)
 
 
