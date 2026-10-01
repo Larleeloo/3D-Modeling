@@ -1779,7 +1779,7 @@ def build_dress(fr, coll, mats, lm):
 # ------------------------------------------------------------------ cape
 CAPE_ROWS, CAPE_COLS = 40, 30
 CAPE_BONE = "cape_swing"
-CAPE_ARC = (6.0, 2.5)     # how far the cape's sides come forward of its middle: below the collar .. at the hem
+CAPE_ARC = (6.0, 16.0)    # how far the cape's sides come forward of its middle: below the collar .. at the hem
 CAPE_HEM = 0.025          # the hem this far (world units) above the ankles
 CAPE_FLARE = 0.18         # the cape widens by this much (each side) per unit it falls
 CAPE_SLOPE = 0.10         # ... and stands this much further off the back per unit it falls
