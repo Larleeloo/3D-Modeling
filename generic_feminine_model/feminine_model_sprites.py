@@ -12,9 +12,18 @@ Every item is its own layer, rendered with the objects of the layers it can be
 hidden behind set to HOLDOUT (transparent in the picture, but still casting
 their shadows), so the game only has to draw the layers in slot order:
 
-  body -> underwear -> bra -> shoes -> pants -> shirt -> gloves -> wristwear ->
-  ears -> earrings -> nose -> eyes -> mouth -> hair -> hat -> other ->
-  carry_left -> carry_right
+  body -> underwear -> bra -> shoes -> pants -> shirt -> belt -> necklace ->
+  gloves -> wristwear -> wristwear_left -> sheath -> ears -> earrings -> nose ->
+  eyes -> eyebrows -> makeup -> mouth -> hair -> hat -> other -> carry_left ->
+  carry_right
+
+with one exception, the cape ('other'). It is cut against the body alone, never
+against the reference hair or hat (which left a hole at its top under any
+other hair). The game draws it under everything when she faces the camera (s,
+se and sw, from the side or at 45 degrees: it hangs behind her), and otherwise
+over the clothes but under the hair, the hat and the carried items (long hair
+falls over it, short hair does not reach it). Nothing is cut against the
+cape, so nothing has a hole where it would be.
 
 Scale: the model is 1.0 unit tall and is a 1.70 m woman in the game, so the
 render frame is 2.4 / 1.70 units wide and aimed 0.9 / 1.70 units up.
@@ -151,9 +160,9 @@ HOLDOUT = {
     "eyebrows": ["body"], "makeup": ["body"], "mouth": ["body"],
     "hair": ["body", "bra", "shirt", "necklace", "gloves", "wristwear", "wristwear_left"] + FACE_SLOTS,
     "hat": ["body", "hair"] + FACE_SLOTS,
-    "other": WORN + ["sheath", "hair", "hat"] + FACE_SLOTS,
-    "carry_left": WORN + ["sheath", "hair", "hat", "other"] + FACE_SLOTS,
-    "carry_right": WORN + ["sheath", "hair", "hat", "other", "carry_left"] + FACE_SLOTS,
+    "other": ["body"],
+    "carry_left": WORN + ["sheath", "hair", "hat"] + FACE_SLOTS,
+    "carry_right": WORN + ["sheath", "hair", "hat", "carry_left"] + FACE_SLOTS,
 }
 # per item: the garments that are not cut against a slot's first item
 HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"]}
@@ -245,13 +254,20 @@ def setup_visibility(key):
 
 
 def set_cloth_state(state):
+    """Point every cloth garment at its cache for `state` - adding the cache
+    (and its guard) where a garment has none, as one rebuilt by the wardrobe
+    script and not yet saved by a bake would otherwise render unsimulated."""
+    import feminine_model_cloth_bake as CB
     for name in CLOTH:
         ob = bpy.data.objects.get(name)
         if ob is None:
             continue
+        path = f"//cloth_cache/{name}_{state}.pc2"
         m = ob.modifiers.get("Cloth_Cache")
         if m is not None:
-            m.filepath = f"//cloth_cache/{name}_{state}.pc2"
+            m.filepath = path
+        elif os.path.exists(bpy.path.abspath(path)):
+            CB.set_cache(ob, path)
 
 
 def set_state(state):

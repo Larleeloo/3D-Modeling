@@ -85,6 +85,12 @@ CAPE_WIND_NOISE = 0.3
 KNEE_GUARD = dict(margin=0.0045, reach=0.09, girth=0.06, fold=0.012,
                   bones=[("mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot"),
                          ("mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot")])
+# the dress: every ring of its skirt is kept round the legs (the solver alone
+# lets a striding thigh through the fabric): each skirt vertex this far
+# beyond the furthest leg skin, in its skinned place's direction from the hips' axis,
+# among the skin within `band` of its height; the push spread over `spread`
+# rings of neighbours so the skirt tents over a knee instead of kinking
+SKIRT_GUARD = dict(group="Dress_Skirt", margin=0.009, band=0.025, spread=4, falloff=0.65)
 PIN_GROUP = "Cloth_Pin"
 
 
@@ -124,10 +130,11 @@ def pin_weights(name, ob):
     if name == "LacedDress":
         # the bodice and sleeves like a shirt's, the skirt free below the hips
         ax = np.abs(x)
-        # (the skirt keeps a little pull to its flared shape: a wool skirt
-        # holds its line, and settles instead of swinging on)
+        # (the skirt is pulled towards its shape, which follows the thighs
+        # part way, firmly enough to go with the legs and to settle instead of
+        # swinging on; the skirt guard keeps the legs inside it)
         body = np.array([1.0 if zz > 0.64 else max(0.85 * smooth((zz - 0.56) / 0.08),
-                                                   0.04 + 0.08 * smooth((zz - 0.2) / 0.36)) for zz in z])
+                                                   0.12 + 0.18 * smooth((zz - 0.2) / 0.36)) for zz in z])
         sleeve = 1.0 - 0.55 * np.array([smooth((a - 0.10) / 0.17) for a in ax])
         return np.where((ax > 0.095) & (z > 0.62), sleeve, body)
     if name in ("Shirt_ClothSim", "LacedShirt"):
@@ -363,6 +370,78 @@ def knee_guard(ob, frames, first, cfg):
     return moved
 
 
+def skirt_guard(ob, frames, goal, cfg):
+    """Keep the legs inside a skirt (SKIRT_GUARD): for every frame, each skirt
+    vertex (vertex group cfg["group"]) is moved out from the hips' vertical
+    axis until it is `margin` beyond the furthest point of leg skin within
+    `band` of its height in its direction - the legs' extent there - so a ring
+    of the skirt always goes round both legs. The direction is the vertex's
+    skinned place's (`goal`) from the axis, not the cloth's own: a fold the
+    solver let in between the legs would point anywhere, and flip from frame
+    to frame. The push is spread to the neighbours (each step `falloff` of
+    it), so the skirt tents over a knee, and eased over a frame either side so
+    it does not snap. Returns how many vertex-frames moved."""
+    g = ob.vertex_groups.get(cfg["group"])
+    if g is None:
+        return 0
+    sc = bpy.context.scene
+    arm = bpy.data.objects[ARM_NAME]
+    body = bpy.data.objects[BODY]
+    skirt = np.array([v.index for v in ob.data.vertices
+                      if any(e.group == g.index and e.weight > 0.5 for e in v.groups)])
+    pos = {int(i): k for k, i in enumerate(skirt)}
+    nb = [[] for _ in skirt]
+    for e in ob.data.edges:
+        a, b = e.vertices
+        if a in pos and b in pos:
+            nb[pos[a]].append(pos[b])
+            nb[pos[b]].append(pos[a])
+    names = {vg.index: vg.name for vg in body.vertex_groups}
+
+    def leg(n):
+        return any(k in n for k in ("UpLeg", "LeftLeg", "RightLeg", "Foot", "ToeBase"))
+
+    legs = np.array([v.index for v in body.data.vertices
+                     if sum(e.weight for e in v.groups if leg(names.get(e.group, ""))) > 0.5][::3])
+    M = np.array(ob.matrix_world)
+    Mi = np.array(ob.matrix_world.inverted())
+    Mb = np.array(body.matrix_world)
+    T = len(frames)
+    co = np.empty(len(body.data.vertices) * 3)
+    needs, dirs = np.zeros((T, len(skirt))), np.zeros((T, len(skirt), 2))
+    for fi in range(T):
+        sc.frame_set(fi + 1)
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = body.evaluated_get(dg)
+        me = ev.to_mesh()
+        if len(me.vertices) * 3 != len(co):
+            co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        ev.to_mesh_clear()
+        P = co.reshape(-1, 3)[legs] @ Mb[:3, :3].T + Mb[:3, 3]
+        c = np.array(arm.matrix_world @ arm.pose.bones["mixamorig:Hips"].head)[:2]
+        V = (frames[fi] @ M[:3, :3].T + M[:3, 3])[skirt]
+        d = (goal[fi] @ M[:3, :3].T + M[:3, 3])[skirt, :2] - c
+        u = d / np.maximum(np.linalg.norm(d, axis=1), 1e-6)[:, None]
+        near = np.abs(V[:, None, 2] - P[None, :, 2]) < cfg["band"]
+        reach = np.where(near, np.einsum("pj,vj->vp", P[:, :2] - c, u), -np.inf)
+        need = np.maximum(reach.max(1) + cfg["margin"] - np.einsum("vj,vj->v", V[:, :2] - c, u), 0.0)
+        for _ in range(cfg["spread"]):
+            spread = np.array([max((need[j] for j in nb[k]), default=0.0) for k in range(len(skirt))])
+            need = np.maximum(need, cfg["falloff"] * spread)
+        needs[fi], dirs[fi] = need, u
+    # a frame either side: the most of the three, then their mean
+    pad = np.concatenate([needs[:1], needs, needs[-1:]])
+    peak = np.maximum(np.maximum(pad[:-2], pad[1:-1]), pad[2:])
+    pad = np.concatenate([peak[:1], peak, peak[-1:]])
+    needs = (pad[:-2] + pad[1:-1] + pad[2:]) / 3.0
+    for fi in range(T):
+        W = frames[fi] @ M[:3, :3].T + M[:3, 3]
+        W[skirt, :2] += dirs[fi] * needs[fi][:, None]
+        frames[fi] = W @ Mi[:3, :3].T + Mi[:3, 3]
+    return int((needs > 0).sum())
+
+
 # ================================================================== PC2
 def write_pc2(path, frames):
     frames = np.asarray(frames, dtype=np.float32)
@@ -438,6 +517,7 @@ def bake(name, state, cache_dir, blend_dir):
     frames = np.where(over, goal + dev * (dmax / np.maximum(mag, 1e-9)), frames)
     clamped = int(over.any(axis=0).sum())
     guarded = knee_guard(ob, frames, first, KNEE_GUARD) if name == "Pants_ClothSim" else 0
+    skirted = skirt_guard(ob, frames, goal, SKIRT_GUARD) if name == "LacedDress" else 0
     info = SA.STATE[state]
     if info["loops"]:
         c3 = frames[(LOOP_CYCLES - 2) * N:(LOOP_CYCLES - 1) * N]
@@ -455,6 +535,7 @@ def bake(name, state, cache_dir, blend_dir):
     write_pc2(path, out)
     note += f", {clamped} vertices reined in" if clamped else ""
     note += f", {guarded} vertex-frames pushed out past the knees" if guarded else ""
+    note += f", {skirted} vertex-frames of skirt pushed round the legs" if skirted else ""
     # clean up: the solver is gone, the cache takes its place
     show_heavy(ob, True)
     set_cache(ob, "//" + os.path.join(CACHE_DIR, f"{name}_{state}.pc2").replace(os.sep, "/"))

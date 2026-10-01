@@ -73,7 +73,7 @@ only need what Blender ships with. In order:
 | 8 | `feminine_model_face_rig.py` | edits that file (can be rerun): the face bones and their weights on every face object, the expression poses, the `Face_Smile` and `Face_Talk` animations |
 | 9 | `feminine_model_hair_styles.py` | edits that file (can be rerun; `styles=B,C` rebuilds only those): moves the long hair into the collection `Hair_A_LongWaves` and adds ten more hair styles, each in its own collection under `Hairstyles`, and fourteen hair colours for every style (`Hairstyles` > `HairColors`). The two beanie styles need the beanie of step 11 |
 | 10 | `feminine_model_sprite_actions.py` | edits that file (can be rerun; `states=walk,run` rebuilds only those): the game's six sprite actions `Sprite_Idle`, `Sprite_Walk`, `Sprite_Run`, `Sprite_Sprint`, `Sprite_Jump`, `Sprite_Attack`, laid on the NLA track `Sprite_States` - see [Game sprites](#game-sprites-larsons-game) |
-| 11 | `feminine_model_wardrobe.py` | edits that file (can be rerun; `items=sword,cape` rebuilds only those): the collection `Wardrobe` - briefs, ankle boots, gloves, bangles on both wrists, hoop earrings, a necklace, a belt, two scabbards, a sun hat, a beanie, a laced shirt, a laced dress, a mantle on its own swing bone, shields and swords for both hands, the body's nipples and the caps that close its face cuts |
+| 11 | `feminine_model_wardrobe.py` | edits that file (can be rerun; `items=sword,cape` rebuilds only those): the collection `Wardrobe` - briefs, ankle boots, gloves, bangles on both wrists, hoop earrings, a necklace, a belt, two scabbards, a sun hat, a beanie, a laced shirt, a laced dress, a long mantle (a cape to the ankles) on its own swing bone, shields and swords for both hands, the body's nipples and the caps that close its face cuts |
 | 12 | `feminine_model_cloth_bake.py` | edits that file (`garments=Cape states=walk` bakes only those): per-action cloth simulation of the shirt, the pants, the laced shirt, the dress and the mantle into [`cloth_cache/`](generic_feminine_model/cloth_cache/) (`.pc2`, Git LFS), played back by `Cloth_Cache` Mesh Cache modifiers |
 | 13 | `feminine_model_sprites.py` | reads that file: renders every item as sprite sheets into Larson's Game's `assets/sprites/` (`items=hair/long_waves`, `states=`, `views=`, `samples=` narrow it down; `icon` renders the sword's pickup icon) |
 | 14 | `feminine_model_pixel_passes.py`, then `feminine_model_pixel_art.py` | reads that file: renders the data the pixel art is drawn from into a cache, then draws every item as pixel art in 128 x 128 and 64 x 64 frames, in one 128-colour palette, right- and left-handed, with a `variants.json` of the colours it can be switched to, into `assets/sprites/<slot>/<item>_px128/`, `_px64/`, `_px128_lh/` and `_px64_lh/` - see [Pixel art](#pixel-art-step-14) |
@@ -340,13 +340,24 @@ Fixes in this round:
   the idle's stance with them.
 * **The knees** no longer poke through the jeans at a run or sprint (see
   [Cloth](#cloth-step-12)).
-* **The mantle** hangs from a bone of its own, `cape_swing` (a child of
-  `mixamorig:Spine2` at the back of the neck), which every action swings back
-  as a run would stream it - a few degrees at idle, 18 at a walk, 38 at a run,
-  55 at a sprint, up behind in the jump's flight - and the cloth follows it
-  with a little lag and flutter, so it flows behind instead of lying on the
-  back. Below the collar it is a smooth, gently curved panel hanging straight
-  down from the shoulder blades.
+* **The mantle** is a long cape: from a collar round the back of the neck
+  down to just above the ankles (`CAPE_HEM`), widening as it falls
+  (`CAPE_FLARE`) into a smooth panel that hangs from the shoulder blades,
+  slopes a little out behind the legs (`CAPE_SLOPE`) and curves forward round
+  her sides, more the lower it goes (`CAPE_ARC`, 27 cm at the hem), so it has
+  width from the side instead of being a flat sheet seen edge-on. It
+  hangs from a bone of its own, `cape_swing` (a child of `mixamorig:Spine2` at
+  the back of the neck), which every action swings back as a run would stream
+  it - 3 degrees at idle, 14 at a walk, 30 at a run, 42 at a sprint, up behind
+  in the jump's flight - and the cloth follows it with a little lag and
+  flutter, so it flows out behind instead of lying on the back. It used to be
+  cut against the outfit's long hair and sun hat, which left its top missing
+  under any other hair; it is now cut against the body alone, and the game
+  draws it in the right place instead (see [Rendering](#rendering-step-13)).
+* **The dress** no longer lets the legs through its skirt at a walk, run,
+  sprint or jump: the skirt follows the thighs part way (`DRESS_LEG_FOLLOW`),
+  is held to that shape more firmly, and is kept round the legs after the
+  simulation (`SKIRT_GUARD`, see [Cloth](#cloth-step-12)).
 
 
 ### Cloth (step 12)
@@ -355,8 +366,9 @@ The shirt, the pants, the laced shirt, the dress and the mantle are simulated
 for every action with Blender's cloth solver on top of their skinning: the
 skinned shape is the solver's goal, and each vertex's pin weight says how
 firmly it follows it (1 at the waistband, the yokes and the mantle's collar,
-falling off to the hems and cuffs; the dress's skirt hangs almost free below
-the hips; the mantle follows its swinging bone at 0.5 below the collar down to
+falling off to the hems and cuffs; the dress's skirt from 0.85 at the hips to
+0.12-0.3 down to the hem, its shape following each thigh part way, so it goes
+with the legs and settles instead of swinging on; the mantle follows its swinging bone at 0.5 below the collar down to
 0.15 at the hem - any looser and it falls against the back, and each bounce of
 the stride ratchets it up the shirt into a bundle). Loops are simulated for four cycles and
 the sprite cycle is a crossfade of the last two, so it loops without a jolt;
@@ -366,7 +378,15 @@ away from its skinned place but not fly off (the deviation is clamped), and a
 the skin (it comes after the subdivision, so it is the smoothed surface it keeps
 out). At a sprint's high knee the kneecap folds its own skin inside out, which
 the shrinkwrap cannot see, so the jeans' cache is also pushed out past the knees
-along the leg bones' radial direction (`KNEE_GUARD`). The mantle feels a light
+along the leg bones' radial direction (`KNEE_GUARD`). The solver alone also
+lets a striding leg through the dress's skirt, so its cache gets the same kind
+of help (`SKIRT_GUARD`): in every frame each skirt vertex is moved out from the
+hips' vertical axis until it is 1.5 cm beyond the furthest leg skin at its
+height in its direction, so every ring of the skirt goes round both legs. The
+direction is the vertex's skinned place's, not the cloth's own (a fold let in
+between the legs would point anywhere and flip from frame to frame), the push
+spreads to the neighbours so the skirt tents over a knee or a heel kicked up
+behind, and it is eased over a frame either side. The mantle feels a light
 wind from ahead (stronger the faster the state) for a little flutter. The
 caches are in `cloth_cache/<object>_<state>.pc2`; the `Cloth_Cache` modifiers
 point at the idle's, and the renderer points them at the state it draws.
@@ -397,8 +417,13 @@ renders any item at 512 pixels from the current file.
   into or slips under another, by that one too - the jeans by the boots, the
   shirt by the jeans, the bangle by the gloves - and by nothing worn over them
   (a shirt swapped for another leaves no holes in the layers above it); what
-  hangs or is carried outside the clothes (hair, hat, mantle, shield, sword) by
-  everything worn under it, in the outfit above. An item can be cut against
+  hangs or is carried outside the clothes (hair, hat, shield, sword) by
+  everything worn under it, in the outfit above. The mantle is the exception:
+  it is cut against the body alone, and nothing is cut against it, because the
+  game draws it out of slot order - under everything when she faces the camera
+  (it hangs behind her), and otherwise over the clothes but under the hair, the
+  hat and the carried items (long hair falls over it; short hair does not reach
+  it). An item can be cut against
   another item of a slot than its first (`holdouts` in `ITEMS`: the beanie is
   cut against the long beanie hair, not the long waves), and the laced shirt
   and dress, which are never worn under the flannel, only against the body. The caps over the face's cuts
@@ -519,8 +544,8 @@ The drawing step needs numpy and Pillow (Blender's own Python has numpy). With
 `palette=pixel_palette.json` it keeps the colours the other items were drawn
 in, so one item can be redrawn on its own. On four CPU cores the passes took
 about eight hours for all 52 items (four processes, split with `items=`; the
-carried items, hats and mantle are the slowest, as they are cut against the
-whole outfit, long hair and all). Existing files are skipped, so a process that
+carried items and hats are the slowest, as they are cut against the whole
+outfit, long hair and all, and the mantle for its size). Existing files are skipped, so a process that
 stops picks up where it left off - which matters, as a heavy item can take a
 process to 4 GB and four of them fill 14 GB. Drawing all 29,952 sheets took
 about 40 minutes (four processes split with `states=` and `hands=`).
