@@ -315,19 +315,23 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     cache = os.path.abspath(argv[0])
     os.makedirs(cache, exist_ok=True)
+    opts = dict(a.split("=", 1) for a in argv[1:] if "=" in a)
+    closeup = "closeup" in opts or "closeup" in argv
+    if closeup:
+        import feminine_model_conversation as C
+        S.HOLDOUT.update(C.CLOSEUP_HOLDOUT)
     with open(os.path.join(cache, "holdouts.json"), "w") as fh:
         json.dump(holdout_items(), fh, indent=1)
-    opts = dict(a.split("=", 1) for a in argv[1:] if "=" in a)
     items = opts["items"].split(",") if "items" in opts else None
     keys = [k for k in S.ITEMS if items is None or k in items or k.split("/")[1] in items
             or k.split("/")[0] in items]
     states = opts["states"].split(",") if "states" in opts else [s[0] for s in S.SA.STATES]
     views = S.parse_views(opts["views"]) if "views" in opts else S.all_views()
-    if "closeup" in opts or "closeup" in argv:
+    if closeup:
         # the cutscene close-ups (feminine_model_conversation.py): the
         # conversation clips, from their one view, in the close framing, of
-        # every item that can show in it
-        import feminine_model_conversation as C
+        # every item that can show in it (some cut against more of the outfit:
+        # C.CLOSEUP_HOLDOUT, above)
         S.FRAME_WORLD = C.CLOSEUP["frame"] / S.SA.METRES_PER_UNIT
         S.PIVOT_Z = C.CLOSEUP["pivot"] / S.SA.METRES_PER_UNIT
         if "states" not in opts:

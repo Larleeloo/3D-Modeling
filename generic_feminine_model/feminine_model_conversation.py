@@ -56,6 +56,12 @@ two = 2 * math.pi
 
 # metres: frame width, and how far above the feet the camera is aimed
 CLOSEUP = dict(frame=0.62, pivot=1.50, views=[("side", "se")])
+# what can stand in front of a close-up's layer, where it differs from the
+# game sprites' (feminine_model_sprites.HOLDOUT): the face's parts fill cut-outs
+# in the body, so cut against the body alone the far eye - and the far brow -
+# would show through the nose's; close up, those layers are cut against the
+# nose too
+CLOSEUP_HOLDOUT = {s: ["body", "nose"] for s in ("eyes", "eyebrows", "makeup")}
 
 CAST = {
     "ada": {"body": "feminine", "shirt": "laced_dress", "necklace": "gold_pendant", "ears": "round",

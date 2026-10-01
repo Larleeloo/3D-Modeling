@@ -87,7 +87,7 @@ for step 8, `eye_colors.png` for step 5, `hair_styles.png`, `hair_styles_short.p
 `sprite_outfit.png` and `sprite_layers.png` for steps 10-13,
 `pixel_art_compare.png`, `pixel_hair_styles_128.png`, `pixel_hair_styles_64.png`,
 `pixel_colour_variants.png`, `pixel_new_items.png`, `pixel_left_handed.png` and
-`pixel_palette.png` for step 14).
+`pixel_palette.png` for step 14, `closeup_clips.png` for step 15).
 
 To add an eye variant, add an entry to `VARIANTS` in
 `feminine_model_eyes.py` (iris colours, fibre and crypt amounts, pupil shape
@@ -596,10 +596,14 @@ necklace, gloves, both wrists, ears, earrings, noses, eyes, eyebrows, makeup,
 mouths, hair, hats and the mantle), each cut against the outfit as the game
 sprites are, from the one view a conversation needs (side, `se`: front-left
 three-quarter; the game mirrors the character on the right of a two-shot),
-framed 0.62 m wide and aimed 1.50 m up - into a cache of its own, whose
-`framing.json` tells the drawing step to write
+framed 0.62 m wide and aimed 1.50 m up - into a cache of its own (the eyes,
+brows and makeup cut against the nose as well as the body: the face's parts
+fill cut-outs in it, and from three-quarters the far eye would show through
+the nose's), whose `framing.json` tells the drawing step to write
 `assets/closeups/<slot>/<item>_px128/<clip>_side_se.png` (and `_px64`) with the
-close framing in `profile.json`:
+close framing in `profile.json`. A face 50 pixels tall is drawn as one: an eye
+keeps its white, with a dark line along its upper lid, instead of being a dot
+of its iris colour as in a 12-pixel face.
 
 ```bash
 blender -b generic_feminine_model.blend --python feminine_model_conversation.py -- generic_feminine_model.blend
@@ -615,4 +619,9 @@ A close-up renders fast - one view, the item filling the frame: about a
 third of a second a frame, a few minutes a layer. The cloth is the slow part:
 the flannel shirt's clips, colliding with the jeans, took over ten minutes
 each.
+
+![Close-ups: a face built up layer by layer (body, ears and nose, eyes, brows,
+mouth, hair, shirt and pendant), then two characters through listen, talk,
+explain, laugh and surprise - the second in other colours, any skin tone, and
+mirrored as the game draws her on the right - in 128 and 64 pixels](generic_feminine_model/closeup_clips.png)
 

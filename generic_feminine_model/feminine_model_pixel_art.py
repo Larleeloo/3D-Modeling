@@ -69,7 +69,9 @@ A cache of the cutscene close-ups (feminine_model_pixel_passes.py ... closeup)
 says so in its framing.json: its sheets are drawn for its clips and its one
 view, right-handed only (a cutscene draws the character on the right as the
 mirror image), with the close framing in every profile.json - into the
-game's assets/closeups/ rather than assets/sprites/.
+game's assets/closeups/ rather than assets/sprites/. Close up an eye is drawn
+as one, not as a dot of its iris colour: it keeps its white, its upper edge is
+a dark line (the lashes), and its colours are aimed at the iris.
 """
 
 import ast
@@ -122,6 +124,10 @@ FACE_SLOTS = {"ears", "earrings", "nose", "eyes", "eyebrows", "makeup", "mouth"}
 # features on the face itself, filling its cut-outs or painted on it: no lines
 # at all (what is round them in their own render is the face, not empty space)
 UNLINED = {"ears", "nose", "eyes", "mouth", "eyebrows", "makeup"}
+# Drawing the cutscene close-ups (a face some 50 pixels tall, not 12): an eye
+# keeps its white instead of being all iris, and its upper edge is drawn as a
+# line - the lashes (set by main() from the cache's framing.json)
+CLOSE = False
 # how many materials an item's own colours are grouped into
 MATERIALS = {"default": 3, "body": 2, "underwear": 2, "bra": 3, "shoes": 2, "pants": 2,
              "shirt": 2, "gloves": 2, "wristwear": 2, "wristwear_left": 2, "ears": 2,
@@ -502,7 +508,7 @@ class ItemColours:
                 k = 1
             k = max(1, min(k, len(xs)))
             m = kmeans(xs, k, seed=13)
-            if slot == "eyes" and ch == OWN and len(m) > 1:
+            if slot == "eyes" and ch == OWN and len(m) > 1 and not CLOSE:
                 # a pixel-art eye is its iris: the white takes the iris colour
                 chroma = np.hypot(m[:, 1], m[:, 2])
                 m[np.argmax(m[:, 0])] = m[np.argmax(chroma)]
@@ -518,11 +524,20 @@ class ItemColours:
         # each channel's main material: what its colour options are aimed at
         self.ref = {}
         for ch in (OWN, SKIN):
-            idx = self.group.get(ch * 4, [])
-            if idx:
-                self.ref[ch] = self.mats[max(idx, key=lambda i: self.share[i])]
+            if self.group.get(ch * 4):
+                self.ref[ch] = self.mats[self.main(ch)]
         self.channels = [c for c in (OWN, SKIN) if any(cd // 4 == c for cd in self.code)]
         self.n_labels = len(self.mats) * LABELS_PER_MAT
+
+    def main(self, ch):
+        """The material a channel's colour options are aimed at: its biggest -
+        but an eye's colour is its iris's, however much of it the white is."""
+        idx = self.group.get(ch * 4, [])
+        if not idx:
+            return 0
+        if self.slot == "eyes" and ch == OWN:
+            return max(idx, key=lambda i: np.hypot(self.mats[i][1], self.mats[i][2]))
+        return max(idx, key=lambda i: self.share[i])
 
     # ---- which material each pixel is
     def material(self, r, n):
@@ -646,8 +661,7 @@ class ItemColours:
             for o in opts:
                 cols = pal.snap_labels(self.label_colours({ch: o}), o, mask)
                 table[o] = ["#%02x%02x%02x" % tuple(cols[i]) for i in labels]
-                main = self.group.get((0 if ch == "own" else 1) * 4, [0])
-                main = max(main, key=lambda i: self.share[i]) if main else 0
+                main = self.main(OWN if ch == "own" else SKIN)
                 swatch[o] = "#%02x%02x%02x" % tuple(cols[main * LABELS_PER_MAT + 1])
             chans[ch] = dict(labels=labels, options=table, swatch=swatch)
         return {"version": 1, "labels": self.n_labels,
@@ -766,7 +780,7 @@ class Sheet:
         slot = key.split("/")[0]
         r, vis, own = self.own(key)
         if slot in UNLINED:
-            ln = np.zeros_like(own)
+            ln = lash(vis) if CLOSE and slot == "eyes" else np.zeros_like(own)
         elif slot in FACE_SLOTS:
             ln = own
         else:
@@ -777,6 +791,13 @@ class Sheet:
                     lower |= b[2] > 0
             ln = lines(r, vis, slot, self.n, self.elev, lower)
         return draw(r, slot, self.n, ic, vis, ln)
+
+
+def lash(vis):
+    """An eye's upper edge as a line, where the eye is two pixels tall or more."""
+    above = np.pad(vis, ((0, 0), (1, 0), (0, 0)))[:, :-1]
+    below = np.pad(vis, ((0, 0), (0, 1), (0, 0)))[:, 1:]
+    return np.where(vis & ~above & below, 2, 0).astype(np.int8)
 
 
 def draw(r, slot, n, ic, vis, ln):
@@ -1028,6 +1049,8 @@ def main():
     if os.path.exists(os.path.join(cache, "framing.json")):
         with open(os.path.join(cache, "framing.json")) as fh:
             framing = json.load(fh)
+    global CLOSE
+    CLOSE = framing is not None
     ready = [k for k in keys if complete(cache, k, framing)]
     want = opts["items"].split(",") if "items" in opts else None
     todo = [k for k in keys if want is None or k in want or k.split("/")[1] in want
