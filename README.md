@@ -77,6 +77,7 @@ only need what Blender ships with. In order:
 | 12 | `feminine_model_cloth_bake.py` | edits that file (`garments=Cape states=walk` bakes only those): per-action cloth simulation of the shirt, the pants, the laced shirt, the dress and the mantle into [`cloth_cache/`](generic_feminine_model/cloth_cache/) (`.pc2`, Git LFS), played back by `Cloth_Cache` Mesh Cache modifiers |
 | 13 | `feminine_model_sprites.py` | reads that file: renders every item as sprite sheets into Larson's Game's `assets/sprites/` (`items=hair/long_waves`, `states=`, `views=`, `samples=` narrow it down; `icon` renders the sword's pickup icon) |
 | 14 | `feminine_model_pixel_passes.py`, then `feminine_model_pixel_art.py` | reads that file: renders the data the pixel art is drawn from into a cache, then draws every item as pixel art in 128 x 128 and 64 x 64 frames, in one 128-colour palette, right- and left-handed, with a `variants.json` of the colours it can be switched to, into `assets/sprites/<slot>/<item>_px128/`, `_px64/`, `_px128_lh/` and `_px64_lh/` - see [Pixel art](#pixel-art-step-14) |
+| 15 | `feminine_model_conversation.py`, then `feminine_model_cloth_bake.py`, `feminine_model_pixel_passes.py ... closeup` and `feminine_model_pixel_art.py` | edits that file: five looping conversation clips (`listen`, `talk`, `explain`, `laugh`, `surprise`) for cutscenes; then their cloth, and every item that shows in a waist-up close-up drawn as close-up pixel-art layers into Larson's Game's `assets/closeups/` - see [Cutscene close-ups](#cutscene-close-ups-step-15) |
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
@@ -559,3 +560,59 @@ size), and the palette:
 ![The new items](generic_feminine_model/pixel_new_items.png)
 ![Right- and left-handed](generic_feminine_model/pixel_left_handed.png)
 ![The 128 colours](generic_feminine_model/pixel_palette.png)
+
+### Cutscene close-ups (step 15)
+
+Cutscenes in the game draw their characters close up - waist up, a face about
+50 pixels tall in a 128-pixel frame instead of 12 - and still as layers, one
+per item, so they can be dressed in anything and recoloured like the game
+sprites: the player's own character can be in a cutscene.
+
+`feminine_model_conversation.py` authors five looping conversation clips on
+the rig, keyed into actions `Sprite_Listen`, `Sprite_Talk`, ... and registered
+in `feminine_model_sprite_actions.py` (`CLIPS`), so the cloth bake and the
+renderers take a clip as they take a state:
+
+| Clip | Frames | |
+|---|---|---|
+| `listen` | 90 | attentive: breathing, two nods, a blink, a little smile |
+| `talk` | 120 | speaking: mouth shapes, the right hand coming up open and beating with the words, brows lifting on the stresses |
+| `explain` | 120 | both hands up shaping an idea, then palms down; nods and mouth shapes |
+| `laugh` | 60 | an open smile, eyes narrowed, shoulders bouncing |
+| `surprise` | 60 | brows up, mouth open, a lean back, a hand to the chest |
+
+Every clip starts and ends on one quiet pose (arms down, head turned a few
+degrees to the left, mouth closed), so a cutscene can cut from any to any as a
+line starts. The legs stand as in the idle; the upper body is forward
+kinematics with the hands turned palm up or palms together for the gestures;
+the face is the face rig's poses (the mouth shapes `AA`, `EE`, `OH`, `MBP`, ...
+in sequence, `Smile`, `SmileOpen`, `Surprise`, `Blink` and brow lifts); hair and
+soft tissue are re-baked with their springs. `preview=DIR` renders quick
+contact sheets of the clips for the two outfits in `CAST`.
+
+They are rendered like the pixel art (step 14) with `closeup` - every item of
+a slot that can show in the frame (`CLOSEUP_SLOTS`: body, bra, shirts,
+necklace, gloves, both wrists, ears, earrings, noses, eyes, eyebrows, makeup,
+mouths, hair, hats and the mantle), each cut against the outfit as the game
+sprites are, from the one view a conversation needs (side, `se`: front-left
+three-quarter; the game mirrors the character on the right of a two-shot),
+framed 0.62 m wide and aimed 1.50 m up - into a cache of its own, whose
+`framing.json` tells the drawing step to write
+`assets/closeups/<slot>/<item>_px128/<clip>_side_se.png` (and `_px64`) with the
+close framing in `profile.json`:
+
+```bash
+blender -b generic_feminine_model.blend --python feminine_model_conversation.py -- generic_feminine_model.blend
+blender -b generic_feminine_model.blend --python feminine_model_cloth_bake.py -- \
+    garments=Pants_ClothSim,Shirt_ClothSim,LacedShirt,LacedDress,Cape states=listen,talk,explain,laugh,surprise \
+    generic_feminine_model.blend
+blender -b generic_feminine_model.blend --python feminine_model_pixel_passes.py -- /tmp/closeup_cache closeup
+python feminine_model_pixel_art.py /tmp/closeup_cache /path/to/Larsons-Game/assets/closeups \
+    palette=pixel_palette.json
+```
+
+A close-up renders fast - one view, the item filling the frame: about a
+third of a second a frame, a few minutes a layer. The cloth is the slow part:
+the flannel shirt's clips, colliding with the jeans, took over ten minutes
+each.
+
