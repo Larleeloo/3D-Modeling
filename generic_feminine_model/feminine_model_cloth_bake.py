@@ -75,7 +75,8 @@ CAPE_PIN = (0.15, 0.50)      # the cape's pin weight at the hem .. just below th
 ORDER = ["Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"]
 # the sprites run in place, so nothing moves the air past the cape: a wind from
 # ahead does, as strong as the state is fast (and a breeze when standing), with
-# a little turbulence so it flutters
+# a little turbulence so it flutters; any other state (the conversation clips)
+# stands, in the idle's breeze
 CAPE_WIND = {"idle": 0.3, "walk": 0.8, "run": 1.5, "sprint": 2.0, "jump": 1.0, "attack": 0.6}
 CAPE_WIND_NOISE = 0.3
 # the jeans' knees: at a sprint's high knee the kneecap folds its own skin
@@ -296,8 +297,9 @@ def add_wind(state):
                                 rotation=(math.radians(-90.0), 0.0, 0.0))   # local +Z -> world +Y
     ob = bpy.context.object
     ob.name = "_cape_wind"
-    ob.field.strength = CAPE_WIND[state]
-    ob.field.noise = CAPE_WIND_NOISE * CAPE_WIND[state]
+    wind = CAPE_WIND.get(state, CAPE_WIND["idle"])
+    ob.field.strength = wind
+    ob.field.noise = CAPE_WIND_NOISE * wind
     ob.field.seed = 7
     ob.field.flow = 0.0
     ob.field.shape = 'PLANE'
