@@ -42,6 +42,27 @@ def _channels(raw):
     return out
 
 
+def _contiguous(buf, offsets, chans, w, h, y0, multipart):
+    """The planes at once, when the scanlines lie one after another in order
+    (as Blender writes them): every chunk a record of one numpy dtype. None
+    otherwise."""
+    n = len(offsets)
+    if n != h or n == 0:
+        return None
+    fields = ([("part", "<i4")] if multipart else []) + [("y", "<i4"), ("size", "<i4")]
+    fields += [(name, np.dtype(t).newbyteorder("<"), (w,)) for name, t in chans]
+    dt = np.dtype(fields)
+    start = offsets[0]
+    if start + n * dt.itemsize > len(buf):
+        return None
+    if any(b - a != dt.itemsize for a, b in zip(offsets, offsets[1:])):
+        return None
+    rec = np.frombuffer(buf, dt, n, start)
+    if not np.array_equal(rec["y"] - y0, np.arange(n)):
+        return None
+    return {name: rec[name].astype(np.float32) for name, _ in chans}
+
+
 def read_exr(path):
     buf = open(path, "rb").read()
     magic, version = struct.unpack_from("<II", buf, 0)
@@ -70,6 +91,11 @@ def read_exr(path):
         x0, y0, x1, y1 = struct.unpack("<4i", attrs["dataWindow"])
         w, h = x1 - x0 + 1, y1 - y0 + 1
         chans = _channels(attrs["channels"])
+        planes = _contiguous(buf, offsets, chans, w, h, y0, multipart)
+        if planes is not None:
+            for name, plane in planes.items():
+                out[name.split(".", 1)[1] if name.count(".") >= 2 else name] = plane
+            continue
         planes = {name: np.empty((h, w), np.float32) for name, _ in chans}
         for off in offsets:
             if multipart:

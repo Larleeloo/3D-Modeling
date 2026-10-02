@@ -67,16 +67,13 @@ FPS = 30
 METRES_PER_UNIT = 1.70     # the 1.0-unit model is a 1.70 m woman in the game
 D = math.radians
 
-# name, frames, loops, first frame on the master timeline
-STATES = [
-    ("idle", 60, True, 1),
-    ("walk", 28, True, 101),
-    ("run", 20, True, 201),
-    ("sprint", 16, True, 301),
-    ("jump", 27, False, 401),
-    ("attack", 18, False, 501),
-]
+# name, frames, loops, first frame on the master timeline - every sprite state
+# (feminine_model_states.py): the six this script authors, and those
+# feminine_model_moves.py does
+import feminine_model_states as ST       # noqa: E402
+STATES = ST.timeline()
 STATE = {s[0]: dict(frames=s[1], loops=s[2], start=s[3]) for s in STATES}
+AUTHORED_HERE = ("idle", "walk", "run", "sprint", "jump", "attack")
 NLA_TRACK = "Sprite_States"
 # the cutscene close-ups' conversation clips (feminine_model_conversation.py):
 # looping, authored and rendered on their own (only close up), but a state to
@@ -1348,7 +1345,7 @@ def check_action(arm, sc, act, name, N):
     game's ground speed. Extents: nothing past the sprite frame."""
     arm.animation_data.action = act
     W = arm.matrix_world
-    v = GAME_SPEED.get(name, 0.0) / METRES_PER_UNIT
+    v = (GAME_SPEED.get(name) or ST.STATE.get(name, {}).get("speed", 0.0)) / METRES_PER_UNIT
     ref = REF
     prev = {}
     worst_slide = 0.0
@@ -1436,7 +1433,7 @@ def main():
 
     acts = {}
     for name, N, loops, start in STATES:
-        if only and name not in only:
+        if only and name not in only or name not in AUTHORED_HERE:
             continue
         if name == "idle":
             frames = author_idle(sk, ref, hands, feet)

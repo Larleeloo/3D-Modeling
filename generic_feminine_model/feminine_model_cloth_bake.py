@@ -28,7 +28,9 @@ state it renders.
 
 Usage (after feminine_model_sprite_actions.py and feminine_model_wardrobe.py):
   blender -b generic_feminine_model.blend --factory-startup \
-      --python feminine_model_cloth_bake.py -- [out.blend] [garments=Cape] [states=walk]
+      --python feminine_model_cloth_bake.py -- [out.blend] [garments=Cape] [states=walk] [resume]
+
+(resume: skip a garment's state whose cache is already there whole.)
 """
 
 import bpy
@@ -79,6 +81,25 @@ ORDER = ["Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"]
 # stands, in the idle's breeze
 CAPE_WIND = {"idle": 0.3, "walk": 0.8, "run": 1.5, "sprint": 2.0, "jump": 1.0, "attack": 0.6}
 CAPE_WIND_NOISE = 0.3
+
+
+def cape_wind(state):
+    """The wind for a state: its own above, else as strong as the state is
+    fast (the crouched walks, the stances' locomotion), a gust for the spins
+    and the strikes, and otherwise (the emotes, the conversation clips) the
+    idle's breeze."""
+    if state in CAPE_WIND:
+        return CAPE_WIND[state]
+    st = SA.ST.STATE.get(state)
+    if st is None:
+        return CAPE_WIND["idle"]
+    if st["speed"] > 0:
+        return 0.3 + 0.25 * st["speed"]
+    if "spin" in state:
+        return 1.4
+    if "attack" in state or "bash" in state:
+        return 0.6
+    return CAPE_WIND["idle"]
 # the jeans' knees: at a sprint's high knee the kneecap folds its own skin
 # inside out, which the Cloth_Guard (a shrinkwrap, going by the skin's
 # normals) cannot see - so the cached cloth is pushed out past the knee along
@@ -297,7 +318,7 @@ def add_wind(state):
                                 rotation=(math.radians(-90.0), 0.0, 0.0))   # local +Z -> world +Y
     ob = bpy.context.object
     ob.name = "_cape_wind"
-    wind = CAPE_WIND.get(state, CAPE_WIND["idle"])
+    wind = cape_wind(state)
     ob.field.strength = wind
     ob.field.noise = CAPE_WIND_NOISE * wind
     ob.field.seed = 7
@@ -445,6 +466,20 @@ def skirt_guard(ob, frames, goal, cfg):
 
 
 # ================================================================== PC2
+def baked(path, state):
+    """Whether a state's cache is there whole: its header's frame count, and
+    as many bytes as that many frames take (resume: a run cut short redoes
+    only what it had not finished)."""
+    if not os.path.exists(path):
+        return False
+    with open(path, "rb") as fh:
+        head = fh.read(32)
+    if len(head) < 32 or head[:12] != b"POINTCACHE2\0":
+        return False
+    nverts, _start, _rate, n = struct.unpack("<iffi", head[16:32])
+    return n == SA.STATE[state]["frames"] and os.path.getsize(path) == 32 + n * nverts * 12
+
+
 def write_pc2(path, frames):
     frames = np.asarray(frames, dtype=np.float32)
     n, v = frames.shape[0], frames.shape[1]
@@ -576,10 +611,14 @@ def main():
     for g in bpy.data.objects:
         if g.name in GARMENTS:
             g.hide_viewport = False
+    resume = "resume" in argv
     for name in ORDER:
         if name not in garments:
             continue
         for state in states:
+            if resume and baked(os.path.join(cache_dir, f"{name}_{state}.pc2"), state):
+                log(f"{name} {state}: already baked")
+                continue
             bake(name, state, cache_dir, blend_dir)
     for name in GARMENTS:
         ob = bpy.data.objects.get(name)

@@ -1,0 +1,154 @@
+"""
+Every animation state of the feminine model's game sprites, in one table that
+the Blender scripts (feminine_model_sprite_actions.py and feminine_model_moves.py
+author them, feminine_model_cloth_bake.py bakes their cloth, the renderers
+render them) and the pixel-art step (plain Python) all read.
+
+A state is
+
+  name      the file-name segment of its sheets, <name>_<elevation>_<direction>.png
+  frames    its length at 30 fps
+  loops     whether it repeats (otherwise it plays once and holds its last frame)
+  stance    the weapon it is played with: "sword" (the wardrobe's own carry
+            items - the sword and shield), "axe" (the two-handed battle axe),
+            "bow" or "crossbow"; "free" - the hands are empty, nothing carried
+            is drawn (the emotes and the pick-ups)
+  speed     metres per second the game moves the character at while it plays
+            (locomotion), else 0
+  fallback  the state the game shows instead where a character has no sheet
+            for this one (a 512-pixel rendered set made before it existed)
+
+Larson's Game reads the same table from its AnimState enum.
+"""
+
+FPS = 30
+
+# name, frames, loops, stance, speed, fallback
+TABLE = [
+    # --- the first six: idle at rest, walk, run, sprint, jump, the sword's slash
+    ("idle", 60, True, "sword", 0.0, None),
+    ("walk", 28, True, "sword", 1.7, None),
+    ("run", 20, True, "sword", 4.2, None),
+    ("sprint", 16, True, "sword", 7.0, None),
+    ("jump", 27, False, "sword", 0.0, None),
+    ("attack", 18, False, "sword", 0.0, None),
+    # --- crouching, with the sword and shield
+    ("crouch_idle", 48, True, "sword", 0.0, "idle"),
+    ("crouch_walk", 32, True, "sword", 0.9, "walk"),
+    ("crouch_walk_fast", 24, True, "sword", 1.8, "walk"),
+    # --- reaching down for something, standing and crouched (empty hands)
+    ("pickup", 30, False, "free", 0.0, "idle"),
+    ("crouch_pickup", 30, False, "free", 0.0, "crouch_idle"),
+    # --- emotes (empty hands)
+    ("emote_laugh", 48, False, "free", 0.0, "idle"),
+    ("emote_cry", 60, False, "free", 0.0, "idle"),
+    ("emote_surprise", 36, False, "free", 0.0, "idle"),
+    ("emote_angry", 48, False, "free", 0.0, "idle"),
+    # --- the sword (the light weapon) and the shield
+    ("spin_attack", 24, False, "sword", 0.0, "attack"),
+    ("parry", 18, False, "sword", 0.0, "attack"),
+    ("shield_ready", 30, True, "sword", 0.0, "idle"),
+    ("shield_bash", 20, False, "sword", 0.0, "attack"),
+    # --- the two-handed battle axe (the heavy weapon)
+    ("axe_idle", 48, True, "axe", 0.0, "idle"),
+    ("axe_walk", 28, True, "axe", 1.7, "walk"),
+    ("axe_run", 20, True, "axe", 4.2, "run"),
+    ("axe_sprint", 16, True, "axe", 7.0, "sprint"),
+    ("axe_crouch_idle", 48, True, "axe", 0.0, "crouch_idle"),
+    ("axe_crouch_walk", 32, True, "axe", 0.9, "crouch_walk"),
+    ("axe_attack", 24, False, "axe", 0.0, "attack"),
+    ("axe_heavy_attack", 32, False, "axe", 0.0, "axe_attack"),
+    ("axe_spin_attack", 30, False, "axe", 0.0, "axe_attack"),
+    ("axe_crouch_attack", 24, False, "axe", 0.0, "axe_attack"),
+    ("axe_parry", 18, False, "axe", 0.0, "parry"),
+    ("axe_block", 30, True, "axe", 0.0, "axe_idle"),
+    # --- the bow
+    ("bow_idle", 48, True, "bow", 0.0, "idle"),
+    ("bow_walk", 28, True, "bow", 1.7, "walk"),
+    ("bow_run", 20, True, "bow", 4.2, "run"),
+    ("bow_sprint", 16, True, "bow", 7.0, "sprint"),
+    ("bow_crouch_idle", 48, True, "bow", 0.0, "crouch_idle"),
+    ("bow_crouch_walk", 32, True, "bow", 0.9, "crouch_walk"),
+    ("bow_draw", 24, False, "bow", 0.0, "bow_idle"),
+    ("bow_fire", 18, False, "bow", 0.0, "bow_idle"),
+    ("bow_crouch_draw", 24, False, "bow", 0.0, "bow_crouch_idle"),
+    ("bow_crouch_fire", 18, False, "bow", 0.0, "bow_crouch_idle"),
+    ("bow_parry", 18, False, "bow", 0.0, "parry"),
+    ("bow_block", 30, True, "bow", 0.0, "bow_idle"),
+    # --- the crossbow
+    ("crossbow_idle", 48, True, "crossbow", 0.0, "idle"),
+    ("crossbow_walk", 28, True, "crossbow", 1.7, "walk"),
+    ("crossbow_run", 20, True, "crossbow", 4.2, "run"),
+    ("crossbow_sprint", 16, True, "crossbow", 7.0, "sprint"),
+    ("crossbow_crouch_idle", 48, True, "crossbow", 0.0, "crouch_idle"),
+    ("crossbow_crouch_walk", 32, True, "crossbow", 0.9, "crouch_walk"),
+    ("crossbow_fire", 30, False, "crossbow", 0.0, "crossbow_idle"),
+    ("crossbow_crouch_fire", 30, False, "crossbow", 0.0, "crossbow_crouch_idle"),
+    ("crossbow_parry", 18, False, "crossbow", 0.0, "parry"),
+    ("crossbow_block", 30, True, "crossbow", 0.0, "crossbow_idle"),
+]
+
+FIRST_SIX = [r[0] for r in TABLE[:6]]
+NEW = [r[0] for r in TABLE[6:]]
+STATE = {r[0]: dict(frames=r[1], loops=r[2], stance=r[3], speed=r[4], fallback=r[5]) for r in TABLE}
+
+# which carried items each stance draws (slot -> item); "sword" draws the wardrobe's own
+STANCE_ITEMS = {
+    "axe": {"carry_right": "battle_axe"},
+    "bow": {"carry_left": "longbow"},
+    "crossbow": {"carry_right": "crossbow"},
+}
+
+
+def frames(name):
+    return STATE[name]["frames"]
+
+
+def sheet_columns(n):
+    """Frames per row of an n-frame sheet: the smallest divisor of n at least
+    its square root, so the grid is full and about square."""
+    for d in range(1, n + 1):
+        if n % d == 0 and d * d >= n:
+            return d
+    return n
+
+
+def timeline():
+    """(name, frames, loops, start) for the NLA master timeline: the first six
+    where they always were (1, 101, ..., 501), the conversation clips' range
+    (701..1190) left to them, and every other state after them, each at the
+    next multiple of ten with a ten-frame gap."""
+    out = []
+    starts = {"idle": 1, "walk": 101, "run": 201, "sprint": 301, "jump": 401, "attack": 501}
+    nxt = 1301
+    for name, n, loops, *_ in TABLE:
+        if name in starts:
+            s = starts[name]
+        else:
+            s = nxt
+            nxt = ((s + n + 10 + 9) // 10) * 10 + 1
+        out.append((name, n, loops, s))
+    return out
+
+
+def items_for(stance):
+    """The carried items a stance's states are rendered for (slot/item keys),
+    None for the wardrobe's own (the sword stance's every carried item)."""
+    if stance == "free":
+        return []
+    if stance == "sword":
+        return None
+    return [f"{slot}/{item}" for slot, item in STANCE_ITEMS[stance].items()]
+
+
+def renders(key, state):
+    """Whether item `key` (slot/item) is drawn in `state`: whatever is worn in
+    every state; a carried item only in its stance's states - a stance's weapon
+    in that stance's, the wardrobe's own (the sword, the shield) in the sword
+    stance's - and nothing carried in the free states'."""
+    slot, item = key.split("/", 1)
+    if slot not in ("carry_left", "carry_right"):
+        return True
+    stance = STATE[state]["stance"]
+    own = next((s for s, m in STANCE_ITEMS.items() if m.get(slot) == item), None)
+    return stance == (own or "sword")

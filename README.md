@@ -4,7 +4,7 @@ Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's six sprite actions** (idle, walk, run, sprint, jump, attack), **a wardrobe of 52 items for 24 sprite slots** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 53 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, and a battle axe's, a longbow's and a crossbow's own stances), **a wardrobe of 52 items for 24 sprite slots and the three weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -78,6 +78,7 @@ only need what Blender ships with. In order:
 | 13 | `feminine_model_sprites.py` | reads that file: renders every item as sprite sheets into Larson's Game's `assets/sprites/` (`items=hair/long_waves`, `states=`, `views=`, `samples=` narrow it down; `icon` renders the sword's pickup icon) |
 | 14 | `feminine_model_pixel_passes.py`, then `feminine_model_pixel_art.py` | reads that file: renders the data the pixel art is drawn from into a cache, then draws every item as pixel art in 128 x 128 and 64 x 64 frames, in one 128-colour palette, right- and left-handed, with a `variants.json` of the colours it can be switched to, into `assets/sprites/<slot>/<item>_px128/`, `_px64/`, `_px128_lh/` and `_px64_lh/` - see [Pixel art](#pixel-art-step-14) |
 | 15 | `feminine_model_conversation.py`, then `feminine_model_cloth_bake.py`, `feminine_model_pixel_passes.py ... closeup` and `feminine_model_pixel_art.py` | edits that file: five looping conversation clips (`listen`, `talk`, `explain`, `laugh`, `surprise`) for cutscenes; then their cloth, and every item that shows in a waist-up close-up drawn as close-up pixel-art layers into Larson's Game's `assets/closeups/` - see [Cutscene close-ups](#cutscene-close-ups-step-15) |
+| 16 | `feminine_model_weapons.py`, `feminine_model_moves.py`, then steps 12 and 14 | edits that file (both can be rerun; `states=axe_walk` re-authors only those): the battle axe, longbow and crossbow from [`items/`](items/) fitted to the hands, and the 47 sprite states after the first six - crouching, pick-ups, emotes, the sword-and-shield moves and the three weapons' stances (their table is `feminine_model_states.py`); then their cloth and their pixel art - see [More states and the weapons](#more-states-and-the-weapons-step-16) |
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
@@ -87,7 +88,8 @@ for step 8, `eye_colors.png` for step 5, `hair_styles.png`, `hair_styles_short.p
 `sprite_outfit.png` and `sprite_layers.png` for steps 10-13,
 `pixel_art_compare.png`, `pixel_hair_styles_128.png`, `pixel_hair_styles_64.png`,
 `pixel_colour_variants.png`, `pixel_new_items.png`, `pixel_left_handed.png` and
-`pixel_palette.png` for step 14, `closeup_clips.png` for step 15).
+`pixel_palette.png` for step 14, `closeup_clips.png` for step 15,
+`weapon_states.png`, `more_states.png` and `pixel_new_states.png` for step 16).
 
 To add an eye variant, add an entry to `VARIANTS` in
 `feminine_model_eyes.py` (iris colours, fibre and crypt amounts, pupil shape
@@ -625,3 +627,103 @@ mouth, hair, shirt and pendant), then two characters through listen, talk,
 explain, laugh and surprise - the second in other colours, any skin tone, and
 mirrored as the game draws her on the right - in 128 and 64 pixels](generic_feminine_model/closeup_clips.png)
 
+
+### More states and the weapons (step 16)
+
+Beyond the first six, the character has **47 more states**, all authored the
+same way - in place, keyed on every frame at 30 fps, the legs IK'd to rolling
+feet, the springs re-baked, the face keyed - on the same NLA track, from frame
+1301 on. Every state is in one table, `feminine_model_states.py`, which the
+Blender scripts, the pixel-art step and Larson's Game (its `AnimState`) all
+follow: its frames, whether it loops, its **stance** - what is in her hands
+while it plays - the speed the game moves her at, and the state the game shows
+instead where a character has no sheets for it (always one of the first six in
+the end).
+
+| Stance | What she holds | States (frames) |
+|---|---|---|
+| sword | the wardrobe's own carried items: the sword, the shield | `crouch_idle` (48), `crouch_walk` (32, 0.9 m/s), `crouch_walk_fast` (24, 1.8 m/s), `spin_attack` (24), `parry` (18), `shield_ready` (30, loops), `shield_bash` (20) |
+| free | nothing: the hands are empty | `pickup` (30), `crouch_pickup` (30), `emote_laugh` (48), `emote_cry` (60), `emote_surprise` (36), `emote_angry` (48) |
+| axe | the battle axe, in both hands | `axe_idle`, `axe_walk`, `axe_run`, `axe_sprint`, `axe_crouch_idle`, `axe_crouch_walk`, `axe_attack` (24), `axe_heavy_attack` (32), `axe_spin_attack` (30), `axe_crouch_attack` (24), `axe_parry` (18), `axe_block` (30, loops) |
+| bow | the longbow in the left hand, the right on the string | `bow_idle`, `bow_walk`, `bow_run`, `bow_sprint`, `bow_crouch_idle`, `bow_crouch_walk`, `bow_draw` (24), `bow_fire` (18), `bow_crouch_draw`, `bow_crouch_fire`, `bow_parry` (18), `bow_block` (30, loops) |
+| crossbow | the crossbow in both hands | `crossbow_idle`, `crossbow_walk`, `crossbow_run`, `crossbow_sprint`, `crossbow_crouch_idle`, `crossbow_crouch_walk`, `crossbow_fire` (30), `crossbow_crouch_fire` (30), `crossbow_parry` (18), `crossbow_block` (30, loops) |
+
+Each stance's idle is 48 frames, its walk 28 (1.7 m/s), run 20 (4.2 m/s),
+sprint 16 (7.0 m/s), crouch 48 and crouch walk 32 (0.9 m/s), at the first
+six's speeds. What they are:
+
+* **crouching** - the hips 15 cm down and the back leant 24-28 degrees; the
+  walks are the first six's gait model lowered, shorter-stepped and wider, the
+  arms close in with the sword low and the shield up in front;
+* **the pick-ups** - standing, a step in and a bend at hips and knees, the left
+  hand bracing on the thigh; crouched, a reach forward from the crouch: the
+  right hand goes out open to an item hovering at knee height in front (where
+  the game's items float), closes on it at half way, brings it up to look at;
+* **the emotes** - a laugh (head thrown back, a hand on the belly, then doubled
+  over slapping a thigh, the shoulders bouncing), a cry (head down, the hands
+  over the face, the shoulders shaking with sobs, a wipe of the eyes), surprise
+  (a start: a dip and a jolt back, both hands up open, a tremble), anger (fists
+  clenched, a stamp, a fist shaken, the head shaking), each with its face;
+* **the sword and shield** - a spin attack (a full turn, the blade held out
+  flat, the mantle flung out), a parry (the blade swept across to catch a blow,
+  the shield in), the shield held up in front, ready, and a shield bash (a step
+  in behind it);
+* **the battle axe** (the heavy weapon) - carried across the body in both
+  fists; its attack (a diagonal chop from over the shoulder), a heavy attack (a
+  great overhead blow, the body bent into it, the head into the ground), a spin
+  attack (wound up to the left, a full turn with the axe held out flat at arm's
+  length - the left hand lets go as it sweeps across and takes it again by the
+  butt), a crouched attack (a low sweep), a parry with the haft and a block,
+  the haft held up across;
+* **the bow** - held low in the left hand; the draw (the right hand to the
+  quiver at the hip, the arrow nocked, the bow raised and the string drawn to
+  the jaw, held), the loose (the string snaps forward, the drawing hand flies
+  back past the jaw, the bow comes down), the same crouched, a parry and a
+  block with the bow held across in both hands like a staff;
+* **the crossbow** - at the ready across the body; the shot (raised to the
+  shoulder, aimed, the kick, lowered), crouched too, a parry and a block with
+  it held up across.
+
+The weapons are **`feminine_model_weapons.py`**: the files in
+[`items/`](items/) scaled to their real sizes - a 95 cm axe, a 1.30 m recurve
+bow with a 76 cm arrow, an 85 cm crossbow with a 32 cm bolt - and skinned 100 %
+to the hand that carries them, like the sword. A weapon is animated, not the
+hands: a state keys where the weapon's grip is, which way its haft (stock,
+limbs) points and which way its edge (top, back) faces; the carrying hand is
+put on the grip by IK and the other hand on the weapon's second grip (the
+haft above or below, the fore-stock, the string). The bow's string has a
+nocking point on a bone, `bow_string`, that slides back along the arrow as it
+is drawn; the arrow (`bow_arrow`) slides with it and the crossbow's bolt
+(`xbow_bolt`) is scaled to nothing once shot. `feminine_model_moves.py`
+prints how far any hand misses its grip - a few centimetres at most, in the
+widest swings.
+
+The cloth is baked for every new state (step 12; a crouch's pants fold at the
+knee, the mantle is flung out in the spins, each stance's walk sees the wind of
+its speed), and the pixel art drawn (step 14) - every wardrobe item in every
+new state, a carried item only in its own stance's states: the sword and the
+shield in the sword stance's, a weapon in its stance's, nothing in the free
+states'. The weapons' passes are cut only against what is worn (their other
+hand is empty), and their colours are fixed. `feminine_model_sprites.py ...
+icon icons=battle_axe,longbow,crossbow` renders their pickup icons.
+
+The passes renderer is faster for it: the render's EXR is read in one numpy
+call instead of a scanline at a time, the 2 x 2 reduction is four strided adds
+instead of a sum over reshaped axes, the render file is in memory
+(`/dev/shm`), compositing is off and the lights are no longer switched on and
+off for every view - a visibility change that had Blender rebuild the render's
+scene each time. The same passes, bit for bit, in two thirds of the time.
+
+```bash
+blender -b generic_feminine_model.blend --python feminine_model_weapons.py -- generic_feminine_model.blend
+blender -b generic_feminine_model.blend --python feminine_model_moves.py -- generic_feminine_model.blend
+blender -b generic_feminine_model.blend --python feminine_model_cloth_bake.py -- states=crouch_idle,axe_walk
+blender -b generic_feminine_model.blend --python feminine_model_pixel_passes.py -- /tmp/pixel_cache \
+    states=crouch_idle,axe_walk threads=1
+python feminine_model_pixel_art.py /tmp/pixel_cache /path/to/Larsons-Game/assets/sprites \
+    palette=pixel_palette.json states=crouch_idle,axe_walk
+```
+
+All of it is a lot of computing: about 4,500 frames of cloth and 1,422 new
+frames of every item from 18 views - the passes for the 55 items took the
+better part of a day on four cores.
