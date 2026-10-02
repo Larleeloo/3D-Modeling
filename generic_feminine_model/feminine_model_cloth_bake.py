@@ -28,7 +28,9 @@ state it renders.
 
 Usage (after feminine_model_sprite_actions.py and feminine_model_wardrobe.py):
   blender -b generic_feminine_model.blend --factory-startup \
-      --python feminine_model_cloth_bake.py -- [out.blend] [garments=Cape] [states=walk]
+      --python feminine_model_cloth_bake.py -- [out.blend] [garments=Cape] [states=walk] [resume]
+
+(resume: skip a garment's state whose cache is already there whole.)
 """
 
 import bpy
@@ -464,6 +466,20 @@ def skirt_guard(ob, frames, goal, cfg):
 
 
 # ================================================================== PC2
+def baked(path, state):
+    """Whether a state's cache is there whole: its header's frame count, and
+    as many bytes as that many frames take (resume: a run cut short redoes
+    only what it had not finished)."""
+    if not os.path.exists(path):
+        return False
+    with open(path, "rb") as fh:
+        head = fh.read(32)
+    if len(head) < 32 or head[:12] != b"POINTCACHE2\0":
+        return False
+    nverts, _start, _rate, n = struct.unpack("<iffi", head[16:32])
+    return n == SA.STATE[state]["frames"] and os.path.getsize(path) == 32 + n * nverts * 12
+
+
 def write_pc2(path, frames):
     frames = np.asarray(frames, dtype=np.float32)
     n, v = frames.shape[0], frames.shape[1]
@@ -595,10 +611,14 @@ def main():
     for g in bpy.data.objects:
         if g.name in GARMENTS:
             g.hide_viewport = False
+    resume = "resume" in argv
     for name in ORDER:
         if name not in garments:
             continue
         for state in states:
+            if resume and baked(os.path.join(cache_dir, f"{name}_{state}.pc2"), state):
+                log(f"{name} {state}: already baked")
+                continue
             bake(name, state, cache_dir, blend_dir)
     for name in GARMENTS:
         ob = bpy.data.objects.get(name)
