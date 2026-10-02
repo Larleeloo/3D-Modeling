@@ -139,3 +139,16 @@ def items_for(stance):
     if stance == "sword":
         return None
     return [f"{slot}/{item}" for slot, item in STANCE_ITEMS[stance].items()]
+
+
+def renders(key, state):
+    """Whether item `key` (slot/item) is drawn in `state`: whatever is worn in
+    every state; a carried item only in its stance's states - a stance's weapon
+    in that stance's, the wardrobe's own (the sword, the shield) in the sword
+    stance's - and nothing carried in the free states'."""
+    slot, item = key.split("/", 1)
+    if slot not in ("carry_left", "carry_right"):
+        return True
+    stance = STATE[state]["stance"]
+    own = next((s for s, m in STANCE_ITEMS.items() if m.get(slot) == item), None)
+    return stance == (own or "sword")

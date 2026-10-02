@@ -1201,6 +1201,8 @@ def author_axe_heavy_attack(ctx):
     return frames, stance_extras("axe_heavy_attack", N, slides)
 
 
+
+
 def author_axe_spin_attack(ctx):
     """The axe's spin: turned away with the axe across to the left, then a full
     turn with it held out flat at the right in both hands, and back."""
@@ -1227,8 +1229,11 @@ def author_axe_spin_attack(ctx):
                    (29, AXE_PORT["w_axis"])],
         "w_face": [(0, AXE_PORT["w_face"]), (6, (0.0, 0.0, 1.0)), (10, (0.8, -0.6, 0.0)), (12, (0.55, -0.8, 0.0)),
                    (23, (0.55, -0.8, 0.0)), (26, (0.0, -0.6, -0.8)), (29, AXE_PORT["w_face"])],
-        "w_off": [(0, GAP), (4, -GAP), (25, -GAP), (29, GAP)],
-        "hand2": [(0, 1.0), (2, 0.4), (4, 1.0), (25, 1.0), (27, 0.4), (29, 1.0)],
+        # the left fist above the right while the axe is across to the left;
+        # it lets go as the axe sweeps across and takes it again by the butt,
+        # below the right, once it is held out flat
+        "w_off": [(0, GAP), (6, GAP), (10, -GAP), (25, -GAP), (29, GAP)],
+        "hand2": [(0, 1.0), (4, 1.0), (6, 0.0), (10, 0.0), (12, 1.0), (25, 1.0), (27, 0.4), (29, 1.0)],
     }
     frames, slides = stance_state(ctx, "axe_spin_attack", S0, k, "axe")
     return frames, stance_extras("axe_spin_attack", N, slides)
@@ -1448,13 +1453,16 @@ def author_bow_block(ctx):
 
 
 # ------------------------------------------------------------------ the crossbow
-XB_FORE = 0.26 / SA.METRES_PER_UNIT
-# at the low ready: the stock along the right forearm, pointing forward and down
-XB_LOW = dict(w_grip=(0.0, -0.10, -0.17), w_axis=(0.25, -0.85, -0.45), w_face=(0.0, 0.0, 1.0),
+XB_FORE = 0.18 / SA.METRES_PER_UNIT
+# at the low ready: held across the waist, the stock pointing forward, left and
+# down, the left hand under it in front of the trigger
+XB_LOW = dict(w_grip=(0.02, -0.07, -0.10), w_axis=(0.6, -0.6, -0.5), w_face=(0.0, 0.0, 1.0),
               w_off=XB_FORE, w_side=(0.0, 0.0, -0.02), pole_r=(-0.7, 0.4, -0.6), pole_l=(0.6, 0.2, -0.8))
 XB_STANCE = dict(REST, hips=(0.0, 0.01, 0.02, -6.0, 0.0, 3.0), spine=(3.0, 4.0, 0.0), fist_l=1.0, fist_r=1.0,
                  foot_l=(0.01, -0.035, -4.0, 0.0, 0.0), foot_r=(-0.015, 0.03, 10.0, 0.0, 0.0), **XB_LOW)
 # aimed: the butt at the shoulder, level, the cheek down to it
+# crouched: the stock lower, clear of the thighs
+XB_CROUCH_GRIP = (0.05, -0.10, -0.12)
 XB_AIM = dict(w_grip=(0.01, -0.13, 0.04), w_axis=(0.05, -1.0, 0.0), w_face=(0.0, 0.0, 1.0))
 XB_AIM_BODY = dict(hips=(0.0, 0.005, 0.03, -14.0, 0.0, 4.0), spine=(4.0, 10.0, 0.0), neck=(4.0, 0.0, 0.0),
                    head=(6.0, 6.0, 8.0))
@@ -1466,7 +1474,7 @@ def author_crossbow_idle(ctx, name="crossbow_idle", crouch=False):
     if crouch:
         base.update(hips=(0.0, 0.035, 0.15, -6.0, 0.0, 14.0), spine=(12.0, 4.0, 0.0), neck=CROUCH["neck"],
                     head=CROUCH["head"], foot_l=CROUCH["foot_l"], foot_r=CROUCH["foot_r"],
-                    w_grip=(0.0, -0.12, -0.15))
+                    w_grip=XB_CROUCH_GRIP)
 
     def extra(P, f):
         b = math.sin(two * f / N)
@@ -1497,7 +1505,7 @@ def author_crossbow_fire(ctx, name="crossbow_fire", crouch=False):
     aim_body = dict(XB_AIM_BODY)
     if crouch:
         base.update(hips=(0.0, 0.035, 0.15, -6.0, 0.0, 14.0), spine=(12.0, 4.0, 0.0), neck=CROUCH["neck"],
-                    head=CROUCH["head"], foot_l=CROUCH["foot_l"], foot_r=CROUCH["foot_r"], w_grip=(0.0, -0.12, -0.15))
+                    head=CROUCH["head"], foot_l=CROUCH["foot_l"], foot_r=CROUCH["foot_r"], w_grip=XB_CROUCH_GRIP)
         aim_body = dict(hips=(0.0, 0.03, 0.15, -14.0, 0.0, 12.0), spine=(8.0, 10.0, 0.0), neck=(0.0, 0.0, 0.0),
                         head=(0.0, 6.0, 8.0))
     k = {}
@@ -1654,7 +1662,109 @@ def face_crouch(f, N):
     return [("Angry", 0.18), ("Blink", blink)]
 
 
-FACE = {"crouch_idle": face_crouch, "crouch_walk": face_crouch, "crouch_walk_fast": face_crouch}
+def ramp(i, pts):
+    """Straight lines through (frame, value) points (frames from 0), held at the ends."""
+    if i <= pts[0][0]:
+        return pts[0][1]
+    for (a, va), (b, vb) in zip(pts, pts[1:]):
+        if i <= b:
+            return va + (vb - va) * (i - a) / max(1, b - a)
+    return pts[-1][1]
+
+
+def blink(i, at):
+    """Shut for two frames at each frame in at, half shut either side."""
+    for a in at:
+        if i in (a, a + 1):
+            return 1.0
+        if i in (a - 1, a + 2):
+            return 0.5
+    return 0.0
+
+
+def pulses(i, N, n, a, b):
+    """n bursts over the state, only between frames a and b (0..1)."""
+    if not a <= i <= b:
+        return 0.0
+    edge = min(1.0, (i - a) / 3.0, (b - i) / 3.0)
+    return max(0.0, math.sin(2 * math.pi * i * n / N)) * edge
+
+
+def face_laugh(f, N):
+    i = f - 1
+    return [("SmileOpen", ramp(i, [(0, 0.1), (5, 1.0), (40, 1.0), (47, 0.25)])),
+            ("AA", 0.55 * pulses(i, N, 4.0, 6, 42)),
+            ("Blink", ramp(i, [(0, 0.0), (6, 0.4), (40, 0.4), (46, 0.0)]))]
+
+
+def face_cry(f, N):
+    i = f - 1
+    return [("Sad", ramp(i, [(0, 0.0), (8, 1.0), (52, 1.0), (59, 0.75)])),
+            ("Blink", ramp(i, [(0, 0.0), (8, 0.7), (44, 0.7), (50, 0.3), (59, 0.3)])),
+            ("OH", 0.45 * pulses(i, N, 5.0, 10, 46))]
+
+
+def face_surprise(f, N):
+    i = f - 1
+    return [("Surprise", ramp(i, [(0, 0.0), (3, 0.2), (7, 1.0), (24, 1.0), (35, 0.15)])),
+            ("OH", ramp(i, [(0, 0.0), (7, 0.9), (20, 0.6), (30, 0.1), (35, 0.0)]))]
+
+
+def face_angry(f, N):
+    i = f - 1
+    return [("Angry", ramp(i, [(0, 0.1), (5, 1.0), (42, 1.0), (47, 0.3)])),
+            ("EE", ramp(i, [(0, 0.0), (14, 0.0), (18, 0.6), (32, 0.6), (36, 0.1), (47, 0.0)])),
+            ("MBP", ramp(i, [(0, 0.0), (5, 0.4), (14, 0.4), (18, 0.0), (36, 0.0), (40, 0.4), (47, 0.0)]))]
+
+
+def face_reach(f, N):
+    """Reaching for something: a little frown of attention, a blink as she straightens."""
+    i = f - 1
+    return [("Angry", ramp(i, [(0, 0.0), (8, 0.15), (20, 0.15), (29, 0.0)])), ("Blink", blink(i, (22,)))]
+
+
+def face_strike(shout_at, shout=0.5):
+    """An attack: set jaw, a shout at the blow (a fraction of the state)."""
+    def face(f, N):
+        i = f - 1
+        c = shout_at * (N - 1)
+        return [("Angry", ramp(i, [(0, 0.2), (3, 0.6), (N - 3, 0.6), (N - 1, 0.3)])),
+                ("AA", shout * max(0.0, 1.0 - abs(i - c) / 4.0))]
+    return face
+
+
+def face_guard(f, N):
+    """Braced: a frown, the lips pressed."""
+    return [("Angry", 0.4), ("MBP", 0.3)]
+
+
+def face_aim(f, N):
+    """Aiming: a squint and a frown of attention."""
+    return [("Angry", 0.25), ("Blink", 0.3)]
+
+
+def face_ready(f, N):
+    """Weapon in hand: alert, a blink now and then."""
+    i = f - 1
+    return [("Angry", 0.12), ("Blink", blink(i, (N // 2,)) if N >= 40 else 0.0)]
+
+
+FACE = {"crouch_idle": face_crouch, "crouch_walk": face_crouch, "crouch_walk_fast": face_crouch,
+        "pickup": face_reach, "crouch_pickup": face_reach,
+        "emote_laugh": face_laugh, "emote_cry": face_cry, "emote_surprise": face_surprise,
+        "emote_angry": face_angry,
+        "spin_attack": face_strike(0.5), "parry": face_guard, "shield_ready": face_guard,
+        "shield_bash": face_strike(0.45, 0.6),
+        "axe_attack": face_strike(0.55), "axe_heavy_attack": face_strike(0.6, 0.8),
+        "axe_spin_attack": face_strike(0.5, 0.6), "axe_crouch_attack": face_strike(0.5),
+        "axe_parry": face_guard, "axe_block": face_guard,
+        "bow_draw": face_aim, "bow_crouch_draw": face_aim, "bow_fire": face_aim, "bow_crouch_fire": face_aim,
+        "bow_parry": face_guard, "bow_block": face_guard,
+        "crossbow_fire": face_aim, "crossbow_crouch_fire": face_aim,
+        "crossbow_parry": face_guard, "crossbow_block": face_guard}
+for _n in ST.NEW:
+    if _n not in FACE:
+        FACE[_n] = face_crouch if "crouch" in _n else face_ready
 
 
 def cape_angle(name, f, N):
@@ -1662,6 +1772,9 @@ def cape_angle(name, f, N):
     if st["speed"] > 0:
         base = 10.0 + 6.0 * st["speed"]
         return base + 3.0 * math.sin(2 * math.pi * 2 * (f - 1) / N)
+    if "spin" in name:
+        # flung out as she turns
+        return 5.0 + 40.0 * math.sin(math.pi * (f - 1) / (N - 1)) ** 2
     return 5.0 + 1.5 * math.sin(2 * math.pi * (f - 1) / N)
 
 

@@ -79,6 +79,25 @@ ORDER = ["Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"]
 # stands, in the idle's breeze
 CAPE_WIND = {"idle": 0.3, "walk": 0.8, "run": 1.5, "sprint": 2.0, "jump": 1.0, "attack": 0.6}
 CAPE_WIND_NOISE = 0.3
+
+
+def cape_wind(state):
+    """The wind for a state: its own above, else as strong as the state is
+    fast (the crouched walks, the stances' locomotion), a gust for the spins
+    and the strikes, and otherwise (the emotes, the conversation clips) the
+    idle's breeze."""
+    if state in CAPE_WIND:
+        return CAPE_WIND[state]
+    st = SA.ST.STATE.get(state)
+    if st is None:
+        return CAPE_WIND["idle"]
+    if st["speed"] > 0:
+        return 0.3 + 0.25 * st["speed"]
+    if "spin" in state:
+        return 1.4
+    if "attack" in state or "bash" in state:
+        return 0.6
+    return CAPE_WIND["idle"]
 # the jeans' knees: at a sprint's high knee the kneecap folds its own skin
 # inside out, which the Cloth_Guard (a shrinkwrap, going by the skin's
 # normals) cannot see - so the cached cloth is pushed out past the knee along
@@ -297,7 +316,7 @@ def add_wind(state):
                                 rotation=(math.radians(-90.0), 0.0, 0.0))   # local +Z -> world +Y
     ob = bpy.context.object
     ob.name = "_cape_wind"
-    wind = CAPE_WIND.get(state, CAPE_WIND["idle"])
+    wind = cape_wind(state)
     ob.field.strength = wind
     ob.field.noise = CAPE_WIND_NOISE * wind
     ob.field.seed = 7

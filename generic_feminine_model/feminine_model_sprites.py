@@ -134,6 +134,11 @@ ITEMS.update({
     "carry_left/sword": dict(objects=["Sword_L"]),
     "carry_right/sword": dict(objects=["Sword"]),
     "carry_right/round_shield": dict(objects=["RoundShield_R"]),
+    # the stances' weapons (feminine_model_weapons.py), drawn only in their
+    # stances' states (feminine_model_states.renders)
+    "carry_right/battle_axe": dict(objects=["BattleAxe"]),
+    "carry_left/longbow": dict(objects=["Longbow", "BowString", "Arrow"]),
+    "carry_right/crossbow": dict(objects=["Crossbow", "Bolt"]),
 })
 SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves",
          "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
@@ -164,8 +169,10 @@ HOLDOUT = {
     "carry_left": WORN + ["sheath", "hair", "hat"] + FACE_SLOTS,
     "carry_right": WORN + ["sheath", "hair", "hat", "carry_left"] + FACE_SLOTS,
 }
-# per item: the garments that are not cut against a slot's first item
-HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"]}
+# per item: the garments that are not cut against a slot's first item; the
+# two-handed weapons not against the other hand's, which is empty while they are held
+HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"],
+                "carry_right/battle_axe": HOLDOUT["carry_left"], "carry_right/crossbow": HOLDOUT["carry_left"]}
 # the caps that close the face's cuts must not hide the parts that fill them
 NOT_HOLDOUT_FOR = {"Body_Caps": set(FACE_SLOTS) - {"earrings"}}
 CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"}
@@ -555,11 +562,20 @@ def assemble(key, states, frames_root, out_root):
 
 
 # ================================================================== icon
-def render_icon(out_root, samples, threads):
-    """items/sword/icon.png: the sword lying in the world, seen flat, tip up
-    and to the right, in a frame 1 m across (ItemDef.SWORD's worldSize) and lit
-    by the same rig as the sprites."""
+# the pickups' world sprites: item -> (objects, metres across the picture - the
+# game's ItemDef.worldSize -, whether the end up and to the right is the one
+# nearer the centre of the vertices rather than the far one: the crossbow's
+# bow, not its butt)
+ICONS = {"sword": (["Sword"], 1.0, False), "battle_axe": (["BattleAxe"], 1.1, False),
+         "longbow": (["Longbow", "BowString"], 1.3, False), "crossbow": (["Crossbow", "Bolt"], 1.0, True)}
+
+
+def render_icon(out_root, samples, threads, item="sword"):
+    """items/<item>/icon.png: the item lying in the world, seen flat, its long
+    axis up and to the right (the sword's tip, the axe's head), in a frame its
+    world size across and lit by the same rig as the sprites."""
     from PIL import Image
+    names, world, near_end = ICONS[item]
     sc = bpy.context.scene
     render_setup(sc, samples, threads)
     sc.render.use_border = False
@@ -567,7 +583,8 @@ def render_icon(out_root, samples, threads):
         if ob.type in {'MESH', 'CURVES'}:
             ob.hide_render = True
             ob.is_holdout = False
-    src = bpy.data.objects["Sword"]
+    srcs = [bpy.data.objects[n] for n in names]
+    src = srcs[0]
     P = np.array([tuple(v.co) for v in src.data.vertices])
     c = P.mean(axis=0)
     _u, _s, vt = np.linalg.svd(P - c, full_matrices=False)
@@ -575,7 +592,7 @@ def render_icon(out_root, samples, threads):
     # the blade runs from the hilt to the tip, and the tip is the end further
     # from the centre of the vertices (the hilt is short and dense)
     ends = (P - c) @ vt[0]
-    if abs(ends.max()) < abs(ends.min()):
+    if (abs(ends.max()) < abs(ends.min())) != near_end:
         blade = -blade
     # centre the picture on the sword's extent, not its (hilt-heavy) vertex mean
     Q = (P - c) @ vt.T
@@ -584,22 +601,26 @@ def render_icon(out_root, samples, threads):
     diag = Vector((1, 1, 0)).normalized()
     dst_frame = Matrix((diag, Vector((-1, 1, 0)).normalized(), Vector((0, 0, 1)))).transposed()
     R = (dst_frame @ src_frame.transposed()).to_4x4()
-    icon = bpy.data.objects.new("_SwordIcon", src.data)
-    sc.collection.objects.link(icon)
-    # the mesh is in armature units (100 to a world unit), like every rigged piece
-    icon.matrix_world = R @ Matrix.Scale(0.01, 4) @ Matrix.Translation(-Vector(tuple(c)))
-    icon.hide_render = False
+    icons = []
+    for ob in srcs:
+        icon = bpy.data.objects.new("_Icon_" + ob.name, ob.data)
+        sc.collection.objects.link(icon)
+        # the mesh is in armature units (100 to a world unit), like every rigged piece
+        icon.matrix_world = R @ Matrix.Scale(0.01, 4) @ Matrix.Translation(-Vector(tuple(c)))
+        icon.hide_render = False
+        icons.append(icon)
     rig = Rig(sc)
     rig.pivot = Vector((0.0, 0.0, 0.0))
     rig.view("top", "s")
-    rig.cam.data.ortho_scale = 1.0 / H
-    out = os.path.join(out_root, "items", "sword")
+    rig.cam.data.ortho_scale = world / H
+    out = os.path.join(out_root, "items", item)
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, "icon.png")
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
     Image.fromarray(clean(Image.open(path)), "RGBA").save(path, optimize=True)
-    bpy.data.objects.remove(icon, do_unlink=True)
+    for icon in icons:
+        bpy.data.objects.remove(icon, do_unlink=True)
     log("icon written", path)
 
 
@@ -637,7 +658,8 @@ def main():
     threads = int(opts.get("threads", 2))
     frames_root = opts.get("frames") or os.path.join(os.path.dirname(out_root), "_frames")
     if "icon" in flags:
-        render_icon(out_root, max(samples, 32), threads)
+        for item in opts.get("icons", "sword").split(","):
+            render_icon(out_root, max(samples, 32), threads, item)
         return
     for key in items:
         if "sheets_only" not in flags:

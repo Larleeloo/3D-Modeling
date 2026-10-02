@@ -358,15 +358,21 @@ def recolour(lab, ref, target):
 ARRAYS = ("cl", "ch", "col", "gls", "emi", "nrm", "zl", "zh", "chn", "hair")
 
 
-def load(cache, key, state, elev, direction, mirror=False):
+def load(cache, key, state, elev, direction, mirror=False, memo=None):
     """The summary of one sheet, uncropped, float32; top views turned from s/se.
     mirror: the mirrored character seen from `direction` - the summary from the
-    mirrored direction, turned over."""
+    mirrored direction, turned over. memo: a dict keeping what was loaded (the
+    caller decides how long), never handed out to be changed."""
     if mirror:
-        d = load(cache, key, state, elev, MIRROR[direction])
+        d = load(cache, key, state, elev, MIRROR[direction], memo=memo)
         out = {k: v[:, :, ::-1].copy() for k, v in d.items()}
         out["nrm"][..., 0] *= -1.0
         return out
+    if memo is not None:
+        mk = (key, state, elev, direction)
+        if mk not in memo:
+            memo[mk] = load(cache, key, state, elev, direction)
+        return memo[mk]
     src_dir, quarter = TOP_FROM[direction] if elev == "top" else (direction, 0)
     z = np.load(os.path.join(cache, key, f"{state}_{elev}_{src_dir}.npz"))
     y0, x0, n = (int(v) for v in z["box"])
@@ -398,15 +404,21 @@ def reduce(d, n):
     full = 4 * k * k
 
     def blocks(a):
+        if k == 1:
+            return a                    # (a sum over blocks of one pixel: the same values)
         F = a.shape[0]
         return a.reshape(F, n, k, n, k, *a.shape[3:]).sum((2, 4))
 
     cl, ch = d["cl"], d["ch"]
     sl, sh = blocks(cl), blocks(ch)
     wl, wh = np.maximum(sl, 1e-6), np.maximum(sh, 1e-6)
-    codes = np.unique(d["chn"][cl > 0]).astype(int) if (cl > 0).any() else np.array([0])
-    per = np.stack([blocks(cl * (d["chn"] == c)) for c in codes], -1)
-    chn = np.where(sl > 0, codes[per.argmax(-1)], 255)
+    if k == 1:
+        # each pixel's channel is its own
+        chn = np.where(sl > 0, d["chn"].astype(int), 255)
+    else:
+        codes = np.unique(d["chn"][cl > 0]).astype(int) if (cl > 0).any() else np.array([0])
+        per = np.stack([blocks(cl * (d["chn"] == c)) for c in codes], -1)
+        chn = np.where(sl > 0, codes[per.argmax(-1)], 255)
     return dict(fl=sl / full, fh=sh / full, chn=chn,
                 col=blocks(d["col"] * cl[..., None]) / wl[..., None],
                 gls=blocks(d["gls"] * cl[..., None]) / wl[..., None],
@@ -532,11 +544,11 @@ class ItemColours:
 
     def main(self, ch):
         """The material a channel's colour options are aimed at: its biggest -
-        but an eye's colour is its iris's, however much of it the white is."""
+        but close up an eye's colour is its iris's, however much of it the white is."""
         idx = self.group.get(ch * 4, [])
         if not idx:
             return 0
-        if self.slot == "eyes" and ch == OWN:
+        if self.slot == "eyes" and ch == OWN and CLOSE:
             return max(idx, key=lambda i: np.hypot(self.mats[i][1], self.mats[i][2]))
         return max(idx, key=lambda i: self.share[i])
 
@@ -719,9 +731,13 @@ def lines(r, vis, slot, n, elev, lower=None):
     out = np.zeros(vis.shape, np.int8)
     inner_ok = slot not in NO_INNER_LINES
 
+    padded = {}
+
     def at(a, sy, sx, fill):
         """a shifted so that [y, x] reads a[y + sy, x + sx]."""
-        p = np.pad(a, ((0, 0), (2, 2), (2, 2)), constant_values=fill)
+        p = padded.get(id(a))
+        if p is None:
+            p = padded[id(a)] = np.pad(a, ((0, 0), (2, 2), (2, 2)), constant_values=fill)
         return p[:, 2 + sy:2 + sy + n, 2 + sx:2 + sx + n]
 
     def across(dy, dx):
@@ -772,11 +788,12 @@ class Sheet:
     left-handed one - worked out once and shared: an item's lines depend on the
     lines of the items it is drawn over."""
 
-    def __init__(self, cache, holdouts, state, elev, direction, n, mirror=False):
+    def __init__(self, cache, holdouts, state, elev, direction, n, mirror=False, loaded=None):
         self.cache, self.holdouts = cache, holdouts
         self.state, self.elev, self.direction, self.n = state, elev, direction, n
         self.mirror = mirror
         self.memo = {}
+        self.loaded = loaded
 
     def own(self, key):
         """(summary, visible, own lines) of one item, or None if it is not cached."""
@@ -787,10 +804,27 @@ class Sheet:
                 self.memo[key] = None
             else:
                 slot = key.split("/")[0]
-                r = reduce(load(self.cache, key, self.state, self.elev, self.direction, self.mirror), self.n)
+                r = self.reduced(key)
                 vis = visible(r, slot, self.n)
                 self.memo[key] = (r, vis, lines(r, vis, slot, self.n, self.elev))
         return self.memo[key]
+
+    def reduced(self, key):
+        """reduce() of the item's summary - the mirrored character's the mirror
+        image of the other's (a block's sums do not care which way round), so
+        with a shared memo each view is reduced once for both hands."""
+        if self.loaded is None:
+            return reduce(load(self.cache, key, self.state, self.elev, self.direction, self.mirror), self.n)
+        d = MIRROR[self.direction] if self.mirror else self.direction
+        mk = ("reduced", key, self.state, self.elev, d, self.n)
+        if mk not in self.loaded:
+            self.loaded[mk] = reduce(load(self.cache, key, self.state, self.elev, d, memo=self.loaded), self.n)
+        r = self.loaded[mk]
+        if not self.mirror:
+            return r
+        out = {k: v[:, :, ::-1] for k, v in r.items()}
+        out["nrm"] = out["nrm"] * np.array([-1.0, 1.0, 1.0], np.float32)
+        return out
 
     def draw(self, key, ic):
         """Label indices (F, n, n) of one item: -1 transparent, else 0.. (ItemColours ic)."""
@@ -1018,32 +1052,41 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
     need = set(keys) | {twin(k, all_keys) for k in keys}
     colours = {k: ItemColours(cache, k) for k in sorted(need)}
     plte = {k: ic.default_palette(pal) for k, ic in colours.items()}
+    folders = {}
     for n in sizes:
         for hand in hands:
-            folders = {}
             for key in keys:
                 src = key if hand == "right" else twin(key, all_keys)
                 slot, item = key.split("/")
-                folders[key] = os.path.join(out_root, slot, item + SUFFIX[n] + HAND_SUFFIX[hand])
-                os.makedirs(folders[key], exist_ok=True)
-                with open(os.path.join(folders[key], "profile.json"), "w") as fh:
+                folders[key, n, hand] = os.path.join(out_root, slot, item + SUFFIX[n] + HAND_SUFFIX[hand])
+                os.makedirs(folders[key, n, hand], exist_ok=True)
+                with open(os.path.join(folders[key, n, hand], "profile.json"), "w") as fh:
                     json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True, **(profile or {})}, fh)
                     fh.write("\n")
-                with open(os.path.join(folders[key], "variants.json"), "w") as fh:
+                with open(os.path.join(folders[key, n, hand], "variants.json"), "w") as fh:
                     json.dump(colours[src].variants(pal), fh, separators=(",", ":"))
                     fh.write("\n")
-            for state in states:
-                drawn = [k for k in keys if state in plan.get(k, ())]
-                if not drawn:
-                    continue
-                for elev, direction in views:
-                    sheet = Sheet(cache, holdouts, state, elev, direction, n, mirror=hand == "left")
+    for state in states:
+        drawn = [k for k in keys if state in plan.get(k, ())]
+        if not drawn:
+            continue
+        for elev, base in views:
+            # the right-handed sheets from this view and the left-handed ones from
+            # its mirror image are drawn from the same files: load them once
+            loaded = {}
+            for n in sizes:
+                for hand in hands:
+                    direction = base if hand == "right" else MIRROR[base]
+                    if hand == "left" and (elev, direction) not in views:
+                        continue
+                    sheet = Sheet(cache, holdouts, state, elev, direction, n, mirror=hand == "left",
+                                  loaded=loaded)
                     for key in drawn:
                         src = key if hand == "right" else twin(key, all_keys)
                         im = sheet_image(sheet.draw(src, colours[src]), n, plte[src])
-                        im.save(os.path.join(folders[key], f"{state}_{elev}_{direction}.png"),
+                        im.save(os.path.join(folders[key, n, hand], f"{state}_{elev}_{direction}.png"),
                                 optimize=True, transparency=im.info["transparency"])
-                print(f"[pixel-art] {n}px {hand} {state}: {len(drawn)} items", flush=True)
+        print(f"[pixel-art] {state}: {len(drawn)} items, sizes {sizes}, hands {hands}", flush=True)
 
 
 def cached_items(cache):

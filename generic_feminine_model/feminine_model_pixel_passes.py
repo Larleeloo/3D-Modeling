@@ -34,10 +34,12 @@ says which items (of the outfit) can stand in front of each item.
 
 import bpy
 import json
+import math
 import os
 import sys
 import time
 import numpy as np
+from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -66,6 +68,8 @@ CHANNEL = {
     "Sword_Steel": (FIXED, 0), "Sword_Brass": (FIXED, 1), "Sword_Grip": (FIXED, 2),
     "Shield_Wood": (FIXED, 0), "Shield_Iron": (FIXED, 1),
     "Dress_Band": (FIXED, 2), "Beanie_Rib": (OWN, 0), "Hair_Base": (OWN, 1),
+    "Axe_Tex": (FIXED, 0), "Bow_Tex": (FIXED, 0), "Bow_String": (FIXED, 1), "Arrow_Tex": (FIXED, 2),
+    "Crossbow_Tex": (FIXED, 0),
 }
 AOV_CHANNEL = "chn"
 AOV_HAIR = "hair"
@@ -96,6 +100,8 @@ def setup(sc, threads):
     c.filter_width = 1.0
     sc.view_settings.view_transform = 'Standard'
     sc.view_settings.look = 'None'
+    r.use_compositing = False                  # the passes are read raw
+    r.use_sequencer = False
     vl = bpy.context.view_layer
     vl.use_pass_z = True
     vl.use_pass_normal = True
@@ -225,6 +231,9 @@ def summarise(p, cam_rot):
             break
 
     def blocks(a):
+        if k == 2:
+            # (four strided adds: much faster than a sum over two reshaped axes)
+            return a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]
         return a.reshape(OUT, k, OUT, k, *a.shape[2:]).sum((1, 3))
 
     cl, ch = blocks(L.astype(np.float32)), blocks(H.astype(np.float32))
@@ -244,19 +253,222 @@ def summarise(p, cam_rot):
                 hair=blocks(hair * Lf) / nl[..., None])
 
 
-def render_state(sc, rig, show, state, views, tmp):
-    """Every frame of one state from every view in views: per view, a
-    dict of arrays with a leading frame axis. Each frame is evaluated once
-    (armature, cloth, hair) and rendered from all the views."""
+# ================================================================== frozen, tiled frames
+# A render is mostly Blender re-evaluating what is animated (the cloth caches,
+# the subdivision under them, the hair strands grown from their rig) and Cycles
+# rebuilding its trees: for a heavy item that is a second a view, whatever the
+# view. So for those, each frame is frozen - every object in the picture copied
+# as it stands into a plain mesh (or plain curves) - and the copies are laid
+# out in a grid, one cell a view, each turned to show the camera that view, in
+# front of one fixed camera: one render for all the views of a frame, the
+# copies sharing their meshes. Each cell is then cut to the box the item covers
+# in that view, which is all the per-view render ever drew.
+GAP = 16           # pixels between the cells: what may stick out of a frame before it bleeds
+
+
+class Snapshot:
+    """Plain copies of objects as they are evaluated now; the originals out of
+    the render until restore()."""
+
+    def __init__(self, obs):
+        dg = bpy.context.evaluated_depsgraph_get()
+        coll = bpy.data.collections.get("_Snap") or bpy.data.collections.new("_Snap")
+        if coll.name not in bpy.context.scene.collection.children:
+            bpy.context.scene.collection.children.link(coll)
+        self.copies, self.hidden = [], []
+        for ob in obs:
+            if ob.hide_render or ob.type not in ('MESH', 'CURVES'):
+                continue
+            ev = ob.evaluated_get(dg)
+            if ob.type == 'MESH':
+                data = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=dg)
+            else:
+                data = ev.data.copy()
+            cp = bpy.data.objects.new("_snap_" + ob.name, data)
+            cp.matrix_world = ev.matrix_world.copy()
+            for i, sl in enumerate(ob.material_slots):
+                if i < len(cp.material_slots):
+                    cp.material_slots[i].link = sl.link
+                    cp.material_slots[i].material = sl.material
+            cp.pass_index = ob.pass_index
+            for a in ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmission",
+                      "visible_volume_scatter", "visible_shadow"):
+                setattr(cp, a, getattr(ob, a))
+            coll.objects.link(cp)
+            cp.hide_render = True                    # only the grid's copies of it are drawn
+            self.copies.append(cp)
+            ob.hide_render = True
+            self.hidden.append(ob)
+
+    def restore(self):
+        for ob in self.hidden:
+            ob.hide_render = False
+        for cp in self.copies:
+            data = cp.data
+            bpy.data.objects.remove(cp, do_unlink=True)
+            if data.users == 0:
+                (bpy.data.meshes if isinstance(data, bpy.types.Mesh) else bpy.data.hair_curves).remove(data)
+
+
+class Tiled:
+    """The grid: one cell per view, a fixed camera, the copies turned in each."""
+
+    def __init__(self, sc, views):
+        self.sc, self.views = sc, views
+        self.cols = 6
+        self.rows = (len(views) + self.cols - 1) // self.cols
+        self.cell = RES + GAP
+        unit = S.FRAME_WORLD / RES
+        self.pivot = Vector((0.0, -0.1347, S.PIVOT_Z))
+        cd = bpy.data.cameras.get("TileCam") or bpy.data.cameras.new("TileCam")
+        cd.type = 'ORTHO'
+        cd.clip_start, cd.clip_end = 0.01, 20.0
+        self.cam = bpy.data.objects.get("TileCam") or bpy.data.objects.new("TileCam", cd)
+        if self.cam.name not in sc.collection.objects:
+            sc.collection.objects.link(self.cam)
+        self.coll = bpy.data.collections.get("_Tiles") or bpy.data.collections.new("_Tiles")
+        if self.coll.name not in sc.collection.children:
+            sc.collection.children.link(self.coll)
+        gw, gh = self.cols * self.cell, self.rows * self.cell
+        cd.ortho_scale = gw * unit
+        self.size = (gw, gh)
+        # looking along +Y from -Y like the rig's side/s camera: screen right +X, up +Z
+        self.cam.matrix_world = Matrix.Translation(self.pivot + Vector((0.0, -Z0, 0.0))) @ \
+            Matrix.Rotation(math.radians(90), 4, 'X')
+        self.cam_rot = np.array(self.cam.matrix_world.to_3x3())
+        self.place = {}
+        for i, (elev, d) in enumerate(views):
+            r, c = divmod(i, self.cols)
+            cx, cy = c * self.cell + self.cell / 2, r * self.cell + self.cell / 2
+            off = Vector(((cx - gw / 2) * unit, 0.0, (gh / 2 - cy) * unit))
+            e = math.radians(S.ELEVATIONS[elev])
+            a = -math.radians(S.DIRECTIONS[d])
+            Rv = (Matrix.Rotation(a, 4, 'Z') @ Matrix.Rotation(-e, 4, 'X')).inverted()
+            M = Matrix.Translation(self.pivot + off) @ Rv @ Matrix.Translation(-self.pivot)
+            self.place[(elev, d)] = (M, int(round(cx - RES / 2)), int(round(cy - RES / 2)))
+        self.objs = []
+
+    def begin(self):
+        r = self.sc.render
+        self.saved = (r.resolution_x, r.resolution_y, r.use_border, self.sc.camera)
+        r.resolution_x, r.resolution_y = self.size
+        r.use_border = False
+        self.sc.camera = self.cam
+
+    def end(self):
+        r = self.sc.render
+        r.resolution_x, r.resolution_y, r.use_border, self.sc.camera = self.saved
+
+    def build(self, sources):
+        for src in sources:
+            for M, _, _ in self.place.values():
+                ob = bpy.data.objects.new(src.name + "_t", src.data)
+                ob.matrix_world = M @ src.matrix_world
+                for i, sl in enumerate(src.material_slots):
+                    if i < len(ob.material_slots):
+                        ob.material_slots[i].link = sl.link
+                        ob.material_slots[i].material = sl.material
+                ob.pass_index = src.pass_index
+                for a in ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmission",
+                          "visible_volume_scatter", "visible_shadow"):
+                    setattr(ob, a, getattr(src, a))
+                self.coll.objects.link(ob)
+                self.objs.append(ob)
+
+    def clear(self):
+        for ob in self.objs:
+            bpy.data.objects.remove(ob, do_unlink=True)
+        self.objs = []
+
+    def cut(self, p, view, border):
+        """One view's cell of the rendered passes, RES x RES, only inside the
+        item's box (border, Blender's fractions, bottom-up) as the per-view
+        render would have drawn it."""
+        _, x0, y0 = self.place[view]
+        bx0, bx1, by0, by1 = border
+        X0, X1 = int(bx0 * RES), int(math.ceil(bx1 * RES))
+        Y0, Y1 = int((1 - by1) * RES), int(math.ceil((1 - by0) * RES))
+        m = np.zeros((RES, RES), bool)
+        m[Y0:Y1, X0:X1] = True
+        out = {}
+        for k, a in p.items():
+            c = a[y0:y0 + RES, x0:x0 + RES]
+            out[k] = np.where(m if c.ndim == 2 else m[..., None], c, 0)
+        return out
+
+
+def heavy(show, hold):
+    """Whether an item is worth the tiled render: hair strands in the picture,
+    or cloth (and the subdivision on it)."""
+    for ob in list(show) + list(hold):
+        if ob.type == 'CURVES':
+            return True
+        if any(m.type in ('MESH_CACHE', 'SUBSURF') for m in getattr(ob, "modifiers", [])):
+            return True
+    return False
+
+
+def render_state_tiled(sc, rig, show, hold, state, views, tmp, tiled):
+    """render_state, a frame at a time in one render (Tiled); a frame where
+    the item reaches past its cell into the next is rendered view by view."""
     N = S.SA.STATE[state]["frames"]
     per_view = {v: [] for v in views}
+    tiled.begin()
     for f in range(1, N + 1):
         sc.frame_set(f)
         P = S.world_points(show)
+        borders = {}
+        bleed = False
+        for v in views:
+            place(rig, *v)
+            borders[v], over = S.border_for(rig, P)
+            bleed |= over > GAP - 2
+        if bleed:
+            tiled.end()
+            one = render_frames(sc, rig, show, views, tmp, [f])
+            tiled.begin()
+            for v in views:
+                per_view[v].append(one[v][0])
+            continue
+        snap = Snapshot(set(show) | set(hold))
+        tiled.build(snap.copies)
+        sc.render.filepath = tmp
+        bpy.ops.render.render(write_still=True)
+        tiled.clear()
+        snap.restore()
+        p = read_exr(tmp)
+        for v in views:
+            if borders[v] is None:
+                per_view[v].append(None)
+                continue
+            s_ = summarise(tiled.cut(p, v, borders[v]), tiled.cam_rot)
+            per_view[v].append({n: x.astype(np.float16) for n, x in s_.items()})
+    tiled.end()
+    return stack_views(per_view)
+
+
+def place(rig, elev, direction):
+    """Turn the camera rig to a view - its lights out of the render, which the
+    passes need none of. (rig.view switches the side and top lights over on
+    every call: a visibility change, and a visibility change has Blender
+    rebuild the render's whole scene, frozen data or not.)"""
+    for lo in rig.lights + rig.top_lights:
+        if not lo.hide_render:
+            lo.hide_render = True
+    e = math.radians(S.ELEVATIONS[elev])
+    a = -math.radians(S.DIRECTIONS[direction])
+    rig.root.matrix_world = (Matrix.Translation(rig.pivot) @
+                             Matrix.Rotation(a, 4, 'Z') @ Matrix.Rotation(-e, 4, 'X'))
+
+
+def render_frames(sc, rig, show, views, tmp, frames):
+    """Per view, the summaries of the given frames, rendered view by view."""
+    per_view = {v: [] for v in views}
+    for f in frames:
+        sc.frame_set(f)
+        P = S.world_points(show)
         for elev, direction in views:
-            rig.view(elev, direction)
-            for lo in rig.lights + rig.top_lights:
-                lo.hide_render = True
+            place(rig, elev, direction)
             border, _ = S.border_for(rig, P)
             if border is None:
                 per_view[(elev, direction)].append(None)
@@ -268,6 +480,18 @@ def render_state(sc, rig, show, state, views, tmp):
             cam_rot = np.array(rig.cam.matrix_world.to_3x3())
             s = summarise(read_exr(tmp), cam_rot)
             per_view[(elev, direction)].append({n: v.astype(np.float16) for n, v in s.items()})
+    return per_view
+
+
+def render_state(sc, rig, show, state, views, tmp):
+    """Every frame of one state from every view in views: per view, a
+    dict of arrays with a leading frame axis. Each frame is evaluated once
+    (armature, cloth, hair) and rendered from all the views."""
+    N = S.SA.STATE[state]["frames"]
+    return stack_views(render_frames(sc, rig, show, views, tmp, range(1, N + 1)))
+
+
+def stack_views(per_view):
     # stacked as they are (float16, what save() stores), each view's frames let
     # go as soon as they are stacked: a 60-frame state of a heavy garment
     # otherwise briefly holds three copies of itself
@@ -348,20 +572,32 @@ def main():
     setup(sc, int(opts.get("threads", 2)))
     rig = S.Rig(sc)
     sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.0
-    tmp = os.path.join(cache, f"_render_{os.getpid()}.exr")
+    # each render's passes go through a file: in memory where there is a RAM disk
+    tmp_dir = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else cache
+    tmp = os.path.join(tmp_dir, f"_render_{os.getpid()}.exr")
     os.makedirs(cache, exist_ok=True)
+    tiled = None
     for key in keys:
         show, hold = visibility(key)
+        fast = heavy(show, hold) and "per_view" not in argv
         for state in states:
+            if not closeup and not S.SA.ST.renders(key, state):
+                continue
             todo = [v for v in views
                     if not os.path.exists(os.path.join(cache, key, f"{state}_{v[0]}_{v[1]}.npz"))]
             if not todo:
                 continue
             S.set_state(state)
             t0 = time.time()
-            for (elev, direction), arrays in render_state(sc, rig, show, state, todo, tmp).items():
+            if fast:
+                if tiled is None or tiled.views != todo:
+                    tiled = Tiled(sc, todo)
+                done = render_state_tiled(sc, rig, show, hold, state, todo, tmp, tiled)
+            else:
+                done = render_state(sc, rig, show, state, todo, tmp)
+            for (elev, direction), arrays in done.items():
                 save(os.path.join(cache, key, f"{state}_{elev}_{direction}.npz"), arrays)
-            log(f"{key} {state}: {len(todo)} views in {time.time() - t0:.0f} s")
+            log(f"{key} {state}: {len(todo)} views in {time.time() - t0:.0f} s" + (" (tiled)" if fast else ""))
     if os.path.exists(tmp):
         os.remove(tmp)
 
