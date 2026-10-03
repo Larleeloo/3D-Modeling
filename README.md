@@ -89,7 +89,7 @@ for step 8, `eye_colors.png` for step 5, `hair_styles.png`, `hair_styles_short.p
 `pixel_art_compare.png`, `pixel_hair_styles_128.png`, `pixel_hair_styles_64.png`,
 `pixel_colour_variants.png`, `pixel_new_items.png`, `pixel_left_handed.png` and
 `pixel_palette.png` for step 14, `closeup_clips.png` for step 15,
-`weapon_states.png`, `more_states.png` and `pixel_new_states.png` for step 16).
+`more_states.png` and `weapon_states.png` for step 16).
 
 To add an eye variant, add an entry to `VARIANTS` in
 `feminine_model_eyes.py` (iris colours, fibre and crypt amounts, pupil shape
@@ -723,6 +723,13 @@ blender -b generic_feminine_model.blend --python feminine_model_pixel_passes.py 
 python feminine_model_pixel_art.py /tmp/pixel_cache /path/to/Larsons-Game/assets/sprites \
     palette=pixel_palette.json states=crouch_idle,axe_walk
 ```
+
+![The new states in 128-pixel pixel art, the first outfit stacked as the game draws it: crouching,
+the pick-ups, the emotes, the sword's spin and parry, the shield up and the bash](generic_feminine_model/more_states.png)
+
+![The weapons' stances: the battle axe's idle, walk, attacks, heavy blow, spin, crouched sweep and block;
+the bow's idle, run, draw, loose, crouched draw and block; the crossbow's idle, sprint, shots, parry and
+block](generic_feminine_model/weapon_states.png)
 
 All of it is a lot of computing: about 4,500 frames of cloth and 1,422 new
 frames of every item from 18 views - the passes for the 55 items took the
