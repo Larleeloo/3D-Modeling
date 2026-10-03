@@ -731,6 +731,9 @@ the pick-ups, the emotes, the sword's spin and parry, the shield up and the bash
 the bow's idle, run, draw, loose, crouched draw and block; the crossbow's idle, sprint, shots, parry and
 block](generic_feminine_model/weapon_states.png)
 
-All of it is a lot of computing: about 4,500 frames of cloth and 1,422 new
-frames of every item from 18 views - the passes for the 55 items took the
-better part of a day on four cores.
+All of it is a lot of computing: about 4,500 frames of cloth - some seven
+hours on four cores, the flannel shirt colliding with the jeans the slow part -
+then 1,422 new frames of each of the 55 items from 18 views rendered into the
+passes and drawn, about a day more, the hair the heaviest (a render of it
+takes up to 4 GB: two at a time with a draw beside them fit in 16). The game
+gained 222,528 sheets, 283 MB of palette PNGs.
