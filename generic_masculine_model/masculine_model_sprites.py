@@ -304,7 +304,8 @@ class Rig:
             if ob.type == 'LIGHT':
                 ob.hide_render = True
         # the character's axis: where the hips stand (x, y) on the ground
-        self.pivot = Vector((0.0, -0.1347, PIVOT_Z))
+        # (his reference hips, masculine_model_sprite_actions.Reference; hers are at y -0.1347)
+        self.pivot = Vector((0.0, -0.1397, PIVOT_Z))
         self.root = bpy.data.objects.new("SpriteRig", None)
         sc.collection.objects.link(self.root)
         cd = bpy.data.cameras.new("SpriteCam")

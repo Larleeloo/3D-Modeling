@@ -31,7 +31,7 @@ the clips, a layer of its own like the game sprites and cut against the same
 outfit, so a cutscene can dress its characters in anything - the player's own
 character included - and recolour every layer. The cast (CAST) is the two
 outfits the previews show: Ada and Bryn.
-The close-up framing (CLOSEUP) is 0.62 m wide, aimed 1.50 m above the feet -
+The close-up framing (CLOSEUP) is 0.62 m wide, aimed 1.60 m above his feet -
 from the chest to just over the head - which makes a 128-pixel frame show a
 face about 50 pixels tall instead of 12.
 
@@ -54,8 +54,10 @@ import masculine_model_sprite_actions as SA     # noqa: E402
 D = math.radians
 two = 2 * math.pi
 
-# metres: frame width, and how far above the feet the camera is aimed
-CLOSEUP = dict(frame=0.62, pivot=1.50, views=[("side", "se")])
+# metres: frame width, and how far above the feet the camera is aimed - 10 cm
+# higher than hers (1.50), as his eyes are: his face is where hers is in the
+# frame, at the same scale (so his head is a little bigger, as it is)
+CLOSEUP = dict(frame=0.62, pivot=1.60, views=[("side", "se")])
 # what can stand in front of a close-up's layer, where it differs from the
 # game sprites' (masculine_model_sprites.HOLDOUT): the face's parts fill cut-outs
 # in the body, so cut against the body alone the far eye - and the far brow -
