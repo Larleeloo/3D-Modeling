@@ -5,6 +5,7 @@ Blender characters for a video game.
 | Folder | What it is |
 |---|---|
 | [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 56 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump), **a wardrobe of 52 items for 24 sprite slots and the three weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
+| [`generic_masculine_model/`](generic_masculine_model/) | A rigged Mixamo masculine character with a walk (`Walking (1).fbx`), to be built up like the feminine model - every wardrobe item and animation as game pixel art. Notes for doing it: [`HANDOFF_MASCULINE_MODEL.md`](HANDOFF_MASCULINE_MODEL.md). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -79,6 +80,10 @@ only need what Blender ships with. In order:
 | 14 | `feminine_model_pixel_passes.py`, then `feminine_model_pixel_art.py` | reads that file: renders the data the pixel art is drawn from into a cache, then draws every item as pixel art in 128 x 128 and 64 x 64 frames, in one 128-colour palette, right- and left-handed, with a `variants.json` of the colours it can be switched to, into `assets/sprites/<slot>/<item>_px128/`, `_px64/`, `_px128_lh/` and `_px64_lh/` - see [Pixel art](#pixel-art-step-14) |
 | 15 | `feminine_model_conversation.py`, then `feminine_model_cloth_bake.py`, `feminine_model_pixel_passes.py ... closeup` and `feminine_model_pixel_art.py` | edits that file: five looping conversation clips (`listen`, `talk`, `explain`, `laugh`, `surprise`) for cutscenes; then their cloth, and every item that shows in a waist-up close-up drawn as close-up pixel-art layers into Larson's Game's `assets/closeups/` - see [Cutscene close-ups](#cutscene-close-ups-step-15) |
 | 16 | `feminine_model_weapons.py`, `feminine_model_moves.py`, then steps 12 and 14 | edits that file (both can be rerun; `states=axe_walk` re-authors only those): the battle axe, longbow and crossbow from [`items/`](items/) fitted to the hands, and the 50 sprite states after the first six - crouching, pick-ups, emotes, the sword-and-shield moves and the three weapons' stances (their table is `feminine_model_states.py`); then their cloth and their pixel art - see [More states and the weapons](#more-states-and-the-weapons-step-16) |
+
+[`generic_feminine_model/tools/`](generic_feminine_model/tools/) has the helpers for the long runs: a
+runner for the scripts, quick previews of states, the unattended, resumable cloth / passes / drawing
+pipeline and contact sheets of the drawn result (its README says how and why).
 
 `feminine_model_limb_check.py` is a diagnostic (arm cross-sections over the
 jump). The `*_preview.mp4` files and the `*.png` sheets show the results
