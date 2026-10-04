@@ -1566,8 +1566,75 @@ def author_crossbow_block(ctx):
     return frames, stance_extras("crossbow_block", N, slides)
 
 
+# ------------------------------------------------------------------ the weapons' jumps
+# the first six's jump (feminine_model_sprite_actions, 27 frames: the crouch,
+# take-off at 20 %, landing at 82 %), with the weapon held through it: it dips
+# with the crouch, comes up as she leaves the ground, rides high in the air and
+# drops into the landing (metres of the grip's rise in the shoulder's frame)
+JUMP_LIFT = [(0, 0.0), (4, -0.025), (7, 0.012), (12, 0.035), (18, 0.03), (22, -0.03), (24, -0.02), (26, 0.0)]
+JUMP_STANCE = {"axe": lambda: AXE_STANCE, "bow": lambda: BOW_STANCE, "crossbow": lambda: XB_STANCE}
+# the bow's free right arm (FK, as arm_r): back in the crouch, forward and up
+# for the lift, held out for balance in the air, down through the landing
+JUMP_FREE_ARM = [(0, REST["arm_r"]), (4, (24.0, 26.0, 76.0, 0.0, 0.0)), (8, (-46.0, 48.0, 70.0, 2.0, 4.0)),
+                 (14, (-34.0, 44.0, 66.0, 2.0, 2.0)), (20, (-30.0, 40.0, 68.0, 0.0, 0.0)),
+                 (23, (-14.0, 30.0, 74.0, 0.0, 0.0)), (26, REST["arm_r"])]
+
+
+def jump_body(ctx):
+    """The first six's jump, frame by frame: every body bone's pose (the
+    hips' height, the legs' crouch, kick and landing, the back and head)."""
+    arm, sc = ctx.arm, bpy.context.scene
+    ad = arm.animation_data
+    keep = ad.action
+    ad.action = bpy.data.actions["Sprite_Jump"]
+    N = ST.frames("jump")
+    out = []
+    for f in range(1, N + 1):
+        sc.frame_set(f)
+        out.append({n: arm.pose.bones[n].matrix_basis.copy() for n in ctx.sk.order
+                    if n.startswith(SA.BODY_PREFIX)})
+    ad.action = keep
+    return out
+
+
+def author_stance_jump(ctx, name, stance):
+    """The jump of a weapon stance: the jump's body, the weapon in the hands by
+    IK (both hands on the axe and the crossbow; the bow in the left, the free
+    right arm swinging as in the sword's jump)."""
+    N = ST.frames(name)
+    body = jump_body(ctx)
+    base = dict(JUMP_STANCE[stance]())
+    lift = Keys(N, False, z=[(f, (v / SA.METRES_PER_UNIT,)) for f, v in JUMP_LIFT], arm=JUMP_FREE_ARM)
+    frames, slides, worst = [], [], {}
+    for f in range(N):
+        P = dict(base)
+        dz = lift("z", f)[0]
+        g = P["w_grip"]
+        P["w_grip"] = (g[0], g[1], g[2] + dz)
+        if stance == "bow":
+            P["hand2"] = 0.0
+        basis = {k: v.copy() for k, v in body[f].items()}
+        if stance == "bow":
+            # the sword's jump flings its arm up high: the free hand swings for balance instead
+            a = lift("arm", f)
+            SA.apply_ops(ctx.sk, basis, SA.arm_ops(ctx.sk, ctx.hands, "r", a[0], a[1], a[2],
+                                                    0.4 * SA.FIST["r"], lift=a[3], fwd=a[4]))
+        pose = ctx.sk.fk(basis)
+        miss, slide = weapon_hands(ctx, pose, basis, P, stance)
+        frames.append((basis, {}, {}))
+        slides.append(slide)
+        for k, m in miss.items():
+            worst[k] = max(worst.get(k, 0.0), m)
+    log(f"{name}: hands miss the weapon by up to " +
+        ", ".join(f"{k} {v * SA.METRES_PER_UNIT * 100:.1f} cm" for k, v in worst.items()))
+    return frames, stance_extras(name, N, slides)
+
+
 # ================================================================== the state table
 AUTHORS = {
+    "axe_jump": lambda ctx: author_stance_jump(ctx, "axe_jump", "axe"),
+    "bow_jump": lambda ctx: author_stance_jump(ctx, "bow_jump", "bow"),
+    "crossbow_jump": lambda ctx: author_stance_jump(ctx, "crossbow_jump", "crossbow"),
     "crouch_idle": author_crouch_idle,
     "pickup": author_pickup,
     "crouch_pickup": author_crouch_pickup,
@@ -1743,6 +1810,13 @@ def face_aim(f, N):
     return [("Angry", 0.25), ("Blink", 0.3)]
 
 
+def face_jump(f, N):
+    """The effort of the take-off and the landing, a breath in the air."""
+    i = f - 1
+    return [("Angry", ramp(i, [(0, 0.1), (4, 0.35), (8, 0.12), (20, 0.12), (22, 0.35), (26, 0.1)])),
+            ("AA", 0.25 * max(0.0, 1.0 - abs(i - 6) / 3.0))]
+
+
 def face_ready(f, N):
     """Weapon in hand: alert, a blink now and then."""
     i = f - 1
@@ -1761,7 +1835,8 @@ FACE = {"crouch_idle": face_crouch, "crouch_walk": face_crouch, "crouch_walk_fas
         "bow_draw": face_aim, "bow_crouch_draw": face_aim, "bow_fire": face_aim, "bow_crouch_fire": face_aim,
         "bow_parry": face_guard, "bow_block": face_guard,
         "crossbow_fire": face_aim, "crossbow_crouch_fire": face_aim,
-        "crossbow_parry": face_guard, "crossbow_block": face_guard}
+        "crossbow_parry": face_guard, "crossbow_block": face_guard,
+        "axe_jump": face_jump, "bow_jump": face_jump, "crossbow_jump": face_jump}
 for _n in ST.NEW:
     if _n not in FACE:
         FACE[_n] = face_crouch if "crouch" in _n else face_ready
@@ -1772,6 +1847,10 @@ def cape_angle(name, f, N):
     if st["speed"] > 0:
         base = 10.0 + 6.0 * st["speed"]
         return base + 3.0 * math.sin(2 * math.pi * 2 * (f - 1) / N)
+    if name.endswith("_jump"):
+        # as the first six's jump: streaming up behind in the air
+        air = smooth((f - 5) / 4) * (1 - smooth((f - 21) / 5))
+        return 5.0 + 24.0 * air
     if "spin" in name:
         # flung out as she turns
         return 5.0 + 40.0 * math.sin(math.pi * (f - 1) / (N - 1)) ** 2

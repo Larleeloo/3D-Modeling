@@ -406,6 +406,9 @@ def reduce(d, n):
     def blocks(a):
         if k == 1:
             return a                    # (a sum over blocks of one pixel: the same values)
+        if k == 2:
+            # (four strided adds: much faster than a sum over two reshaped axes)
+            return a[:, 0::2, 0::2] + a[:, 1::2, 0::2] + a[:, 0::2, 1::2] + a[:, 1::2, 1::2]
         F = a.shape[0]
         return a.reshape(F, n, k, n, k, *a.shape[3:]).sum((2, 4))
 

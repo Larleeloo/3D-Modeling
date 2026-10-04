@@ -95,6 +95,8 @@ def cape_wind(state):
         return CAPE_WIND["idle"]
     if st["speed"] > 0:
         return 0.3 + 0.25 * st["speed"]
+    if state.endswith("_jump"):
+        return CAPE_WIND["jump"]
     if "spin" in state:
         return 1.4
     if "attack" in state or "bash" in state:

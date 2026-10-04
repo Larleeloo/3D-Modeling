@@ -86,6 +86,10 @@ TABLE = [
     ("crossbow_crouch_fire", 30, False, "crossbow", 0.0, "crossbow_crouch_idle"),
     ("crossbow_parry", 18, False, "crossbow", 0.0, "parry"),
     ("crossbow_block", 30, True, "crossbow", 0.0, "crossbow_idle"),
+    # --- the weapons' jumps (after the rest, so no other state moves on the timeline)
+    ("axe_jump", 27, False, "axe", 0.0, "jump"),
+    ("bow_jump", 27, False, "bow", 0.0, "jump"),
+    ("crossbow_jump", 27, False, "crossbow", 0.0, "jump"),
 ]
 
 FIRST_SIX = [r[0] for r in TABLE[:6]]
