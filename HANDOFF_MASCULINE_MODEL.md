@@ -22,8 +22,27 @@ to choose between the two bodies.
   states with their cloth baked (`cloth_cache/`, LFS), and every item's
   pixel art in Larson's Game's `assets/sprites/<slot>/<item>_px128/`,
   `_px64/`, `_px128_lh/`, `_px64_lh/` (about 1,344 sheets an item).
-* **The masculine model is a single file**: `generic_masculine_model/Walking (1).fbx`
-  - a Mixamo character, rigged, with one walk. Nothing else exists yet.
+* **The masculine model is built** (2026-10-04), the other way round from
+  the table below: her finished body is fitted to his shape and everything of
+  hers moved onto it (`masculine_model_fit.py`, `masculine_model_transfer.py`;
+  the README's *The masculine model* says how), then her scripts, copied as
+  `masculine_model_*.py`, authored his 56 states, weapons and clips on his
+  rig - every hand on its grip, nothing out of reach. His working file is
+  `generic_masculine_model/generic_masculine_model.blend`.
+* **Still running when this was written**: his cloth bakes (56 states, then
+  the five clips) and then every item's passes and drawing into Larson's
+  Game's `assets/sprites_masculine/`. After a container restart run
+  `generic_masculine_model/restart.sh` (and, if
+  `~/pixel_work_masculine/logs/bake_clips.log` does not end in `exit 0`, the
+  clips' bake again, `states=listen,talk,explain,laugh,surprise resume`);
+  `MODEL_DIR=... PREFIX=masculine_model .../pipeline.py status` says where
+  it stands. Then the close-ups (`masculine_model_pixel_passes.py ...
+  closeup`, drawn into `assets/closeups_masculine/`), commit the sheets, and
+  check him in the game.
+* **The game's side is done**: a sprites folder per body
+  (`assets/sprites_masculine/`, `assets/closeups_masculine/`), chosen by the
+  body a character wears; the bodies of every folder listed together in the
+  Wardrobe.
 * **Branches.** This repository's default branch is
   `claude/dazzling-lamport-lq9qq6` (pull requests go there, not to a `main`);
   Larson's Game's is `main`. Start from the latest of both.
