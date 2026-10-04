@@ -160,9 +160,9 @@ LABELS_PER_MAT = 6                    # shadow, mid, light, glow, inner line, ou
 
 
 def _hair_colours():
-    """HAIR_COLORS of feminine_model_hair_styles.py (read from its source: that
-    module needs Blender)."""
-    src = open(os.path.join(HERE, "feminine_model_hair_styles.py")).read()
+    """HAIR_COLORS of the feminine model's feminine_model_hair_styles.py (read
+    from its source: that module needs Blender) - his hair is hers, in her colours."""
+    src = open(os.path.join(HERE, "..", "generic_feminine_model", "feminine_model_hair_styles.py")).read()
     for node in ast.parse(src).body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "HAIR_COLORS" for t in node.targets):
             return eval(compile(ast.Expression(node.value), "HAIR_COLORS", "eval"), {"dict": dict})
