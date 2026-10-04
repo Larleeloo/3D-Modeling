@@ -488,6 +488,13 @@ class ItemColours:
                 cover.append(r["fl"][some])
                 codes.append(r["chn"][some])
         x, cover, code = np.concatenate(labs), np.concatenate(cover), np.concatenate(codes)
+        if len(x) == 0:
+            # nothing of it shows in any sheet (cut away whole by what is worn over
+            # it, or never in the frame - his pendant under the reference flannel's
+            # collar close up, his left wrist below the close-up frame): one plain
+            # material, never seen, so its sheets are drawn as the empty frames they are
+            print(f"[pixel-art] {key}: not in sight in any sheet; drawn empty", flush=True)
+            x, cover, code = np.array([[0.6, 0.0, 0.0]]), np.ones(1), np.array([FIXED * 4])
         # pixels the item covers entirely - or, for a thing too small to cover any
         # (a hoop, a bangle), the best-covered it has
         for t in (0.99, 0.5, 0.25, 0.0):
