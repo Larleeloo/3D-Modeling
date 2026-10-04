@@ -155,7 +155,8 @@ def procs():
 
 
 def heavy_count():
-    return sum(1 for line in procs() if line.startswith(BPY))
+    # (not this scheduler, which runs under the same Python)
+    return sum(1 for line in procs() if line.startswith(BPY) and "pipeline.py" not in line)
 
 
 def render_count():
