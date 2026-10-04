@@ -67,6 +67,36 @@ whether to generalise the scripts (a model setting) or copy them as
    face (a guard). The user was offered pointing it forward and had not
    decided; for him it could be done either way from the start.
 
+## Decided
+
+Settled with the user on 2026-10-04:
+
+1. **A sprites root per body.** His sheets go in Larson's Game's
+   `assets/sprites_masculine/`, with the same slot and item folder names as
+   hers in `assets/sprites/` (`hair/bob_px128/`, `shirt/laced_dress_px64_lh/`,
+   ...); his body item is `body/masculine`. The wardrobe's body item chooses
+   the root, so one `config/wardrobe.json` names the same items on either
+   body. The pipeline writes there with `GAME=.../assets/sprites_masculine`;
+   his close-ups go in `assets/closeups_masculine/` the same way.
+2. **The full face**: his face rebuilt with cut-outs, the eyes, mouths, noses,
+   ears, eyebrows and makeup cut to it as separate items, and the face rig
+   with its expression poses (steps 5-8 for him).
+3. **Close-ups too**, after the game sprites: his five conversation clips and
+   their close-up layers.
+4. **His reference outfit is hers**: `feminine_model_sprites.REFERENCE` as it
+   is (flannel, jeans, bralette, ankle boots, long waves, sun hat, ...), so
+   every layer of his is cut as hers is.
+5. **The crouch walks' sword is held upright before the face**, a guard, as
+   in hers.
+
+And with them:
+
+* **He is 1.80 m tall**, at her scale (1 unit = 1.70 m, so 1.059 units), so
+  the camera, the weapons and every real size carry over unchanged.
+* **The scripts are copied**, as `masculine_model_*.py` in
+  `generic_masculine_model/`, and run through `tools/` with `MODEL_DIR`,
+  `PREFIX=masculine_model` and `BLEND`; hers stay as they are.
+
 ## Running the long part
 
 `generic_feminine_model/tools/pipeline.py` (with `restart.sh`) runs the cloth
