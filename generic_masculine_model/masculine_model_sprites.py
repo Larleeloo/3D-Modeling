@@ -273,6 +273,9 @@ def set_cloth_state(state):
         m = ob.modifiers.get("Cloth_Cache")
         if m is not None:
             m.filepath = path
+            # on wherever his cache is there (masculine_model_transfer.py left
+            # the modifiers off, and the bakes do not save the file)
+            m.show_viewport = m.show_render = os.path.exists(bpy.path.abspath(path))
         elif os.path.exists(bpy.path.abspath(path)):
             CB.set_cache(ob, path)
 
