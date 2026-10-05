@@ -17,8 +17,11 @@ Everything made for her is moved onto him:
     motion (with a scale for those that fit round a part of him - the
     bangles round his wrists, the hat round his head, the teeth in his
     mouth, the eyes in their openings) of its warped vertices;
+  * the brows and makeup - decal shells a hair's breadth off her skin, each
+    vertex a skin vertex lifted along its normal - are lifted the same way
+    off his fitted skin;
   * everything else - garments, hair (its rig meshes, underlayers and
-    caps), brows and makeup, the caps over the face's cuts - is warped: a
+    caps), the caps over the face's cuts - is warped: a
     point goes with the fitted body round it, each body vertex near it
     carrying it by its own rotation (from its neighbourhood), blended by
     distance - so an offset from the skin is kept, not stretched - and then
@@ -41,6 +44,16 @@ Run inside Blender (tools/run_in_blender.sh) on the feminine model's file:
   MODEL_DIR=generic_masculine_model generic_feminine_model/tools/run_in_blender.sh \
       generic_feminine_model/generic_feminine_model.blend masculine_model_transfer LOG \
       FIT.npz generic_masculine_model/generic_masculine_model.blend [objects=Briefs,Sword]
+
+A working file made before the decals were seated (their warp sank a quarter
+of the makeup round his eyes under his skin) is mended in two runs - her skin
+and decals saved from her file, then his decals seated from them:
+
+  T=generic_feminine_model/tools; export MODEL_DIR=generic_masculine_model
+  $T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend \
+      masculine_model_transfer LOG decals_hers /tmp/her_decals.npz
+  $T/run_in_blender.sh $MODEL_DIR/generic_masculine_model.blend \
+      masculine_model_transfer LOG decals /tmp/her_decals.npz $MODEL_DIR/generic_masculine_model.blend
 """
 
 import os
@@ -77,6 +90,9 @@ SPLIT_RIGID = {"GoldHoops": False}          # one piece each side, by x
 TIES = "HairTie_"                           # each tie whole, with a scale
 MOUTH_RIGID = ("Teeth_", "Tongue_")         # with the fitted mouth, scaled
 EYES = "Eye_"
+# shells a hair's breadth off the skin (her face variants' decal_geometry: a
+# skin vertex lifted along its normal) - seated on his skin the same way
+DECALS = ("Brows_", "Makeup_")
 # the bones that go with an object moved as a whole
 BONE_WITH = {"bow_string": "Longbow", "bow_arrow": "Arrow", "xbow_bolt": "Bolt"}
 
@@ -304,6 +320,35 @@ def move_fitted(fit, ob):
     log(f"  {ob.name}: fitted")
 
 
+def vertex_normals(P, tris):
+    """Area-weighted vertex normals of a triangle mesh."""
+    fn = np.cross(P[tris[:, 1]] - P[tris[:, 0]], P[tris[:, 2]] - P[tris[:, 0]])
+    n = np.zeros_like(P)
+    for k in range(3):
+        np.add.at(n, tris[:, k], fn)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
+def seat_decal(her_skin, her_n, his_skin, his_n, P):
+    """A decal's points, each lifted off the skin vertex it was made from (her
+    skin, her normals) as far as it was, but off his. The warp keeps an offset
+    only to within its error, and these are 0.004-0.006 units off the skin:
+    warped, a quarter of the makeup round his eyes went under his skin."""
+    d, j = cKDTree(her_skin).query(P)
+    off = ((P - her_skin[j]) * her_n[j]).sum(1)
+    if d.max() > 0.05:
+        raise RuntimeError(f"a decal point is {d.max():.3f} from her skin: not a decal")
+    return his_skin[j] + his_n[j] * off[:, None]
+
+
+def move_decal(fit, ob):
+    if not hasattr(fit, "her_n"):
+        fit.her_n = vertex_normals(fit.her, fit.tris)
+        fit.his_n = vertex_normals(fit.his, fit.tris)
+    set_rest(ob, fit.arm, seat_decal(fit.her, fit.her_n, fit.his, fit.his_n, get_rest(ob, fit.arm)))
+    log(f"  {ob.name}: seated on his skin")
+
+
 def seat_eyes(fit, eye_objs):
     """Each eye moved as the fit moved her eyeball: turned with the head,
     scaled to his eye's width, its centre where the corners meet his (the
@@ -389,8 +434,56 @@ def rejoint_rig(fit, arm, moved):
 
 # --------------------------------------------------------------------------- main
 
+def skin_of(ob, arm):
+    """A body's rest coordinates and its polygons as fans of triangles (the
+    same on any body of the same topology, as Blender's own split is not)."""
+    tris = [(p.vertices[0], p.vertices[i], p.vertices[i + 1])
+            for p in ob.data.polygons for i in range(1, len(p.vertices) - 1)]
+    return get_rest(ob, arm), np.array(tris, np.int64)
+
+
+def decals_hers(out):
+    """(On her file) her skin and her decals, for `decals` on a working file
+    made before the decals were seated."""
+    arm = bpy.data.objects[ARM_NAME]
+    skin, tris = skin_of(bpy.data.objects[HER_BODY], arm)
+    d = dict(skin=skin, tris=tris)
+    for ob in bpy.data.objects:
+        if ob.type == 'MESH' and ob.name.startswith(DECALS):
+            d["decal:" + ob.name] = get_rest(ob, arm)
+    np.savez(out, **d)
+    log(f"her skin and {len(d) - 2} decals saved to {out}")
+
+
+def decals_his(hers, out):
+    """(On his file) each decal seated on his skin from hers, as move_decal does."""
+    arm = bpy.data.objects[ARM_NAME]
+    h = np.load(hers)
+    skin, tris = skin_of(bpy.data.objects[HIS_BODY], arm)
+    if not np.array_equal(tris, h["tris"]):
+        raise RuntimeError("his body does not share her body's triangles")
+    her_n, his_n = vertex_normals(h["skin"], tris), vertex_normals(skin, tris)
+    for k in h.files:
+        if not k.startswith("decal:"):
+            continue
+        ob = bpy.data.objects[k[6:]]
+        old = get_rest(ob, arm)
+        new = seat_decal(h["skin"], her_n, skin, his_n, h[k])
+        set_rest(ob, arm, new)
+        log(f"  {ob.name}: seated on his skin (moved by up to {np.linalg.norm(new - old, axis=1).max():.3f})")
+    # (saved beside it and moved over it: a render starting meanwhile reads one or the other)
+    tmp = out + ".tmp.blend"
+    bpy.ops.wm.save_as_mainfile(filepath=tmp, relative_remap=True, compress=True, copy=True)
+    os.replace(tmp, out)
+    log("saved", out)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
+    if argv[0] == "decals_hers":
+        return decals_hers(os.path.abspath(argv[1]))
+    if argv[0] == "decals":
+        return decals_his(os.path.abspath(argv[1]), os.path.abspath(argv[2]))
     fit_path, out = argv[0], os.path.abspath(argv[1])
     opts = dict(a.split("=", 1) for a in argv[2:] if "=" in a)
     only = set(opts["objects"].split(",")) if "objects" in opts else None
@@ -428,6 +521,8 @@ def main():
             log(f"  {nm}: with the mouth")
         elif nm.startswith(EYES):
             continue
+        elif nm.startswith(DECALS):
+            move_decal(fit, ob)
         else:
             move_warped(fit, ob)
     if eyes:
