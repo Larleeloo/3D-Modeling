@@ -266,6 +266,21 @@ the game his sheets are a sprites folder of their own: a character wearing
 `body/masculine` takes every item from `assets/sprites_masculine/` (see
 that repository's `assets/sprites/README.md`, *Bodies*).
 
+**All of it is drawn** (2026-10-05): his body and all 52 wardrobe items -
+the laced dress, the bralette, the makeup and the long hair styles
+included - in all 56 states, and the three weapons in their stances, from
+the 24 views, in 128- and 64-pixel frames, right- and left-handed, in her
+palette (`assets/sprites_masculine/`); and the close-ups of everything a
+close-up shows, in his five conversation clips (`assets/closeups_masculine/`).
+Each item was checked against hers sheet by sheet. Where they differ it is
+his shape: the long hair and curls lie wider on his broader shoulders, and
+his eyes (12 % narrower than hers) carry a little less eyeshadow and liner.
+
+To redo one item (after changing it in his file), move its folder out of
+the pass cache (`$HOME/pixel_work_masculine/pxcache/<slot>/<item>`) and its
+four sheet folders out of `assets/sprites_masculine/<slot>/`, and run
+`restart.sh` again: the pipeline renders and draws what is missing.
+
 ```bash
 T=generic_feminine_model/tools; export MODEL_DIR=$PWD/generic_masculine_model
 $T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend masculine_model_fit /tmp/fit.log /tmp/fit.npz

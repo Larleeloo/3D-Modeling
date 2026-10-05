@@ -29,16 +29,16 @@ to choose between the two bodies.
   `masculine_model_*.py`, authored his 56 states, weapons and clips on his
   rig - every hand on its grip, nothing out of reach. His working file is
   `generic_masculine_model/generic_masculine_model.blend`.
-* **Still running when this was written**: his cloth bakes (56 states, then
-  the five clips) and then every item's passes and drawing into Larson's
-  Game's `assets/sprites_masculine/`. After a container restart run
-  `generic_masculine_model/restart.sh` (and, if
-  `~/pixel_work_masculine/logs/bake_clips.log` does not end in `exit 0`, the
-  clips' bake again, `states=listen,talk,explain,laugh,surprise resume`);
-  `MODEL_DIR=... PREFIX=masculine_model .../pipeline.py status` says where
-  it stands. Then the close-ups (`masculine_model_pixel_passes.py ...
-  closeup`, drawn into `assets/closeups_masculine/`), commit the sheets, and
-  check him in the game.
+* **And it is all drawn** (2026-10-05): his cloth baked (`cloth_cache/`,
+  56 states and the five clips), every item's pixel art in Larson's Game's
+  `assets/sprites_masculine/` and his close-ups in
+  `assets/closeups_masculine/`, each item checked against hers. Two things
+  were mended on the way, both in the scripts as well as his file: the brow
+  and makeup decals are seated on his skin as hers are on hers
+  (`masculine_model_transfer.py` - warped, a quarter of his eye makeup had
+  sunk under his skin), and his longbow shares the arrow's material as hers
+  does (`masculine_model_weapons.py`). The README's *The masculine model*
+  says how to redo an item.
 * **The game's side is done**: a sprites folder per body
   (`assets/sprites_masculine/`, `assets/closeups_masculine/`), chosen by the
   body a character wears; the bodies of every folder listed together in the
