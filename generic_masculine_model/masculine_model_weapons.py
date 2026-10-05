@@ -30,8 +30,9 @@ What moves:
   * the crossbow's bolt (the arrow again, 32 cm): skinned to xbow_bolt, a child
     of the right hand, scaled to nothing once it has been shot.
 
-The materials are renamed (Axe_Tex, Bow_Tex, Arrow_Tex, Crossbow_Tex, Bow_String)
-so the pixel-art passes know them: fixed colours, never recoloured.
+The materials are renamed (Axe_Tex, Arrow_Tex - the bow's too, as on her -
+Crossbow_Tex, Bow_String) so the pixel-art passes know them: fixed colours,
+never recoloured.
 
 Usage (on the working file; can be rerun - it rebuilds what it made):
   blender -b generic_masculine_model.blend --factory-startup \\
@@ -370,6 +371,13 @@ def build_bow(fr, grips):
     bpy.context.scene.collection.objects.link(bolt)
     place(arrow, Ma)
     rename_material(arrow, "Arrow_Tex")
+    # as hers: the bow and its arrow came with one material, which her run
+    # named Bow_Tex for the bow and then Arrow_Tex for the arrow - so her bow is
+    # drawn as the arrow's wood, in one colour. Here, run on a file that has
+    # her Arrow_Tex already, the arrow took that one and the bow kept its own:
+    # the bow is given the arrow's, so his is drawn as hers is
+    for i in range(len(ob.data.materials)):
+        ob.data.materials[i] = arrow.data.materials[0]
     adopt(fr, arrow, coll, "Arrow", {"bow_arrow": None})
     log(f"bow: {len(ob.data.vertices)} vertices, {BOW_LENGTH} m tip to tip, brace "
         f"{brace * s / U_PER_M * 100:.0f} cm; string cut out ({len(near)} vertices) and made anew; "
