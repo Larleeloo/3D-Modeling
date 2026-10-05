@@ -266,20 +266,24 @@ the game his sheets are a sprites folder of their own: a character wearing
 `body/masculine` takes every item from `assets/sprites_masculine/` (see
 that repository's `assets/sprites/README.md`, *Bodies*).
 
-**All of it is drawn** (2026-10-05): his body and all 52 wardrobe items -
-the laced dress, the bralette, the makeup and the long hair styles
-included - in all 56 states, and the three weapons in their stances, from
-the 24 views, in 128- and 64-pixel frames, right- and left-handed, in her
-palette (`assets/sprites_masculine/`); and the close-ups of everything a
-close-up shows, in his five conversation clips (`assets/closeups_masculine/`).
-Each item was checked against hers sheet by sheet. Where they differ it is
+**All of it is drawn** (2026-10-05): all 52 wardrobe items (his body
+among them) - the laced dress, the bralette, the makeup and the long hair
+styles included - in all 56 states (the sword and shield in their
+stance's), and the three weapons in theirs, from the 24 views, in 128- and
+64-pixel frames, right- and left-handed, in her palette
+(`assets/sprites_masculine/`); and the close-ups of everything a close-up
+shows, in his five conversation clips (`assets/closeups_masculine/`).
+Each item was compared with hers on contact sheets (his frames over hers,
+in the game's layer order, across states and views). Where they differ it is
 his shape: the long hair and curls lie wider on his broader shoulders, and
-his eyes (12 % narrower than hers) carry a little less eyeshadow and liner.
+his eyes (the fit scales them to 0.86 of her width) carry a little less
+eyeshadow and liner.
 
 To redo one item (after changing it in his file), move its folder out of
 the pass cache (`$HOME/pixel_work_masculine/pxcache/<slot>/<item>`) and its
 four sheet folders out of `assets/sprites_masculine/<slot>/`, and run
-`restart.sh` again: the pipeline renders and draws what is missing.
+`restart.sh` again: the pipeline renders and draws what is missing (move
+only the sheet folders to draw it again from the same passes).
 
 ```bash
 T=generic_feminine_model/tools; export MODEL_DIR=$PWD/generic_masculine_model

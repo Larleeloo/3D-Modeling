@@ -478,9 +478,14 @@ class ItemColours:
             labs.append(lin_to_oklab(surface_colour(r)[some]))
             cover.append(r["fl"][some])
             codes.append(r["chn"][some])
-        if not labs:
-            # a cache of other states and views (the cutscene close-ups): every sheet it has
+        if not any(len(a) for a in labs):
+            # a cache of other states and views (the cutscene close-ups), or samples
+            # in which none of it shows (his pendant, under the reference flannel's
+            # collar in all of them, though not in other states): every sheet it has
+            labs, cover, codes = [], [], []
             for f in sorted(os.listdir(os.path.join(cache, key))):
+                if not f.endswith(".npz") or f.endswith(".tmp.npz"):
+                    continue
                 state, elev, direction = f[:-4].rsplit("_", 2)
                 r = reduce(load(cache, key, state, elev, direction), SUMMARY)
                 some = r["fl"] > 0
