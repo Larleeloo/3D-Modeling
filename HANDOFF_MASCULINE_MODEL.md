@@ -32,12 +32,15 @@ to choose between the two bodies.
 * **And it is all drawn** (2026-10-05): his cloth baked (`cloth_cache/`,
   56 states and the five clips), every item's pixel art in Larson's Game's
   `assets/sprites_masculine/` and his close-ups in
-  `assets/closeups_masculine/`, each item checked against hers. Two things
-  were mended on the way, both in the scripts as well as his file: the brow
-  and makeup decals are seated on his skin as hers are on hers
+  `assets/closeups_masculine/`, each item compared with hers. Three things
+  were mended on the way, in the scripts as well as his file or sheets: the
+  brow and makeup decals are seated on his skin as hers are on hers
   (`masculine_model_transfer.py` - warped, a quarter of his eye makeup had
-  sunk under his skin), and his longbow shares the arrow's material as hers
-  does (`masculine_model_weapons.py`). The README's *The masculine model*
+  sunk under his skin); his longbow shares the arrow's material as hers
+  does (`masculine_model_weapons.py`); and an item that shows in none of the
+  drawing's sample sheets takes its colours from all of them
+  (`masculine_model_pixel_art.py` - his gold pendant, hidden under the
+  flannel's collar in every sample, had been drawn grey). The README's *The masculine model*
   says how to redo an item.
 * **The game's side is done**: a sprites folder per body
   (`assets/sprites_masculine/`, `assets/closeups_masculine/`), chosen by the
