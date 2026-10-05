@@ -5,7 +5,7 @@ Blender characters for a video game.
 | Folder | What it is |
 |---|---|
 | [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 56 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump), **a wardrobe of 52 items for 24 sprite slots and the three weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
-| [`generic_masculine_model/`](generic_masculine_model/) | A rigged Mixamo masculine character with a walk (`Walking (1).fbx`), to be built up like the feminine model - every wardrobe item and animation as game pixel art. Notes for doing it: [`HANDOFF_MASCULINE_MODEL.md`](HANDOFF_MASCULINE_MODEL.md). |
+| [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the three weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -235,6 +235,65 @@ strand's own length instead. With `01` Brown the long waves look exactly as
 before. To change or add a colour, edit the `HAIR_COLORS` table in
 `feminine_model_hair_styles.py` and rerun it (`styles=` with nothing after it
 updates only the colours, in a few seconds).
+
+## The masculine model (`generic_masculine_model/`)
+
+He is a Tripo mesh on a Mixamo rig, as she was before her face was rebuilt,
+her parts cut and her wardrobe made. Rather than doing all of that again on
+his mesh (her garments came from model files that are not in this
+repository), her finished body is fitted to his shape, and everything made
+for her is moved onto the fit - so he has every item, hair style, face part
+and weapon she has, with the same topology, materials, colour channels and
+weights, and her scripts animate and draw him. His working file is
+**`generic_masculine_model.blend`** (Git LFS).
+
+| Step | Script | What it does |
+|---|---|---|
+| 1 | `masculine_model_fit.py` | poses his rig into her T-pose (the palms' turn shared by arm, forearm and hand), scales him to 1.80 m on her scale (1 unit = 1.70 m: he is 1.059 units), re-joints her rig at his joints and fits her body and its default face parts to his surface: a non-rigid ICP (per-vertex affine transforms, the stiffness relaxed step by step) from her body skinned onto his joints, with landmarks on the face, his crumpled Tripo eyes and brows left out, a stiffness floor that keeps her clean face, the ears placed whole by ICP onto his, and the eyes carried round their eyeballs (scaled to his eye's width, the opening narrowed to his) |
+| 2 | `masculine_model_transfer.py` | makes the working file from hers and the fit: the body and parts take their fitted places, the other ears, noses and mouths their default's fit plus their own shape, rigid pieces (swords, shields, scabbards, weapons, hoops, ties, the sun hat, bangles, teeth, eyes) move whole (scaled where they fit round him), the brows and makeup (decals just off the skin) lifted off his skin as they were off hers, everything else - garments, hair - is warped with the body and pushed out of his skin; the rig is re-jointed, the body renamed `tripo_node_f83c536a` |
+| 3 | `masculine_model_sprite_actions.py`, `_weapons.py`, `_moves.py`, `_conversation.py` | his first six states, the weapons fitted to his fists, the 50 states after them and the five conversation clips - her scripts on his rig, with her rig conventions, springs and face poses through `masculine_model_rig.py` (her helpers pointed at his body, his chest, seat and belly springs stiffer and gentler) |
+| 4 | `restart.sh` | her pipeline (`generic_feminine_model/tools/`) on his scripts: the cloth bakes into `cloth_cache/`, then every item's passes and drawing into Larson's Game's `assets/sprites_masculine/`, unattended and resumable - run it again after a container restart |
+
+What he shares with her rather than copies: the states table
+(`masculine_model_states.py` is hers, so both bodies have the same 56), the
+128-colour palette (`pixel_palette.json`, so his colours match hers), the
+hair colours, the reference outfit every layer is cut against, and the
+crouch walks' sword held upright as a guard. What is his: his body's shape,
+height and face, his rig's proportions (his legs a little shorter than her
+long ones, his extra height in the torso and head), his hands on every grip,
+and the close-up framing aimed 10 cm higher (1.60 m), as his eyes are. In
+the game his sheets are a sprites folder of their own: a character wearing
+`body/masculine` takes every item from `assets/sprites_masculine/` (see
+that repository's `assets/sprites/README.md`, *Bodies*).
+
+**All of it is drawn** (2026-10-05): all 52 wardrobe items (his body
+among them) - the laced dress, the bralette, the makeup and the long hair
+styles included - in all 56 states (the sword and shield in their
+stance's), and the three weapons in theirs, from the 24 views, in 128- and
+64-pixel frames, right- and left-handed, in her palette
+(`assets/sprites_masculine/`); and the close-ups of everything a close-up
+shows, in his five conversation clips (`assets/closeups_masculine/`).
+Each item was compared with hers on contact sheets (his frames over hers,
+in the game's layer order, across states and views). Where they differ it is
+his shape: the long hair and curls lie wider on his broader shoulders, and
+his eyes (the fit scales them to 0.86 of her width) carry a little less
+eyeshadow and liner.
+
+To redo one item (after changing it in his file), move its folder out of
+the pass cache (`$HOME/pixel_work_masculine/pxcache/<slot>/<item>`) and its
+four sheet folders out of `assets/sprites_masculine/<slot>/`, and run
+`restart.sh` again: the pipeline renders and draws what is missing (move
+only the sheet folders to draw it again from the same passes).
+
+```bash
+T=generic_feminine_model/tools; export MODEL_DIR=$PWD/generic_masculine_model
+$T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend masculine_model_fit /tmp/fit.log /tmp/fit.npz
+$T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend masculine_model_transfer /tmp/tr.log \
+    /tmp/fit.npz $MODEL_DIR/generic_masculine_model.blend
+B=$MODEL_DIR/generic_masculine_model.blend
+for s in sprite_actions weapons moves conversation; do $T/run_in_blender.sh $B masculine_model_$s /tmp/$s.log $B; done
+generic_masculine_model/restart.sh       # the cloth, then the pixel art
+```
 
 ## Game sprites (Larson's Game)
 

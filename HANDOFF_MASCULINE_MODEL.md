@@ -22,8 +22,30 @@ to choose between the two bodies.
   states with their cloth baked (`cloth_cache/`, LFS), and every item's
   pixel art in Larson's Game's `assets/sprites/<slot>/<item>_px128/`,
   `_px64/`, `_px128_lh/`, `_px64_lh/` (about 1,344 sheets an item).
-* **The masculine model is a single file**: `generic_masculine_model/Walking (1).fbx`
-  - a Mixamo character, rigged, with one walk. Nothing else exists yet.
+* **The masculine model is built** (2026-10-04), the other way round from
+  the table below: her finished body is fitted to his shape and everything of
+  hers moved onto it (`masculine_model_fit.py`, `masculine_model_transfer.py`;
+  the README's *The masculine model* says how), then her scripts, copied as
+  `masculine_model_*.py`, authored his 56 states, weapons and clips on his
+  rig - every hand on its grip, nothing out of reach. His working file is
+  `generic_masculine_model/generic_masculine_model.blend`.
+* **And it is all drawn** (2026-10-05): his cloth baked (`cloth_cache/`,
+  56 states and the five clips), every item's pixel art in Larson's Game's
+  `assets/sprites_masculine/` and his close-ups in
+  `assets/closeups_masculine/`, each item compared with hers. Three things
+  were mended on the way, in the scripts as well as his file or sheets: the
+  brow and makeup decals are seated on his skin as hers are on hers
+  (`masculine_model_transfer.py` - warped, a quarter of his eye makeup had
+  sunk under his skin); his longbow shares the arrow's material as hers
+  does (`masculine_model_weapons.py`); and an item that shows in none of the
+  drawing's sample sheets takes its colours from all of them
+  (`masculine_model_pixel_art.py` - his gold pendant, hidden under the
+  flannel's collar in every sample, had been drawn grey). The README's *The masculine model*
+  says how to redo an item.
+* **The game's side is done**: a sprites folder per body
+  (`assets/sprites_masculine/`, `assets/closeups_masculine/`), chosen by the
+  body a character wears; the bodies of every folder listed together in the
+  Wardrobe.
 * **Branches.** This repository's default branch is
   `claude/dazzling-lamport-lq9qq6` (pull requests go there, not to a `main`);
   Larson's Game's is `main`. Start from the latest of both.
@@ -66,6 +88,36 @@ whether to generalise the scripts (a model setting) or copy them as
 5. **The crouch walk's sword.** In hers the sword is held upright before the
    face (a guard). The user was offered pointing it forward and had not
    decided; for him it could be done either way from the start.
+
+## Decided
+
+Settled with the user on 2026-10-04:
+
+1. **A sprites root per body.** His sheets go in Larson's Game's
+   `assets/sprites_masculine/`, with the same slot and item folder names as
+   hers in `assets/sprites/` (`hair/bob_px128/`, `shirt/laced_dress_px64_lh/`,
+   ...); his body item is `body/masculine`. The wardrobe's body item chooses
+   the root, so one `config/wardrobe.json` names the same items on either
+   body. The pipeline writes there with `GAME=.../assets/sprites_masculine`;
+   his close-ups go in `assets/closeups_masculine/` the same way.
+2. **The full face**: his face rebuilt with cut-outs, the eyes, mouths, noses,
+   ears, eyebrows and makeup cut to it as separate items, and the face rig
+   with its expression poses (steps 5-8 for him).
+3. **Close-ups too**, after the game sprites: his five conversation clips and
+   their close-up layers.
+4. **His reference outfit is hers**: `feminine_model_sprites.REFERENCE` as it
+   is (flannel, jeans, bralette, ankle boots, long waves, sun hat, ...), so
+   every layer of his is cut as hers is.
+5. **The crouch walks' sword is held upright before the face**, a guard, as
+   in hers.
+
+And with them:
+
+* **He is 1.80 m tall**, at her scale (1 unit = 1.70 m, so 1.059 units), so
+  the camera, the weapons and every real size carry over unchanged.
+* **The scripts are copied**, as `masculine_model_*.py` in
+  `generic_masculine_model/`, and run through `tools/` with `MODEL_DIR`,
+  `PREFIX=masculine_model` and `BLEND`; hers stay as they are.
 
 ## Running the long part
 
