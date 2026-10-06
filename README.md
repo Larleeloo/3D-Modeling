@@ -4,7 +4,7 @@ Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 56 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump), **a wardrobe of 52 items for 24 sprite slots and the three weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 56 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the three weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the three weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
@@ -80,6 +80,7 @@ only need what Blender ships with. In order:
 | 14 | `feminine_model_pixel_passes.py`, then `feminine_model_pixel_art.py` | reads that file: renders the data the pixel art is drawn from into a cache, then draws every item as pixel art in 128 x 128 and 64 x 64 frames, in one 128-colour palette, right- and left-handed, with a `variants.json` of the colours it can be switched to, into `assets/sprites/<slot>/<item>_px128/`, `_px64/`, `_px128_lh/` and `_px64_lh/` - see [Pixel art](#pixel-art-step-14) |
 | 15 | `feminine_model_conversation.py`, then `feminine_model_cloth_bake.py`, `feminine_model_pixel_passes.py ... closeup` and `feminine_model_pixel_art.py` | edits that file: five looping conversation clips (`listen`, `talk`, `explain`, `laugh`, `surprise`) for cutscenes; then their cloth, and every item that shows in a waist-up close-up drawn as close-up pixel-art layers into Larson's Game's `assets/closeups/` - see [Cutscene close-ups](#cutscene-close-ups-step-15) |
 | 16 | `feminine_model_weapons.py`, `feminine_model_moves.py`, then steps 12 and 14 | edits that file (both can be rerun; `states=axe_walk` re-authors only those): the battle axe, longbow and crossbow from [`items/`](items/) fitted to the hands, and the 50 sprite states after the first six - crouching, pick-ups, emotes, the sword-and-shield moves and the three weapons' stances (their table is `feminine_model_states.py`); then their cloth and their pixel art - see [More states and the weapons](#more-states-and-the-weapons-step-16) |
+| 17 | `feminine_model_keep_v1.py`, `feminine_model_armed.py`, then steps 12 and 14 (`pin`) | edits that file (can be rerun; `states=axe_attack` re-authors only those): **the second version of every state with a weapon in hand** - the first six and the sword's, the axe's, the bow's and the crossbow's (all but the bow's and the crossbow's parries), 48 states - re-authored after how people who are good with these weapons move; the first versions kept as `Sprite_<State>_v1` for A/B comparisons; the axe and the crossbow on bones of their own - see [The weapon moves, second version](#the-weapon-moves-second-version-step-17) |
 
 [`generic_feminine_model/tools/`](generic_feminine_model/tools/) has the helpers for the long runs: a
 runner for the scripts, quick previews of states, the unattended, resumable cloth / passes / drawing
@@ -252,6 +253,7 @@ weights, and her scripts animate and draw him. His working file is
 | 1 | `masculine_model_fit.py` | poses his rig into her T-pose (the palms' turn shared by arm, forearm and hand), scales him to 1.80 m on her scale (1 unit = 1.70 m: he is 1.059 units), re-joints her rig at his joints and fits her body and its default face parts to his surface: a non-rigid ICP (per-vertex affine transforms, the stiffness relaxed step by step) from her body skinned onto his joints, with landmarks on the face, his crumpled Tripo eyes and brows left out, a stiffness floor that keeps her clean face, the ears placed whole by ICP onto his, and the eyes carried round their eyeballs (scaled to his eye's width, the opening narrowed to his) |
 | 2 | `masculine_model_transfer.py` | makes the working file from hers and the fit: the body and parts take their fitted places, the other ears, noses and mouths their default's fit plus their own shape, rigid pieces (swords, shields, scabbards, weapons, hoops, ties, the sun hat, bangles, teeth, eyes) move whole (scaled where they fit round him), the brows and makeup (decals just off the skin) lifted off his skin as they were off hers, everything else - garments, hair - is warped with the body and pushed out of his skin; the rig is re-jointed, the body renamed `tripo_node_f83c536a` |
 | 3 | `masculine_model_sprite_actions.py`, `_weapons.py`, `_moves.py`, `_conversation.py` | his first six states, the weapons fitted to his fists, the 50 states after them and the five conversation clips - her scripts on his rig, with her rig conventions, springs and face poses through `masculine_model_rig.py` (her helpers pointed at his body, his chest, seat and belly springs stiffer and gentler) |
+| 3b | `masculine_model_armed.py` (runs `masculine_model_keep_v1.py`) | her step 17 on his rig: the second version of the 48 held-weapon states, his first ones kept as `Sprite_<State>_v1`, the axe and crossbow on their own bones - every hand reaches its grip on him |
 | 4 | `restart.sh` | her pipeline (`generic_feminine_model/tools/`) on his scripts: the cloth bakes into `cloth_cache/`, then every item's passes and drawing into Larson's Game's `assets/sprites_masculine/`, unattended and resumable - run it again after a container restart |
 
 What he shares with her rather than copies: the states table
@@ -807,3 +809,86 @@ then 1,422 new frames of each of the 55 items from 18 views rendered into the
 passes and drawn, about a day more, the hair the heaviest (a render of it
 takes up to 4 GB: two at a time with a draw beside them fit in 16). The game
 gained 222,528 sheets, 283 MB of palette PNGs.
+
+### The weapon moves, second version (step 17)
+
+Every state with something in the hands was animated again - the first six
+(the sword stance's idle, walk, run, sprint, jump and attack) and the sword
+and shield's crouches, spin, parry, guard and bash; the battle axe's,
+the bow's and the crossbow's every state, but the bow's and the crossbow's
+parries: 48 states, `feminine_model_states.REDONE`. The first ones looked
+stiff - weapons hugged to the chest, cramped elbows, strikes made with the
+feet planted and nothing behind them, a blade flipped upright in front of the
+face when running. The second version follows how people who are good with
+these weapons move:
+
+| Weapon | What the references say | What the states do now |
+|---|---|---|
+| sword and round shield | the shield is used actively, held out in front and turned to meet a blow, not hugged ([experimental archaeology with round shields](https://combatarchaeology.org/round-shields-and-martial-practices-of-the-viking-age/)); a cut starts in the hips, the shoulders and arm follow and the sword arrives last, landing as the stepping foot lands ([HEMA cutting mechanics](https://science-and-fiction.org/swordfighting/cuts.html), [Académie Duello](https://www.academieduello.com/?p=4434)) | at ease: the shield across the front, the point low at the right; the attack is a compact forehand slash - chambered at the right shoulder (not over the head), the left foot steps in, the hips drive, the arm straightens as the blade lands, the shield opens out of its way, the follow-through past the left hip; the parry a hanging parry above the right temple with half a step back; the shield guard rim-at-the-chin with the sword cocked high over it; the bash a step and a hip drive; the spin a full turn on the ball of the left foot, the right foot carried round |
+| two-handed axe | the left hand stays at the knob, the right starts near the head and slides down the haft to meet it at the strike; the off hand brakes the swing so the head stays in front ([a primer on the axe](https://www.artofmanliness.com/skills/outdoors/a-primer-on-the-ax-how-to-use-an-ax-safely-and-effectively/), [Hurstwic](https://www.hurstwic.com/)) | held at a low ready, the head forward past the right hip; the attack lifts it over the right shoulder, cocked, and chops diagonally down to the lower left with a step, the right hand sliding down to the knob as it lands; the heavy blow heaves it over the head, rises onto the back foot and drops everything into a vertical chop to the ground; the crouched sweep goes on round past the left side with the whole body turning after it; the spin a full turn with the hands together at the knob |
+| bow | the shot cycle: stance, set-up, draw, anchor, aim, release, follow-through ([archery biomechanics](https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2025.1650300/pdf)); side-on to the target, the body "laid into the bow" ([English longbow technique](https://historyrise.com/article/the-techniques-of-shooting-and-shooting-accuracy-for-english-longbowmen/)) | carried upright in the hand in front of the left hip (no longer slung back over the shoulder), tilted forward when running; drawing, she turns side-on into a wide power stance with the feet turned out, the bow arm straight at the target, the string drawn to the corner of the mouth, the drawing elbow up and back; the loose sends the hand back along the jaw and the bow tips forward in the hand - held, then lowered |
+| crossbow | the stock in the shoulder pocket with a cheek weld, the support hand on the fore-stock pressing it back into the shoulder, the firing elbow in close, the leading foot at the target ([crossbow shooting positions](https://steambow.at/en/blogs/news/crossbow-academy-pt-7-what-shooting-positions-work-with-a-crossbow)); carried with the bow end pointed safely down ([crossbow safety](https://www.deeranddeerhunting.com/?p=208331)), as a long gun at the [low ready](https://www.americanrifleman.org/content/the-low-ready-position) | carried at the low ready, the butt under the right arm and the bow end down in front; the shot comes up into the shoulder as she blades to the target, cheek on the stock, a breath held, a short kick that the stance soaks up, a held follow-through, lowered, and a new bolt laid in |
+| on the move | the free arm swings, the arms that hold something carry it close and let it ride the steps | the gaits narrower (the feet nearer the line of travel), the free arm swinging, the weapon bouncing a little late; the jumps tuck the legs in the air |
+
+And the user's own notes, all taken up: the bow carried differently and
+drawn in a wider, toes-out power stance with the front arm extended and the
+arrow drawn to the mouth; the sword's attack a proficient slash, not an
+over-the-head chop; the axe's grip, attack and heavy attack redone and the
+crouched attack given its follow-through; the crossbow after professional
+shooting form.
+
+How it is built - `feminine_model_armed.py`, on the machinery of
+`feminine_model_moves.py` (the same rig conventions, foot model and leg IK,
+springs, face poses and cloth):
+
+* **keys** are monotone cubics (Fritsch-Carlson): no overshoot between keys,
+  so a held pose holds and a strike accelerates into its key;
+* **swings are arcs** (`Swing`): the hands go round a pivot (the shoulders) in
+  a swing plane - or round a cone below the shoulders for a low sweep - the
+  weapon cocked behind the arms and coming into line with them at the hit,
+  its edge leading; in a level chest frame, so the arc stays in front of the
+  body however far it leans into the blow;
+* **natural arms** (`NaturalArms`): of every elbow position that reaches the
+  grip, the arm IK keeps the one that least twists and bends the wrist (a
+  T-pose's palm-down forearm is neutral), keeps the elbow down and out, near
+  the keyed pole and near last frame's; a round haft lets the fist take it
+  from any side, so its roll is searched too; the collar bone lifts as an arm
+  goes up and rolls forward as it reaches across; the strapped shield's arm
+  is solved for where the shield faces, with up to 40 degrees of forearm turn;
+* **footwork**: steps lift and roll heel to toe; a spin pivots on the ball pad
+  (the foot model turns about the ball joint, so the foot is shifted to keep
+  the pad still) while the other foot is carried round off the ground and put
+  down as the turn completes;
+* **the axe and the crossbow ride bones of their own** (`axe_haft`,
+  `xbow_stock`, the bolt's bone parented to the stock): they were skinned
+  rigidly to the right fist, which made a sliding grip and a shouldered stock
+  impossible on this rig's arms (shorter in proportion than a person's); their
+  first versions get the bones keyed where the right fist held them, so they
+  render exactly as before;
+* the face, the cape's swing and the springs are keyed as before.
+
+**A/B.** `feminine_model_keep_v1.py` (run by the armed script itself) copies
+every redone state's first action to `Sprite_<State>_v1` before the new one
+is written; their cloth caches are in `cloth_cache_v1/`.
+`tools/ab_preview.py ... versions=v1,new` renders the two side by side
+(a contact sheet, or a video); [`animation_ab/`](generic_feminine_model/animation_ab/)
+has a video per weapon. In Larson's Game the first version's sheets are kept
+in `assets/animations_v1/` and **F9** (or Settings -> Animations) switches
+between the two.
+
+**Drawing again without changing a colour.** The pixel art samples each item's
+materials from its first six states (`ItemColours.SAMPLES`) - which are
+re-animated here - while its emotes', pick-ups' and the parries' sheets are
+not drawn again. So the new sheets are drawn **pinned** (`pin`): an item that
+has sheets already keeps its palette labels - the materials found now are
+matched to the old ones by colour (in OKLab), the new sheets written with the
+existing palette and `variants.json` left as it is - so the untouched sheets,
+the archived first version and the new one all agree.
+
+```bash
+blender -b generic_feminine_model.blend --python feminine_model_armed.py -- generic_feminine_model.blend
+blender -b generic_feminine_model.blend --python feminine_model_cloth_bake.py -- states=idle,axe_attack
+python feminine_model_pixel_art.py /tmp/pixel_cache /path/to/Larsons-Game/assets/sprites \
+    palette=pixel_palette.json states=idle,axe_attack pin
+WORK=$HOME/pixel_work tools/restart.sh states=redone      # the lot: bakes, passes, drawing
+```

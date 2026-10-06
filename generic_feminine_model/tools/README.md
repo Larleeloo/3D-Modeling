@@ -14,6 +14,8 @@ module, with numpy and Pillow; there is no `blender` binary, and the system
 | `pipeline.py status / bake / run` | the cloth bakes and every item's passes and drawing, unattended and resumable (see below) |
 | `restart.sh [states=...]` | starts whichever of the bakes and the scheduler is not running, detached - run it after every container restart |
 | `contact_sheet.py OUT SIZE CELLS` | stacks the drawn sheets of an outfit (Larson's Game's `config/wardrobe.json` by default) in the game's draw order: a state as the game will show it, or a picture for the docs |
+| `ab_preview.py OUT [states=] [versions=v1,new] [views=] [zoom=] ...` | close-up Cycles contact sheets (`.png`) or side-by-side videos (`.mp4`, `.gif`) of states - with `versions=v1,new` a state's first version (`Sprite_<State>_v1`) beside its second, to compare; run through `run_in_blender.sh` |
+| `armed_preview.py OUT states=... [as ab_preview]` | authors states with `<prefix>_armed.py` into the open file without saving it, then previews them: the loop for tuning a move |
 
 ```bash
 T=generic_feminine_model/tools
@@ -72,6 +74,13 @@ What it knows, learned the hard way:
 * **The palette** is fixed: draws pass `palette=pixel_palette.json`. Without
   it the drawing builds a new palette from the items it sees, and the sheets
   drawn before would no longer match.
+* **Pinned labels.** Draws also pass `pin`: an item that already has sheets
+  (in the game's folder or in its `assets/animations_v1/` archive) is drawn
+  in the palette labels it has - the materials found now matched to the old
+  ones by colour - and its `variants.json` is left alone. Without it, states
+  drawn again (the second version of the weapon moves, `states=redone`) would
+  get labels sampled from new poses that the sheets not drawn again (the
+  emotes, the pick-ups, the parries) do not share.
 
 How long things take on four cores: the cloth of one 30-frame one-shot,
 five garments, ~10 min (the flannel shirt against the jeans is most of it;
