@@ -46,6 +46,16 @@ to choose between the two bodies.
   (`assets/sprites_masculine/`, `assets/closeups_masculine/`), chosen by the
   body a character wears; the bodies of every folder listed together in the
   Wardrobe.
+* **The weapon moves' second version** (2026-10-06, the README's step 17):
+  the 48 states with a weapon in hand re-authored for both bodies
+  (`feminine_model_armed.py`, `masculine_model_armed.py`), the first kept as
+  `Sprite_<State>_v1`, its caches in `cloth_cache_v1/` and its sheets in
+  Larson's Game's `assets/animations_v1/`. Their cloth, renders and drawing
+  run state by state and are committed as they finish; to carry on after a
+  container restart, run `WORK=$HOME/pixel_work_fem tools/restart.sh
+  states=redone max=4 renders=3` in `generic_feminine_model/`, then
+  `generic_masculine_model/restart.sh states=redone max=4 renders=3` - each
+  picks up whatever cache, pass or sheet is not there yet.
 * **Branches.** This repository's default branch is
   `claude/dazzling-lamport-lq9qq6` (pull requests go there, not to a `main`);
   Larson's Game's is `main`. Start from the latest of both.
