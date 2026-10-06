@@ -874,7 +874,8 @@ is written; their cloth caches are in `cloth_cache_v1/`.
 (a contact sheet, or a video); [`animation_ab/`](generic_feminine_model/animation_ab/)
 has a video per weapon. In Larson's Game the first version's sheets are kept
 in `assets/animations_v1/` and **F9** (or Settings -> Animations) switches
-between the two.
+between the two. The 512-pixel rendered set (step 13) is not
+rendered again: its first six keep their first version.
 
 **Drawing again without changing a colour.** The pixel art samples each item's
 materials from its first six states (`ItemColours.SAMPLES`) - which are
