@@ -1041,12 +1041,72 @@ def twin(key, keys):
     return key
 
 
+def archive_root(out_root):
+    """Where the game keeps the first version of the sheets of the re-authored
+    states (Larson's Game's assets/animations_v1/<sprites folder>/)."""
+    out_root = os.path.normpath(out_root)
+    return os.path.join(os.path.dirname(out_root), "animations_v1", os.path.basename(out_root))
+
+
+def existing_labels(folders):
+    """(label colours sRGB8 (L, 3), variants.json text) of an item folder's sheets
+    as they were drawn before - from the folder itself, or from its first
+    version's archive - or None if it has none."""
+    for folder in folders:
+        vj = os.path.join(folder, "variants.json")
+        if not os.path.isdir(folder) or not os.path.exists(vj):
+            continue
+        with open(vj) as fh:
+            text = fh.read()
+        n = json.loads(text)["labels"]
+        for f in sorted(os.listdir(folder)):
+            if f.endswith(".png"):
+                pal = Image.open(os.path.join(folder, f)).getpalette()
+                rgb = np.array(pal[6:6 + 3 * n], np.uint8).reshape(-1, 3)
+                if len(rgb) == n:
+                    return rgb, text
+    return None
+
+
+def match_materials(old_rgb, new_rgb):
+    """For each of the newly found materials, the old material it is (labels
+    LABELS_PER_MAT a material: matched on their colours, in OKLab), and the worst
+    distance of a match - or None if the materials do not pair up."""
+    if len(old_rgb) != len(new_rgb):
+        return None
+    k = len(old_rgb) // LABELS_PER_MAT
+    o = srgb8_to_oklab(old_rgb).reshape(k, LABELS_PER_MAT, 3)
+    n = srgb8_to_oklab(new_rgb).reshape(k, LABELS_PER_MAT, 3)
+    cost = np.sqrt(((n[:, None] - o[None]) ** 2).sum(-1)).sum(-1)       # (new, old)
+    perm = [-1] * k
+    used = set()
+    for flat in np.argsort(cost, axis=None):
+        i, j = divmod(int(flat), k)
+        if perm[i] < 0 and j not in used:
+            perm[i] = j
+            used.add(j)
+    # a pass of pairwise swaps where they lower the total
+    better = True
+    while better:
+        better = False
+        for a in range(k):
+            for b in range(a + 1, k):
+                if cost[a, perm[b]] + cost[b, perm[a]] < cost[a, perm[a]] + cost[b, perm[b]] - 1e-9:
+                    perm[a], perm[b] = perm[b], perm[a]
+                    better = True
+    worst = max(float(cost[i, perm[i]]) / LABELS_PER_MAT for i in range(k))
+    return np.array(perm), worst
+
+
 def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, hands=("right", "left"),
-                 all_keys=None, views=None, profile=None, plan=None):
+                 all_keys=None, views=None, profile=None, plan=None, pin=None):
     """Write every sheet of every item in keys, at every size, for both hands
     (views: (elevation, direction) pairs, all 24 by default; profile: more
     profile.json fields, for framing other than the sprites'; plan: {key:
-    [states]} where the items do not all draw the same ones)."""
+    [states]} where the items do not all draw the same ones; pin: the archive
+    of the items' first sheets - an item that has sheets already, there or in
+    out_root, is drawn in the labels and colours it has, so its other sheets
+    and its first version's stay right with its variants.json)."""
     views = views or [(e, d) for e in ELEVATIONS for d in DIRECTIONS]
     plan = plan or {k: list(states) for k in keys}
     states = [s for s in STATES if any(s in v for v in plan.values())] + \
@@ -1056,6 +1116,7 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
     colours = {k: ItemColours(cache, k) for k in sorted(need)}
     plte = {k: ic.default_palette(pal) for k, ic in colours.items()}
     folders = {}
+    pinned = {}
     for n in sizes:
         for hand in hands:
             for key in keys:
@@ -1063,6 +1124,31 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
                 slot, item = key.split("/")
                 folders[key, n, hand] = os.path.join(out_root, slot, item + SUFFIX[n] + HAND_SUFFIX[hand])
                 os.makedirs(folders[key, n, hand], exist_ok=True)
+                if pin is not None:
+                    # an item drawn before keeps its labels: the new sheets are
+                    # drawn with its existing palette and variants.json, the
+                    # materials found now matched to the ones it had
+                    folder = folders[key, n, hand]
+                    old = existing_labels([folder, os.path.join(pin, slot, os.path.basename(folder))])
+                    if old is not None:
+                        m = match_materials(old[0], plte[src])
+                        if m is None:
+                            print(f"[pixel-art] {key}: {len(plte[src])} labels now, {len(old[0])} before - "
+                                  f"drawn with new labels", flush=True)
+                        else:
+                            pinned[key, n, hand] = (m[0], old[0])
+                            if m[1] > 0.08:
+                                print(f"[pixel-art] {key}: a material matched to its old label only "
+                                      f"{m[1]:.3f} apart (OKLab)", flush=True)
+                            if not os.path.exists(os.path.join(folder, "variants.json")):
+                                with open(os.path.join(folder, "variants.json"), "w") as fh:
+                                    fh.write(old[1])
+                            if not os.path.exists(os.path.join(folder, "profile.json")):
+                                with open(os.path.join(folder, "profile.json"), "w") as fh:
+                                    json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True,
+                                               **(profile or {})}, fh)
+                                    fh.write("\n")
+                            continue
                 with open(os.path.join(folders[key, n, hand], "profile.json"), "w") as fh:
                     json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True, **(profile or {})}, fh)
                     fh.write("\n")
@@ -1086,7 +1172,16 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
                                   loaded=loaded)
                     for key in drawn:
                         src = key if hand == "right" else twin(key, all_keys)
-                        im = sheet_image(sheet.draw(src, colours[src]), n, plte[src])
+                        idx = sheet.draw(src, colours[src])
+                        pin_ = pinned.get((key, n, hand))
+                        if pin_ is not None:
+                            perm, old_rgb = pin_
+                            m = np.where(idx >= 0, idx // LABELS_PER_MAT, 0)
+                            idx = np.where(idx >= 0, perm[m] * LABELS_PER_MAT + idx % LABELS_PER_MAT,
+                                           -1).astype(np.int16)
+                            im = sheet_image(idx, n, old_rgb)
+                        else:
+                            im = sheet_image(idx, n, plte[src])
                         im.save(os.path.join(folders[key, n, hand], f"{state}_{elev}_{direction}.png"),
                                 optimize=True, transparency=im.info["transparency"])
         print(f"[pixel-art] {state}: {len(drawn)} items, sizes {sizes}, hands {hands}", flush=True)
@@ -1169,8 +1264,9 @@ def main():
     views = [tuple(v) for v in framing["views"]] if framing else None
     profile = {"frameWorldSize": framing["frameWorldSize"], "pivotHeight": framing["pivotHeight"]} \
         if framing else None
+    pin = archive_root(out_root) if ("pin" in sys.argv[3:] or "pin" in opts) and not framing else None
     render_items(cache, out_root, todo, sizes, pal, holdouts, states, hands, all_keys=ready,
-                 views=views, profile=profile, plan=plan)
+                 views=views, profile=profile, plan=plan, pin=pin)
 
 
 if __name__ == "__main__":

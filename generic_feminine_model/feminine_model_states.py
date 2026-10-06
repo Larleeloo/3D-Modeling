@@ -94,6 +94,10 @@ TABLE = [
 
 FIRST_SIX = [r[0] for r in TABLE[:6]]
 NEW = [r[0] for r in TABLE[6:]]
+# The states re-authored by feminine_model_armed.py (the second version of every
+# state with a weapon in hand - all but the bow's and the crossbow's parries);
+# their first versions are kept as Sprite_<State>_v1 (feminine_model_keep_v1.py)
+REDONE = [r[0] for r in TABLE if r[3] != "free" and r[0] not in ("bow_parry", "crossbow_parry")]
 STATE = {r[0]: dict(frames=r[1], loops=r[2], stance=r[3], speed=r[4], fallback=r[5]) for r in TABLE}
 
 # which carried items each stance draws (slot -> item); "sword" draws the wardrobe's own
