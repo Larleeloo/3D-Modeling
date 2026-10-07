@@ -877,6 +877,13 @@ in `assets/animations_v1/` and **F9** (or Settings -> Animations) switches
 between the two. The 512-pixel rendered set (step 13) is not
 rendered again: its first six keep their first version.
 
+[![The weapon moves' first and second versions as the game draws them](generic_feminine_model/pixel_weapon_moves_ab.png)](generic_feminine_model/pixel_weapon_moves_ab.png)
+
+*The game's 128-pixel sheets, first version over second (`tools/contact_sheet.py`):
+the slash and the spin, the axe at the low ready, its attack, heavy attack and
+crouched sweep; the bow carried in the hand, drawn to the mouth and loosed from
+the wide stance; the crossbow at the ready and shouldered; the bow at the run.*
+
 **Drawing again without changing a colour.** The pixel art samples each item's
 materials from its first six states (`ItemColours.SAMPLES`) - which are
 re-animated here - while its emotes', pick-ups' and the parries' sheets are
