@@ -53,9 +53,12 @@ to choose between the two bodies.
   Larson's Game's `assets/animations_v1/`. Their cloth, renders and drawing
   run state by state and are committed as they finish; to carry on after a
   container restart, run `WORK=$HOME/pixel_work_fem tools/restart.sh
-  states=redone max=4 renders=3` in `generic_feminine_model/`, then
-  `generic_masculine_model/restart.sh states=redone max=4 renders=3` - each
-  picks up whatever cache, pass or sheet is not there yet.
+  states=redone max=3 renders=2` in `generic_feminine_model/`, then
+  `generic_masculine_model/restart.sh states=redone max=3 renders=2` - each
+  picks up whatever cache, pass or sheet is not there yet. Two renders at a
+  time, not three: the hair styles' renders grow past 4 GB, and three of them
+  with a draw went over the container's ~13.4 GB, so the kernel kept killing
+  them (a killed render loses the state it was on).
 * **Branches.** This repository's default branch is
   `claude/dazzling-lamport-lq9qq6` (pull requests go there, not to a `main`);
   Larson's Game's is `main`. Start from the latest of both.
