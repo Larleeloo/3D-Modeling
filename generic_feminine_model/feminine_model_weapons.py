@@ -446,6 +446,15 @@ def build_crossbow(fr, grips, bolt, bolt_src):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     out = next((a for a in argv if a.endswith(".blend")), None)
+    # the weapon moves' second version (step 17, feminine_model_armed.py) moved the axe and the
+    # crossbow onto bones of their own and keyed every action in their frames;
+    # fitting the weapons to the fist again would leave those bones moving
+    # nothing, and the armed script cannot move the weapons back onto them
+    bones = [b for b in ("axe_haft", "xbow_stock") if b in bpy.data.objects[SA.ARM_NAME].data.bones]
+    if bones:
+        raise RuntimeError(
+            f"this working file has the weapon bones of step 17 ({', '.join(bones)}): "
+            "fit the weapons on a file from before it (git history), then run that step again")
     fr = W.Frames()
     grips, sk, ref, hands = W.posed_grip(fr)
     axe = build_axe(fr, grips)

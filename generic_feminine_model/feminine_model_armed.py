@@ -556,8 +556,9 @@ def check_weapon_bone(arm, bone, obj, children=()):
     if wrong:
         raise RuntimeError(
             "the weapon bones of an earlier run no longer carry the weapons (" + "; ".join(wrong) + "). "
-            "Was the weapons script run again after this one? Run this script on a working file from "
-            "before it, or from before the weapons script was run again")
+            "Was the weapons script run again after this one? To undo that, restore the working file from "
+            "before it; to keep the weapons as fitted now, take the working file from before this script "
+            "(git history), run the weapons script on it and then this script")
 
 
 def ensure_axe_haft(ctx):
