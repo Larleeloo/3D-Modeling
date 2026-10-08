@@ -1114,7 +1114,11 @@ def coverage(cache, holdouts, src, ic, folder, n_old, hand):
     return old_c, new_c
 
 
-SHARE_WEIGHT = 0.25        # matching: a whole item's worth of coverage against OKLab distance
+# matching: coverage overrules colour only where it changed grossly - a pose
+# shows a small item's parts in other proportions, so differences up to
+# SHARE_SLACK of the channel count for nothing, past it SHARE_WEIGHT an OKLab unit
+SHARE_SLACK = 0.25
+SHARE_WEIGHT = 0.5
 
 
 def match_materials(old_rgb, new_rgb, old_ch=None, new_ch=None, old_share=None, new_share=None, same=0):
@@ -1142,7 +1146,8 @@ def match_materials(old_rgb, new_rgb, old_ch=None, new_ch=None, old_share=None, 
             share = np.asarray(share, float)
             tot = {c: share[ch == c].sum() for c in set(ch.tolist())}
             return np.array([share[i] / tot[c] if tot[c] > 0 else 0.0 for i, c in enumerate(ch.tolist())])
-        cost = cost + SHARE_WEIGHT * np.abs(within(new_share, new_ch)[:, None] - within(old_share, old_ch)[None])
+        gap = np.abs(within(new_share, new_ch)[:, None] - within(old_share, old_ch)[None])
+        cost = cost + SHARE_WEIGHT * np.maximum(0.0, gap - SHARE_SLACK)
     perm = np.full(kn, -1)
     same = min(same, ko, kn)
     perm[:same] = np.arange(same)
