@@ -903,10 +903,12 @@ and its `variants.json` kept (the archived first version's, which the game
 colours both versions with) - so the untouched sheets, the archived first
 version and the new one all agree. The matching: hair's ten strand buckets
 are the same materials whatever their colours; anything else is matched
-within its colour channel (own, skin, fixed) on its colours (OKLab) and on how
-much of the item it covers (an eye's white is drawn in its iris's colour -
-only its coverage tells them apart); where a pose shows more materials than
-there were, the extra ones take the old labels nearest them.
+within its colour channel (own, skin, fixed) on its colours (OKLab) and,
+where that changed grossly, on how much of the item it covers - both counted
+as drawn, once per item and hand (an eye's white is drawn in its iris's
+colour, and the new poses light the iris differently: its coverage is what
+stays the same); where a pose shows more materials than there were, the
+extra ones take the old labels nearest them.
 
 ```bash
 blender -b generic_feminine_model.blend --python feminine_model_armed.py -- generic_feminine_model.blend

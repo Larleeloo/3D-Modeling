@@ -78,7 +78,8 @@ What it knows, learned the hard way:
   that already has sheets (in its `assets/animations_v1/` archive, asked
   first, or the game's folder) is drawn in the palette labels it has - the
   materials found now matched to the old ones (hair's strand buckets as they
-  are, the rest within their colour channel by colour and coverage) - and its
+  are, the rest within their colour channel by colour, and by coverage
+  where that changed grossly) - and its
   `variants.json` is kept as the archive's. Without it, states drawn again
   (the second version of the weapon moves, `states=redone`) would get labels
   sampled from new poses that the sheets not drawn again (the emotes, the
