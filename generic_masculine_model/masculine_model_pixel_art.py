@@ -75,6 +75,7 @@ a dark line (the lashes), and its colours are aimed at the iris.
 """
 
 import ast
+import itertools
 import json
 import os
 import sys
@@ -1061,9 +1062,9 @@ def archive_root(out_root):
 
 
 def existing_labels(folders):
-    """(label colours sRGB8 (L, 3), variants.json text) of an item folder's sheets
-    as they were drawn before - from the folder itself, or from its first
-    version's archive - or None if it has none."""
+    """(label colours sRGB8 (L, 3), variants.json text, the folder) of an item's
+    sheets as they were drawn before - from the first of `folders` that has
+    them - or None if none has."""
     for folder in folders:
         vj = os.path.join(folder, "variants.json")
         if not os.path.isdir(folder) or not os.path.exists(vj):
@@ -1076,38 +1077,100 @@ def existing_labels(folders):
                 pal = Image.open(os.path.join(folder, f)).getpalette()
                 rgb = np.array(pal[6:6 + 3 * n], np.uint8).reshape(-1, 3)
                 if len(rgb) == n:
-                    return rgb, text
+                    return rgb, text, folder
     return None
 
 
-def match_materials(old_rgb, new_rgb):
-    """For each of the newly found materials, the old material it is (labels
-    LABELS_PER_MAT a material: matched on their colours, in OKLab), and the worst
-    distance of a match - or None if the materials do not pair up."""
-    if len(old_rgb) != len(new_rgb):
-        return None
-    k = len(old_rgb) // LABELS_PER_MAT
-    o = srgb8_to_oklab(old_rgb).reshape(k, LABELS_PER_MAT, 3)
-    n = srgb8_to_oklab(new_rgb).reshape(k, LABELS_PER_MAT, 3)
-    cost = np.sqrt(((n[:, None] - o[None]) ** 2).sum(-1)).sum(-1)       # (new, old)
-    perm = [-1] * k
-    used = set()
-    for flat in np.argsort(cost, axis=None):
-        i, j = divmod(int(flat), k)
-        if perm[i] < 0 and j not in used:
-            perm[i] = j
-            used.add(j)
-    # a pass of pairwise swaps where they lower the total
-    better = True
-    while better:
-        better = False
-        for a in range(k):
-            for b in range(a + 1, k):
-                if cost[a, perm[b]] + cost[b, perm[a]] < cost[a, perm[a]] + cost[b, perm[b]] - 1e-9:
-                    perm[a], perm[b] = perm[b], perm[a]
-                    better = True
-    worst = max(float(cost[i, perm[i]]) / LABELS_PER_MAT for i in range(k))
-    return np.array(perm), worst
+def old_material_channels(variants_text):
+    """The channel (OWN, SKIN, FIXED) of each material of an item's variants.json."""
+    v = json.loads(variants_text)
+    of_label = {}
+    for name, c in v["channels"].items():
+        for lab in c["labels"]:
+            of_label[lab] = name
+    code = {n: c for c, n in CHANNEL_NAMES.items() if n}
+    return np.array([code.get(of_label.get(m * LABELS_PER_MAT), FIXED)
+                     for m in range(v["labels"] // LABELS_PER_MAT)])
+
+
+def sheet_shares(folder, samples, n_mats):
+    """How much of an item each material covers in its sheets of `samples`
+    ((state, elevation, direction): the views its materials are found from),
+    or None if the folder has none of them."""
+    count = np.zeros(n_mats)
+    for state, elev, direction in samples:
+        path = os.path.join(folder, f"{state}_{elev}_{direction}.png")
+        if os.path.exists(path):
+            idx = np.asarray(Image.open(path)).astype(np.int64) - 2       # 0 clear, 1 an empty frame
+            idx = idx[(idx >= 0) & (idx < n_mats * LABELS_PER_MAT)]
+            count += np.bincount(idx // LABELS_PER_MAT, minlength=n_mats)[:n_mats]
+    return count if count.sum() > 0 else None
+
+
+SHARE_WEIGHT = 0.25        # matching: a whole item's worth of coverage against OKLab distance
+
+
+def match_materials(old_rgb, new_rgb, old_ch=None, new_ch=None, old_share=None, new_share=None, same=0):
+    """For each of the newly found materials, the old material it is drawn as
+    (labels LABELS_PER_MAT a material), the worst colour distance of a match
+    (OKLab) and how many new materials had to share an old one.
+
+    A material is matched only within its channel (old_ch, new_ch: OWN, SKIN,
+    FIXED a material), on its colours and - where both are given - on how much
+    of the item it covers within that channel (the white of an eye has the
+    iris's colour; only its coverage tells them apart). The first `same`
+    materials are the same on both sides (hair's strand buckets). Each old
+    material takes at most one new one while there are enough; a pose that
+    shows more materials puts the extra ones into the old ones nearest them."""
+    ko, kn = len(old_rgb) // LABELS_PER_MAT, len(new_rgb) // LABELS_PER_MAT
+    o = srgb8_to_oklab(old_rgb).reshape(ko, LABELS_PER_MAT, 3)
+    n = srgb8_to_oklab(new_rgb).reshape(kn, LABELS_PER_MAT, 3)
+    colour = np.sqrt(((n[:, None] - o[None]) ** 2).sum(-1)).mean(-1)     # (new, old)
+    old_ch = np.zeros(ko, int) if old_ch is None else np.asarray(old_ch)
+    new_ch = np.zeros(kn, int) if new_ch is None else np.asarray(new_ch)
+    cost = colour.copy()
+    if old_share is not None and new_share is not None:
+        def within(share, ch):
+            share = np.asarray(share, float)
+            tot = {c: share[ch == c].sum() for c in set(ch.tolist())}
+            return np.array([share[i] / tot[c] if tot[c] > 0 else 0.0 for i, c in enumerate(ch.tolist())])
+        cost = cost + SHARE_WEIGHT * np.abs(within(new_share, new_ch)[:, None] - within(old_share, old_ch)[None])
+    perm = np.full(kn, -1)
+    same = min(same, ko, kn)
+    perm[:same] = np.arange(same)
+    for c in sorted(set(new_ch.tolist())):
+        ni = [i for i in range(same, kn) if new_ch[i] == c]
+        oj = [j for j in range(same, ko) if old_ch[j] == c]
+        if not ni:
+            continue
+        if not oj:
+            # a channel the item did not have: the nearest colour of any
+            for i in ni:
+                perm[i] = int(np.argmin(colour[i]))
+            continue
+        k = min(len(ni), len(oj))
+        best, best_cost = None, np.inf
+        if len(ni) <= 7 and len(oj) <= 7:
+            for news in itertools.combinations(ni, k):
+                for olds in itertools.permutations(oj, k):
+                    t = sum(cost[a, b] for a, b in zip(news, olds))
+                    if t < best_cost:
+                        best, best_cost = list(zip(news, olds)), t
+        else:
+            used, best = set(), []
+            for flat in np.argsort(cost[np.ix_(ni, oj)], axis=None):
+                a, b = divmod(int(flat), len(oj))
+                if ni[a] not in dict(best) and oj[b] not in used and len(best) < k:
+                    best.append((ni[a], oj[b]))
+                    used.add(oj[b])
+        for a, b in best:
+            perm[a] = b
+        for i in ni:
+            if perm[i] < 0:             # more materials than before: the nearest old one
+                perm[i] = oj[int(np.argmin(cost[i, oj]))]
+    shared = kn - len(set(perm.tolist()))
+    worst = max(float(colour[i, perm[i]]) for i in range(kn))
+    return perm, worst, shared
 
 
 def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, hands=("right", "left"),
@@ -1139,28 +1202,36 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
                 if pin is not None:
                     # an item drawn before keeps its labels: the new sheets are
                     # drawn with its existing palette and variants.json, the
-                    # materials found now matched to the ones it had
+                    # materials found now matched to the ones it had. The first
+                    # version's archive is asked first: the game colours both
+                    # versions with the item folder's variants.json, so it has to
+                    # stay the one the archived sheets were drawn for
                     folder = folders[key, n, hand]
-                    old = existing_labels([folder, os.path.join(pin, slot, os.path.basename(folder))])
+                    old = existing_labels([os.path.join(pin, slot, os.path.basename(folder)), folder])
                     if old is not None:
-                        m = match_materials(old[0], plte[src])
-                        if m is None:
-                            print(f"[pixel-art] {key}: {len(plte[src])} labels now, {len(old[0])} before - "
-                                  f"drawn with new labels", flush=True)
-                        else:
-                            pinned[key, n, hand] = (m[0], old[0])
-                            if m[1] > 0.08:
-                                print(f"[pixel-art] {key}: a material matched to its old label only "
-                                      f"{m[1]:.3f} apart (OKLab)", flush=True)
-                            if not os.path.exists(os.path.join(folder, "variants.json")):
-                                with open(os.path.join(folder, "variants.json"), "w") as fh:
-                                    fh.write(old[1])
-                            if not os.path.exists(os.path.join(folder, "profile.json")):
-                                with open(os.path.join(folder, "profile.json"), "w") as fh:
-                                    json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True,
-                                               **(profile or {})}, fh)
-                                    fh.write("\n")
-                            continue
+                        ic = colours[src]
+                        perm, worst, shared = match_materials(
+                            old[0], plte[src], old_material_channels(old[1]), ic.code // 4,
+                            sheet_shares(old[2], ic.samples(cache, src), len(old[0]) // LABELS_PER_MAT),
+                            ic.share, same=10 if ic.hair else 0)
+                        pinned[key, n, hand] = (perm, old[0])
+                        if len(plte[src]) != len(old[0]):
+                            print(f"[pixel-art] {key}: {len(plte[src]) // LABELS_PER_MAT} materials now, "
+                                  f"{len(old[0]) // LABELS_PER_MAT} before - drawn in the old ones"
+                                  + (f", {shared} sharing" if shared else ""), flush=True)
+                        if worst > 0.08:
+                            print(f"[pixel-art] {key}: a material matched to its old label only "
+                                  f"{worst:.3f} apart (OKLab)", flush=True)
+                        vj = os.path.join(folder, "variants.json")
+                        if not os.path.exists(vj) or open(vj).read() != old[1]:
+                            with open(vj, "w") as fh:
+                                fh.write(old[1])
+                        if not os.path.exists(os.path.join(folder, "profile.json")):
+                            with open(os.path.join(folder, "profile.json"), "w") as fh:
+                                json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True,
+                                           **(profile or {})}, fh)
+                                fh.write("\n")
+                        continue
                 with open(os.path.join(folders[key, n, hand], "profile.json"), "w") as fh:
                     json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True, **(profile or {})}, fh)
                     fh.write("\n")

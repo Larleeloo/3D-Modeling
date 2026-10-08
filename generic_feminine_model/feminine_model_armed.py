@@ -501,6 +501,7 @@ def ensure_weapon_bone(ctx, bone, obj, rest_frame, children=()):
     onto it and `children` (bones riding it) parented to it."""
     arm = ctx.arm
     if bone in arm.data.bones:
+        check_weapon_bone(arm, bone, obj, children)
         return False
     butt, axis, face, L = rest_frame(ctx)
     vl = bpy.context.view_layer
@@ -535,6 +536,28 @@ def ensure_weapon_bone(ctx, bone, obj, rest_frame, children=()):
     ctx.ref.sk = ctx.sk
     log(f"{obj} rides its own bone {bone} now (was {AXE_HAND})")
     return True
+
+
+def check_weapon_bone(arm, bone, obj, children=()):
+    """The weapon bone was made by an earlier run: make sure the weapon still
+    rides it. Running the weapons script again (step 16) re-skins the weapon to
+    the right fist and re-parents its children to it, and the bone made then
+    cannot simply be made again - every action's keys are in its frame - so
+    stop and say so rather than animate a bone that moves nothing."""
+    ob = bpy.data.objects[obj]
+    names = {g.name for g in ob.vertex_groups}
+    wrong = []
+    if bone not in names or AXE_HAND in names:
+        wrong.append(f"{obj} is skinned to {sorted(names)}, not to {bone} alone")
+    for c in children:
+        b = arm.data.bones.get(c)
+        if b is not None and (b.parent is None or b.parent.name != bone):
+            wrong.append(f"{c} is parented to {b.parent.name if b.parent else None}, not {bone}")
+    if wrong:
+        raise RuntimeError(
+            "the weapon bones of an earlier run no longer carry the weapons (" + "; ".join(wrong) + "). "
+            "Was the weapons script run again after this one? Run this script on a working file from "
+            "before it, or from before the weapons script was run again")
 
 
 def ensure_axe_haft(ctx):

@@ -74,13 +74,17 @@ What it knows, learned the hard way:
 * **The palette** is fixed: draws pass `palette=pixel_palette.json`. Without
   it the drawing builds a new palette from the items it sees, and the sheets
   drawn before would no longer match.
-* **Pinned labels.** Draws also pass `pin`: an item that already has sheets
-  (in the game's folder or in its `assets/animations_v1/` archive) is drawn
-  in the palette labels it has - the materials found now matched to the old
-  ones by colour - and its `variants.json` is left alone. Without it, states
-  drawn again (the second version of the weapon moves, `states=redone`) would
-  get labels sampled from new poses that the sheets not drawn again (the
-  emotes, the pick-ups, the parries) do not share.
+* **Pinned labels.** Every draw the scheduler starts passes `pin`: an item
+  that already has sheets (in its `assets/animations_v1/` archive, asked
+  first, or the game's folder) is drawn in the palette labels it has - the
+  materials found now matched to the old ones (hair's strand buckets as they
+  are, the rest within their colour channel by colour and coverage) - and its
+  `variants.json` is kept as the archive's. Without it, states drawn again
+  (the second version of the weapon moves, `states=redone`) would get labels
+  sampled from new poses that the sheets not drawn again (the emotes, the
+  pick-ups, the parries) and the archived first version do not share. To
+  give an item new labels on purpose, draw all its states with
+  `feminine_model_pixel_art.py` without `pin`.
 
 How long things take on four cores: the cloth of one 30-frame one-shot,
 five garments, ~10 min (the flannel shirt against the jeans is most of it;

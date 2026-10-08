@@ -865,7 +865,11 @@ springs, face poses and cloth):
   rigidly to the right fist, which made a sliding grip and a shouldered stock
   impossible on this rig's arms (shorter in proportion than a person's); their
   first versions get the bones keyed where the right fist held them, so they
-  render exactly as before;
+  render exactly as before. So this step comes after steps 10 and 16: running
+  them again writes the first version's moves back (run this one again after
+  them), and running `feminine_model_weapons.py` again skins the weapons to
+  the fist once more - which the bones made here cannot undo (every action is
+  keyed in their frames), so this script then stops and says so;
 * the face, the cape's swing and the springs are keyed as before.
 
 **A/B.** `feminine_model_keep_v1.py` (run by the armed script itself) copies
@@ -894,9 +898,15 @@ materials from its first six states (`ItemColours.SAMPLES`) - which are
 re-animated here - while its emotes', pick-ups' and the parries' sheets are
 not drawn again. So the new sheets are drawn **pinned** (`pin`): an item that
 has sheets already keeps its palette labels - the materials found now are
-matched to the old ones by colour (in OKLab), the new sheets written with the
-existing palette and `variants.json` left as it is - so the untouched sheets,
-the archived first version and the new one all agree.
+matched to the ones it had, the new sheets written with the existing palette
+and its `variants.json` kept (the archived first version's, which the game
+colours both versions with) - so the untouched sheets, the archived first
+version and the new one all agree. The matching: hair's ten strand buckets
+are the same materials whatever their colours; anything else is matched
+within its colour channel (own, skin, fixed) on its colours (OKLab) and on how
+much of the item it covers (an eye's white is drawn in its iris's colour -
+only its coverage tells them apart); where a pose shows more materials than
+there were, the extra ones take the old labels nearest them.
 
 ```bash
 blender -b generic_feminine_model.blend --python feminine_model_armed.py -- generic_feminine_model.blend
