@@ -6,6 +6,7 @@ Blender characters for a video game.
 |---|---|
 | [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 56 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the three weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the three weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
+| [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -904,3 +905,85 @@ python feminine_model_pixel_art.py /tmp/pixel_cache /path/to/Larsons-Game/assets
     palette=pixel_palette.json states=idle,axe_attack pin
 WORK=$HOME/pixel_work tools/restart.sh states=redone      # the lot: bakes, passes, drawing
 ```
+
+## The treasure chest (`items/ornate_treasure_chest/`)
+
+An ornate treasure chest for Larson's Game, at the character's scale (1.1 m
+wide, 0.8 m to the top of its lid): dark planks under gold straps, gold
+corner posts, rim and plinth on four ball feet, a stepped gold lock plate
+with a ruby and a keyhole, an amethyst on each front post, ring handles on
+its sides, a sapphire in a medallion on the arched lid, a row of glowing runes
+along the front - and inside, a velvet lining and a heap of gold coins with a
+ruby, an emerald and a sapphire on it.
+
+![All 24 views - side, 45 degrees and top, the eight directions - shut (above) and open (below),
+the smoke behind and in front as the game stacks them](items/ornate_treasure_chest/ornate_chest_views.png)
+
+![The four states from the 45-degree south-east view: idle, the lid opening (a rattle, thrown back past
+open, settling), standing open and lit, and the lid slamming shut](items/ornate_treasure_chest/ornate_chest_states.png)
+
+`ornate_chest_sprites.py` is the whole of it - the model is built by the
+script, so there is no `.blend` - in the same two steps as the character's
+pixel art:
+
+```bash
+blender -b --factory-startup --python items/ornate_treasure_chest/ornate_chest_sprites.py -- \
+    passes /tmp/chest_cache
+python items/ornate_treasure_chest/ornate_chest_sprites.py draw /tmp/chest_cache \
+    /path/to/Larsons-Game/assets/sprites/objects/ornate_chest [preview=chest_views.png] [views=middle_se]
+```
+
+(Blender's Python module works for the first step too: `pip install bpy`, then
+`python ornate_chest_sprites.py passes /tmp/chest_cache`.)
+
+1. **Passes** (Blender, about a minute on four cores): the chest is built from
+   boxes, arched prisms, discs, rings and ellipsoids - 86 parts, each its
+   own pass index, each with its material and whether it is inside the chest
+   (lit when it opens), on the lid, a gem or a rune - and rendered, with the
+   lid at every angle the animations use (30 of them), from the character's
+   camera: orthographic, 2.4 m across, aimed 0.6 m above the ground, from the
+   side, at 45 degrees and from above, for `s se e ne n nw w sw` (the way its
+   lock faces). Each render is data, not a picture - which part each pixel
+   shows, its depth and its camera-space normal - at 256 pixels, one sample,
+   reduced to 128 by the majority of each 2 x 2 block.
+2. **Draw** (numpy and Pillow, about three minutes): every frame drawn from
+   that data as pixel art in the character's style -
+   * **Cel shading** in four bands from one light at the upper left (the top
+     band only on metal and gems), each material its own ramp of five colours
+     (outline, shadow, mid, light, highlight).
+   * **Line art** on the chest's own pixels: round its silhouette, where it
+     passes in front of something well behind it, where wood meets a gold
+     fitting (the wood side darkened), and a seam under each plank.
+   * **Idle** (48 frames, looping): the runes pulse, a four-pointed glint runs
+     over the gems in turn.
+   * **Open** (20 frames): the lid rattles twice, is thrown back to 110
+     degrees and settles at 104 (an ease-out with overshoot); the inside
+     **lights up** as the lid clears the rim - the velvet and the coins
+     switch to warm lit ramps, a glow wells up out of the opening and shafts
+     of light rise from it, hidden behind whatever of the chest is in front of
+     them.
+   * **Opened** (48 frames, looping): standing open and lit, the shafts
+     flickering, sparkles on the coins, the runes bright.
+   * **Close** (16 frames): the lid falls faster and faster, bounces once,
+     and the light goes.
+   * **The smoke** (48 frames, looping - one turn round the chest): three
+     wisps winding round it at about 0.86 m, rising and falling, each a ribbon
+     of puffs that twists, billows (smaller puffs turning round it) and
+     breaks up towards its tail, melted into one body of smoke (a metaball
+     field), cel-shaded as a whole, thinner and more transparent at its edges,
+     with sparkles carried along in it. It is drawn into two layers: the puffs
+     farther than the chest's middle into `smoke_back` (the game draws it
+     under the chest) and the nearer ones into `smoke_front` (over it), so it
+     needs no holdout and plays on, without a jump, whatever the lid does;
+     the game tints it with the chest's light.
+   * **Sheets** are palette PNGs (partly transparent smoke and light kept as
+     palette alpha), frames left to right then top to bottom in a full grid,
+     an empty frame marked with one pixel of alpha 1/255 - the character's
+     sheet contract - with a `profile.json` (2.4 m, 0.6 m, 24 fps, pixel
+     art).
+
+The game reads them as an **object**: `assets/sprites/objects/ornate_chest/`
+with its layers `chest/`, `smoke_back/` and `smoke_front/` (see Larson's
+Game's `assets/sprites/README.md`, "Objects"). The drawing step is
+deterministic: run on the same cache it writes the same files.
+
