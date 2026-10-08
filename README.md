@@ -884,6 +884,10 @@ the slash and the spin, the axe at the low ready, its attack, heavy attack and
 crouched sweep; the bow carried in the hand, drawn to the mouth and loosed from
 the wide stance; the crossbow at the ready and shouldered; the bow at the run.*
 
+[![The same for the masculine model](generic_masculine_model/pixel_weapon_moves_ab.png)](generic_masculine_model/pixel_weapon_moves_ab.png)
+
+*The same frames on the masculine model (`masculine_model_armed.py`).*
+
 **Drawing again without changing a colour.** The pixel art samples each item's
 materials from its first six states (`ItemColours.SAMPLES`) - which are
 re-animated here - while its emotes', pick-ups' and the parries' sheets are

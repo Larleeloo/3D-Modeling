@@ -87,4 +87,6 @@ five garments, ~10 min (the flannel shirt against the jeans is most of it;
 a loop simulates four cycles); a render of one item, one state, 18 views,
 1–4 s a frame (the hair and the cloth the slow ones); a draw of one item,
 one state, both sizes and hands, ~20-40 s. The 50 new states took ~7 hours
-of cloth and ~1.5 days of renders and draws.
+of cloth and ~1.5 days of renders and draws; the 48 weapon moves drawn again
+(`states=redone`) ~5 hours of cloth and ~20-25 hours of renders and draws a
+body, two renders at a time.
