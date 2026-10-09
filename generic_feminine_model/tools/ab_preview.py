@@ -44,7 +44,7 @@ S = importlib.import_module(f"{PREFIX}_sprites")
 ST = importlib.import_module(f"{PREFIX}_states")
 SA = S.SA
 BASE = {S.BODY, "Body_Caps", "Briefs", "Bralette", "AnkleBoots"}
-STANCE_OBJECTS = {"sword": ["Sword", "RoundShield"], "axe": ["BattleAxe"],
+STANCE_OBJECTS = {"sword": ["Sword", "RoundShield"], "blade": ["Sword"], "axe": ["BattleAxe"],
                   "bow": ["Longbow", "BowString", "Arrow"], "crossbow": ["Crossbow", "Bolt"], "free": []}
 
 

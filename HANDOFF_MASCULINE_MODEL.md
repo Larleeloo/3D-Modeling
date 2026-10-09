@@ -47,7 +47,9 @@ to choose between the two bodies.
   body a character wears; the bodies of every folder listed together in the
   Wardrobe.
 * **The weapon moves' second version** (2026-10-06 to 10-08, the README's
-  step 17): the 48 states with a weapon in hand re-authored for both bodies
+  step 17): the 47 states with a weapon in hand re-authored for both bodies
+  (the axe's crouched sweep kept its first version, and the sword alone -
+  no shield - has 11 states of its own in the first version, `*_blade.py`)
   (`feminine_model_armed.py`, `masculine_model_armed.py`), the first kept as
   `Sprite_<State>_v1`, its caches in `cloth_cache_v1/` and its sheets in
   Larson's Game's `assets/animations_v1/` (F9 in the game switches between

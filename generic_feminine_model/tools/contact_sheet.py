@@ -64,7 +64,9 @@ def stack(n, state, view, f, outfit=OUTFIT):
     for slot in order:
         item = outfit.get(slot)
         if slot.startswith("carry"):
-            item = None if stance == "free" else item if stance == "sword" else ST.STANCE_ITEMS[stance].get(slot)
+            item = None if stance == "free" else item if stance == "sword" else \
+                (item if item and ST.renders(f"{slot}/{item}", state) else None) if stance == "blade" else \
+                ST.STANCE_ITEMS[stance].get(slot)
         if not item:
             continue
         fr = frame(slot, item, n, state, view, f)
