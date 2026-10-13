@@ -1,0 +1,379 @@
+{
+	"collarDefinition" : null,
+	"bodiceDefinition" : "8598082d09b0afa40bcae76dd6b2eb2e,Milkmaid Bodice",
+	"sleeveDefinition" : "18a5d31376d319a4ba8fd6d8da645b0a,Hecate Sleeve",
+	"skirtDefinition" : "9270d3ed83b232744a88deadf90ca262,Middle Panel Skirt",
+	"bodiceVariant" : 0,
+	"skirtVariant" : 0,
+	"collarVariant" : 0,
+	"sleeveVariant" : 0,
+	"mannequinDisplayColor" : "eed45779c815d8b85b4775bf0ecdaa5a,Beige",
+	"panelStates" : 
+	[
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.9406509,
+			"cutPos" : "0.1623131,-0.4300401,-0.008470587",
+			"cutRotation" : "0.0,0.0,-0.7109495,0.703243",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.8744812,
+			"cutPos" : "0.8728141,0.4105389,-0.006882353",
+			"cutRotation" : "0.0,0.0,-0.7126875,0.7014816",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.9024124,
+			"cutPos" : "1.5473019,0.4511546,-0.002117647",
+			"cutRotation" : "0.0,0.0,0.7120306,0.7021484",
+			"fabric" : "417d0b0e1d57701498dca013a52cd321,SilkViridianGreen",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.997673,
+			"cutPos" : "0.6335212,0.1122202,-0.006352941",
+			"cutRotation" : "0.0,0.0,-0.7063373,0.7078754",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.999939,
+			"cutPos" : "0.3753551,0.224463,-0.005823529",
+			"cutRotation" : "0.0,0.0,-0.7072517,0.7069618",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.9983902,
+			"cutPos" : "0.3850307,0.5750023,-0.007941176",
+			"cutRotation" : "0.0,0.0,-0.7077368,0.7064762",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.906105,
+			"cutPos" : "0.4010116,-0.2554122,-0.007411764",
+			"cutRotation" : "0.0,0.0,-0.7022443,0.7119361",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.9724655,
+			"cutPos" : "0.3878942,0.4091627,-0.004764705",
+			"cutRotation" : "0.0,0.0,0.7044789,0.7097249",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.9847412,
+			"cutPos" : "0.406198,-0.07951386,-0.005294117",
+			"cutRotation" : "0.0,0.0,0.7090578,0.7051504",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.9202194,
+			"cutPos" : "1.127084,0.02480916,-0.001588235",
+			"cutRotation" : "0.0,0.0,-0.7026243,-0.7115611",
+			"fabric" : "417d0b0e1d57701498dca013a52cd321,SilkViridianGreen",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.8381729,
+			"cutPos" : "0.4414754,0.01722161,-0.001058823",
+			"cutRotation" : "0.0,0.0,0.7134413,0.700715",
+			"fabric" : "417d0b0e1d57701498dca013a52cd321,SilkViridianGreen",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.9890289,
+			"cutPos" : "0.9922447,0.4852965,-0.01",
+			"cutRotation" : "0.0,0.0,0.7054505,-0.7087592",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.999527,
+			"cutPos" : "0.3032402,-0.4800844,-0.009",
+			"cutRotation" : "0.0,0.0,-0.7074575,0.7067559",
+			"fabric" : "5403fa6ff6c5f7d488e5c2885d46c68e,CottonPeonyRows",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.994873,
+			"cutPos" : "1.6903801,0.03914034,-0.002647059",
+			"cutRotation" : "0.0,0.0,0.7082415,0.7059702",
+			"fabric" : "417d0b0e1d57701498dca013a52cd321,SilkViridianGreen",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.9278412,
+			"cutPos" : "2.07791471,0.3544417,-0.003705882",
+			"cutRotation" : "0.0,0.0,0.7028468,0.7113412",
+			"fabric" : "417d0b0e1d57701498dca013a52cd321,SilkViridianGreen",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.9960098,
+			"cutPos" : "1.5139298,-0.4015665,-0.00317647",
+			"cutRotation" : "0.0,0.0,0.7061075,0.7081047",
+			"fabric" : "417d0b0e1d57701498dca013a52cd321,SilkViridianGreen",
+			"cutoutActive" : true
+		},
+		{
+			"hasBeenCut" : true,
+			"placedOnMannequin" : true,
+			"hasBeenStitched" : true,
+			"grainQuality" : 99.999939,
+			"cutPos" : "1.997236,-0.1421856,-0.01",
+			"cutRotation" : "0.0,0.0,0.7069791,0.7072344",
+			"fabric" : "417d0b0e1d57701498dca013a52cd321,SilkViridianGreen",
+			"cutoutActive" : true
+		}
+	],
+	"joinStates" : 
+	[
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 96.3444595
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 98.8722382
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 98.8722382
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 96.4647446
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		},
+		{
+			"hasBeenStitched" : true,
+			"accuracy" : 100.0
+		}
+	],
+	"accessoryStates" : 
+	[
+		{
+			"definition" : "59dcc0d05c687404085671422c74ffa7,Trim 1 Teal",
+			"placed" : true,
+			"placedPos" : "0.1685663,1.4288405,0.1048134",
+			"placedRot" : "0.2150536,-0.4345061,-0.1076563,-0.8679669",
+			"scale" : 1.0,
+			"surfaceNormal" : "0.7079701,0.4668735,0.5299127",
+			"normalOffset" : 0.0,
+			"nodes" : 
+			[
+				{
+					"Item1" : "0.0000000178943,0.000000006253215,-0.00000001184447",
+					"Item2" : "-0.00000008940697,0.0,0.9999999"
+				},
+				{
+					"Item1" : "-0.08866482,0.02144187,-0.0553363",
+					"Item2" : "-0.3912316,0.3966317,0.8304343"
+				},
+				{
+					"Item1" : "-0.1675673,0.07290033,-0.1492856",
+					"Item2" : "-0.5305468,0.4339536,0.7281514"
+				},
+				{
+					"Item1" : "-0.2024222,0.1249907,-0.2386499",
+					"Item2" : "-0.9186256,0.1239197,0.3751945"
+				}
+			],
+			"beadCount" : 0,
+			"heightOffset" : 0.0,
+			"widthOffset" : -0.6751953,
+			"tiltAngleOffset" : 0.0,
+			"pivotOffset" : 0.0
+		},
+		{
+			"definition" : "9d530a2139da69e45997adb269084fc9,Silk Flower C Teal",
+			"placed" : true,
+			"placedPos" : "0.1732335,1.4304085,0.1001024",
+			"placedRot" : "0.2043463,-0.3398902,-0.07591973,-0.9148515",
+			"scale" : 0.450057,
+			"surfaceNormal" : "0.6454153,0.1512423,0.748709",
+			"normalOffset" : 0.0,
+			"nodes" : 
+			[
+				
+			],
+			"beadCount" : 0,
+			"heightOffset" : 0.0,
+			"widthOffset" : 0.0,
+			"tiltAngleOffset" : 0.0,
+			"pivotOffset" : 0.0
+		},
+		{
+			"definition" : "9d530a2139da69e45997adb269084fc9,Silk Flower C Teal",
+			"placed" : true,
+			"placedPos" : "-0.1696322,1.4283242,0.1036803",
+			"placedRot" : "-0.2742431,-0.3647337,-0.1555669,0.8761045",
+			"scale" : 0.450057,
+			"surfaceNormal" : "-0.704729,0.4664425,0.5345923",
+			"normalOffset" : 0.0,
+			"nodes" : 
+			[
+				
+			],
+			"beadCount" : 0,
+			"heightOffset" : 0.0,
+			"widthOffset" : 0.0,
+			"tiltAngleOffset" : 0.0,
+			"pivotOffset" : 0.0
+		}
+	],
+	"measurements" : 
+	{
+		"bust" : 0.7466953,
+		"waist" : 0.6008399,
+		"hips" : 0.7206202
+	},
+	"sewingComplete" : true,
+	"finished" : true
+}
