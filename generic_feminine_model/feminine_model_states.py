@@ -10,9 +10,10 @@ A state is
   frames    its length at 30 fps
   loops     whether it repeats (otherwise it plays once and holds its last frame)
   stance    the weapon it is played with: "sword" (the wardrobe's own carry
-            items - the sword and shield), "axe" (the two-handed battle axe),
-            "bow" or "crossbow"; "free" - the hands are empty, nothing carried
-            is drawn (the emotes and the pick-ups)
+            items - the sword and shield), "blade" (the wardrobe's own with no
+            shield: the sword alone), "axe" (the two-handed battle axe), "bow"
+            or "crossbow"; "free" - the hands are empty, nothing carried is
+            drawn (the emotes and the pick-ups)
   speed     metres per second the game moves the character at while it plays
             (locomotion), else 0
   fallback  the state the game shows instead where a character has no sheet
@@ -90,10 +91,33 @@ TABLE = [
     ("axe_jump", 27, False, "axe", 0.0, "jump"),
     ("bow_jump", 27, False, "bow", 0.0, "jump"),
     ("crossbow_jump", 27, False, "crossbow", 0.0, "jump"),
+    # --- the sword alone, no shield: the first version of the sword stance's
+    # moves (their second version holds the shield up), kept as states of their
+    # own - each action a copy of Sprite_<State>_v1 (feminine_model_blade.py)
+    ("blade_idle", 60, True, "blade", 0.0, "idle"),
+    ("blade_walk", 28, True, "blade", 1.7, "walk"),
+    ("blade_run", 20, True, "blade", 4.2, "run"),
+    ("blade_sprint", 16, True, "blade", 7.0, "sprint"),
+    ("blade_jump", 27, False, "blade", 0.0, "jump"),
+    ("blade_attack", 18, False, "blade", 0.0, "attack"),
+    ("blade_crouch_idle", 48, True, "blade", 0.0, "crouch_idle"),
+    ("blade_crouch_walk", 32, True, "blade", 0.9, "crouch_walk"),
+    ("blade_crouch_walk_fast", 24, True, "blade", 1.8, "crouch_walk_fast"),
+    ("blade_spin_attack", 24, False, "blade", 0.0, "spin_attack"),
+    ("blade_parry", 18, False, "blade", 0.0, "parry"),
 ]
 
 FIRST_SIX = [r[0] for r in TABLE[:6]]
 NEW = [r[0] for r in TABLE[6:]]
+# The states re-authored by feminine_model_armed.py (the second version of every
+# state with a weapon in hand - all but the bow's and the crossbow's parries and
+# the axe's crouched sweep, whose first version was liked better, and the sword
+# alone's, which are the first version); their first versions are kept as
+# Sprite_<State>_v1 (feminine_model_keep_v1.py)
+KEPT_FIRST = ("bow_parry", "crossbow_parry", "axe_crouch_attack")
+REDONE = [r[0] for r in TABLE if r[3] not in ("free", "blade") and r[0] not in KEPT_FIRST]
+# The sword alone's states: the first version of these sword-stance states
+BLADE = {r[0]: r[0][len("blade_"):] for r in TABLE if r[3] == "blade"}
 STATE = {r[0]: dict(frames=r[1], loops=r[2], stance=r[3], speed=r[4], fallback=r[5]) for r in TABLE}
 
 # which carried items each stance draws (slot -> item); "sword" draws the wardrobe's own
@@ -137,10 +161,11 @@ def timeline():
 
 def items_for(stance):
     """The carried items a stance's states are rendered for (slot/item keys),
-    None for the wardrobe's own (the sword stance's every carried item)."""
+    None for the wardrobe's own (the sword stance's every carried item - the
+    sword alone's, every one but the shields)."""
     if stance == "free":
         return []
-    if stance == "sword":
+    if stance in ("sword", "blade"):
         return None
     return [f"{slot}/{item}" for slot, item in STANCE_ITEMS[stance].items()]
 
@@ -149,10 +174,13 @@ def renders(key, state):
     """Whether item `key` (slot/item) is drawn in `state`: whatever is worn in
     every state; a carried item only in its stance's states - a stance's weapon
     in that stance's, the wardrobe's own (the sword, the shield) in the sword
-    stance's - and nothing carried in the free states'."""
+    stance's, and in the sword alone's but for the shields - and nothing
+    carried in the free states'."""
     slot, item = key.split("/", 1)
     if slot not in ("carry_left", "carry_right"):
         return True
     stance = STATE[state]["stance"]
     own = next((s for s, m in STANCE_ITEMS.items() if m.get(slot) == item), None)
+    if own is None and stance == "blade":
+        return not item.endswith("shield")
     return stance == (own or "sword")

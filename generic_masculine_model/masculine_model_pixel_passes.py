@@ -575,6 +575,15 @@ def main():
     # each render's passes go through a file: in memory where there is a RAM disk
     tmp_dir = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else cache
     tmp = os.path.join(tmp_dir, f"_render_{os.getpid()}.exr")
+    # a render killed for memory leaves its file behind, and on the RAM disk it
+    # holds memory (~150 MB) until it is deleted: clear those of dead processes
+    for f in os.listdir(tmp_dir):
+        pid = f[len("_render_"):-len(".exr")]
+        if f.startswith("_render_") and f.endswith(".exr") and pid.isdigit() and not os.path.exists(f"/proc/{pid}"):
+            try:
+                os.remove(os.path.join(tmp_dir, f))
+            except OSError:
+                pass
     os.makedirs(cache, exist_ok=True)
     tiled = None
     for key in keys:

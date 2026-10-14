@@ -17,7 +17,8 @@ Run with the bpy module's Python (it imports the model's scripts):
 or tools/restart.sh [states=...], which starts whichever of the bakes and the
 scheduler is not running - the thing to run after a restart.
 
-  states=   the states to make (default: every state in feminine_model_states.TABLE)
+  states=   the states to make (default: every state in feminine_model_states.TABLE;
+            redone: feminine_model_states.REDONE, the re-authored ones)
   items=    slot/item keys, slots or item names (default: every item of feminine_model_sprites.ITEMS)
   max=      heavy processes at once (renders, draws and bakes all count)
   renders=  renders at once (they grow to about 4 GB each; the rest of max goes to draws)
@@ -83,6 +84,8 @@ def log(*a):
 def options(argv):
     o = dict(a.split("=", 1) for a in argv if "=" in a)
     states = o["states"].split(",") if "states" in o else [r[0] for r in ST.TABLE]
+    if states == ["redone"]:
+        states = list(ST.REDONE)
     want = o["items"].split(",") if "items" in o else None
     keys = [k for k in S.ITEMS if want is None or k in want or k.split("/")[0] in want or k.split("/")[1] in want]
     # what the others are cut against first, then their twins, then the rest
@@ -248,7 +251,7 @@ def run(argv):
             todo = {st for k in items for st in sheets_missing(k, states)}
             sts = ",".join(s for s in states if s in todo)
             cmd = [BPY, os.path.join(MODEL, f"{PREFIX}_pixel_art.py"), CACHE, GAME, f"items={','.join(items)}",
-                   f"states={sts}", f"palette={os.path.join(MODEL, 'pixel_palette.json')}"]
+                   f"states={sts}", f"palette={os.path.join(MODEL, 'pixel_palette.json')}", "pin"]
             out = open(os.path.join(WORK, "logs", "draw", name + ".log"), "w")
         else:
             sts = ",".join(s for s in states if any(ST.renders(k, s) for k in items))

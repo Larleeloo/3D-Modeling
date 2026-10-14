@@ -46,6 +46,23 @@ to choose between the two bodies.
   (`assets/sprites_masculine/`, `assets/closeups_masculine/`), chosen by the
   body a character wears; the bodies of every folder listed together in the
   Wardrobe.
+* **The weapon moves' second version** (2026-10-06 to 10-08, the README's
+  step 17): the 47 states with a weapon in hand re-authored for both bodies
+  (the axe's crouched sweep kept its first version, and the sword alone -
+  no shield - has 11 states of its own in the first version, `*_blade.py`)
+  (`feminine_model_armed.py`, `masculine_model_armed.py`), the first kept as
+  `Sprite_<State>_v1`, its caches in `cloth_cache_v1/` and its sheets in
+  Larson's Game's `assets/animations_v1/` (F9 in the game switches between
+  the two). **All of it is drawn**: both bodies' 240 caches baked and all
+  55 items of each drawn in the new moves (459,072 sheets, each beside
+  its kept first version). To make them again, run `WORK=$HOME/pixel_work_fem
+  tools/restart.sh states=redone max=3 renders=2` in
+  `generic_feminine_model/`, then `generic_masculine_model/restart.sh
+  states=redone max=3 renders=2` - each picks up whatever cache, pass or
+  sheet is not there, so run it again after a container restart. Two renders
+  at a time, not three: the hair styles' renders grow past 4 GB, and three of
+  them with a draw went over the container's ~13.4 GB, so the kernel kept
+  killing them (a killed render loses the state it was on).
 * **Branches.** This repository's default branch is
   `claude/dazzling-lamport-lq9qq6` (pull requests go there, not to a `main`);
   Larson's Game's is `main`. Start from the latest of both.

@@ -14,6 +14,8 @@ module, with numpy and Pillow; there is no `blender` binary, and the system
 | `pipeline.py status / bake / run` | the cloth bakes and every item's passes and drawing, unattended and resumable (see below) |
 | `restart.sh [states=...]` | starts whichever of the bakes and the scheduler is not running, detached - run it after every container restart |
 | `contact_sheet.py OUT SIZE CELLS` | stacks the drawn sheets of an outfit (Larson's Game's `config/wardrobe.json` by default) in the game's draw order: a state as the game will show it, or a picture for the docs |
+| `ab_preview.py OUT [states=] [versions=v1,new] [views=] [zoom=] ...` | close-up Cycles contact sheets (`.png`) or side-by-side videos (`.mp4`, `.gif`) of states - with `versions=v1,new` a state's first version (`Sprite_<State>_v1`) beside its second, to compare; run through `run_in_blender.sh` |
+| `armed_preview.py OUT states=... [as ab_preview]` | authors states with `<prefix>_armed.py` into the open file without saving it, then previews them: the loop for tuning a move |
 
 ```bash
 T=generic_feminine_model/tools
@@ -72,10 +74,24 @@ What it knows, learned the hard way:
 * **The palette** is fixed: draws pass `palette=pixel_palette.json`. Without
   it the drawing builds a new palette from the items it sees, and the sheets
   drawn before would no longer match.
+* **Pinned labels.** Every draw the scheduler starts passes `pin`: an item
+  that already has sheets (in its `assets/animations_v1/` archive, asked
+  first, or the game's folder) is drawn in the palette labels it has - the
+  materials found now matched to the old ones (hair's strand buckets as they
+  are, the rest within their colour channel by colour, and by coverage
+  where that changed grossly) - and its
+  `variants.json` is kept as the archive's. Without it, states drawn again
+  (the second version of the weapon moves, `states=redone`) would get labels
+  sampled from new poses that the sheets not drawn again (the emotes, the
+  pick-ups, the parries) and the archived first version do not share. To
+  give an item new labels on purpose, draw all its states with
+  `feminine_model_pixel_art.py` without `pin`.
 
 How long things take on four cores: the cloth of one 30-frame one-shot,
 five garments, ~10 min (the flannel shirt against the jeans is most of it;
 a loop simulates four cycles); a render of one item, one state, 18 views,
 1–4 s a frame (the hair and the cloth the slow ones); a draw of one item,
 one state, both sizes and hands, ~20-40 s. The 50 new states took ~7 hours
-of cloth and ~1.5 days of renders and draws.
+of cloth and ~1.5 days of renders and draws; the 47-48 weapon moves drawn again
+(`states=redone`) ~5 hours of cloth and ~20-25 hours of renders and draws a
+body, two renders at a time.

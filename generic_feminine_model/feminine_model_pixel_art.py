@@ -75,6 +75,7 @@ a dark line (the lashes), and its colours are aimed at the iris.
 """
 
 import ast
+import itertools
 import json
 import os
 import sys
@@ -1041,12 +1042,160 @@ def twin(key, keys):
     return key
 
 
+def archive_root(out_root):
+    """Where the game keeps the first version of the sheets of the re-authored
+    states (Larson's Game's assets/animations_v1/<sprites folder>/)."""
+    out_root = os.path.normpath(out_root)
+    return os.path.join(os.path.dirname(out_root), "animations_v1", os.path.basename(out_root))
+
+
+def existing_labels(folders):
+    """(label colours sRGB8 (L, 3), variants.json text, the folder) of an item's
+    sheets as they were drawn before - from the first of `folders` that has
+    them - or None if none has."""
+    for folder in folders:
+        vj = os.path.join(folder, "variants.json")
+        if not os.path.isdir(folder) or not os.path.exists(vj):
+            continue
+        with open(vj) as fh:
+            text = fh.read()
+        n = json.loads(text)["labels"]
+        for f in sorted(os.listdir(folder)):
+            if f.endswith(".png"):
+                pal = Image.open(os.path.join(folder, f)).getpalette()
+                rgb = np.array(pal[6:6 + 3 * n], np.uint8).reshape(-1, 3)
+                if len(rgb) == n:
+                    return rgb, text, folder
+    return None
+
+
+def old_material_channels(variants_text):
+    """The channel (OWN, SKIN, FIXED) of each material of an item's variants.json."""
+    v = json.loads(variants_text)
+    of_label = {}
+    for name, c in v["channels"].items():
+        for lab in c["labels"]:
+            of_label[lab] = name
+    code = {n: c for c, n in CHANNEL_NAMES.items() if n}
+    return np.array([code.get(of_label.get(m * LABELS_PER_MAT), FIXED)
+                     for m in range(v["labels"] // LABELS_PER_MAT)])
+
+
+def palette_labels(path, n_labels):
+    """The label colours (sRGB8 (L, 3)) a sheet was drawn in, or None."""
+    pal = Image.open(path).getpalette() or []
+    rgb = np.array(pal[6:6 + 3 * n_labels], np.uint8).reshape(-1, 3)
+    return rgb if len(rgb) == n_labels else None
+
+
+def coverage(cache, holdouts, src, ic, folder, n_old, hand):
+    """How much of the item each material covers - (old, new) pixel counts per
+    material, or (None, None): measured alike on both sides, as drawn at the
+    full size in the views the materials are found from (ItemColours.samples),
+    the old in the sheets of `folder` (an archive folder at SUMMARY size, of
+    the hand's), the new drawn now from `ic`."""
+    n_new = len(ic.mats)
+    old_c, new_c = np.zeros(n_old), np.zeros(n_new)
+    for state, elev, d in ic.samples(cache, src):
+        direction = d if hand == "right" else MIRROR[d]
+        path = os.path.join(folder, f"{state}_{elev}_{direction}.png")
+        if not os.path.exists(path):
+            continue
+        sheet = Sheet(cache, holdouts, state, elev, direction, SUMMARY, mirror=hand == "left")
+        if sheet.own(src) is None:
+            continue
+        idx = sheet.draw(src, ic)
+        new_c += np.bincount((idx[idx >= 0] // LABELS_PER_MAT).ravel(), minlength=n_new)[:n_new]
+        o = np.asarray(Image.open(path)).astype(np.int64) - 2            # 0 clear, 1 an empty frame
+        o = o[(o >= 0) & (o < n_old * LABELS_PER_MAT)] // LABELS_PER_MAT
+        old_c += np.bincount(o.ravel(), minlength=n_old)[:n_old]
+    if old_c.sum() == 0 or new_c.sum() == 0:
+        return None, None
+    return old_c, new_c
+
+
+# matching: coverage overrules colour only where it changed grossly - a pose
+# shows a small item's parts in other proportions, so differences up to
+# SHARE_SLACK of the channel count for nothing, past it SHARE_WEIGHT an OKLab unit
+SHARE_SLACK = 0.25
+SHARE_WEIGHT = 0.5
+
+
+def match_materials(old_rgb, new_rgb, old_ch=None, new_ch=None, old_share=None, new_share=None, same=0):
+    """For each of the newly found materials, the old material it is drawn as
+    (labels LABELS_PER_MAT a material), the worst colour distance of a match
+    (OKLab) and how many new materials had to share an old one.
+
+    A material is matched only within its channel (old_ch, new_ch: OWN, SKIN,
+    FIXED a material), on its colours and - where both are given, measured
+    alike (coverage()) - on how much of the item it covers within that channel
+    (an eye's white is drawn in its iris's colour, and the new poses light the
+    iris differently: its coverage is what stays the same). The first `same`
+    materials are the same on both sides (hair's strand buckets). Each old
+    material takes at most one new one while there are enough; a pose that
+    shows more materials puts the extra ones into the old ones nearest them."""
+    ko, kn = len(old_rgb) // LABELS_PER_MAT, len(new_rgb) // LABELS_PER_MAT
+    o = srgb8_to_oklab(old_rgb).reshape(ko, LABELS_PER_MAT, 3)
+    n = srgb8_to_oklab(new_rgb).reshape(kn, LABELS_PER_MAT, 3)
+    colour = np.sqrt(((n[:, None] - o[None]) ** 2).sum(-1)).mean(-1)     # (new, old)
+    old_ch = np.zeros(ko, int) if old_ch is None else np.asarray(old_ch)
+    new_ch = np.zeros(kn, int) if new_ch is None else np.asarray(new_ch)
+    cost = colour.copy()
+    if old_share is not None and new_share is not None:
+        def within(share, ch):
+            share = np.asarray(share, float)
+            tot = {c: share[ch == c].sum() for c in set(ch.tolist())}
+            return np.array([share[i] / tot[c] if tot[c] > 0 else 0.0 for i, c in enumerate(ch.tolist())])
+        gap = np.abs(within(new_share, new_ch)[:, None] - within(old_share, old_ch)[None])
+        cost = cost + SHARE_WEIGHT * np.maximum(0.0, gap - SHARE_SLACK)
+    perm = np.full(kn, -1)
+    same = min(same, ko, kn)
+    perm[:same] = np.arange(same)
+    for c in sorted(set(new_ch.tolist())):
+        ni = [i for i in range(same, kn) if new_ch[i] == c]
+        oj = [j for j in range(same, ko) if old_ch[j] == c]
+        if not ni:
+            continue
+        if not oj:
+            # a channel the item did not have: the nearest colour of any
+            for i in ni:
+                perm[i] = int(np.argmin(colour[i]))
+            continue
+        k = min(len(ni), len(oj))
+        best, best_cost = None, np.inf
+        if len(ni) <= 7 and len(oj) <= 7:
+            for news in itertools.combinations(ni, k):
+                for olds in itertools.permutations(oj, k):
+                    t = sum(cost[a, b] for a, b in zip(news, olds))
+                    if t < best_cost:
+                        best, best_cost = list(zip(news, olds)), t
+        else:
+            used, best = set(), []
+            for flat in np.argsort(cost[np.ix_(ni, oj)], axis=None):
+                a, b = divmod(int(flat), len(oj))
+                if ni[a] not in dict(best) and oj[b] not in used and len(best) < k:
+                    best.append((ni[a], oj[b]))
+                    used.add(oj[b])
+        for a, b in best:
+            perm[a] = b
+        for i in ni:
+            if perm[i] < 0:             # more materials than before: the nearest old one
+                perm[i] = oj[int(np.argmin(cost[i, oj]))]
+    shared = kn - len(set(perm.tolist()))
+    drawn = [i for i in range(kn) if new_share is None or new_share[i] > 0]
+    worst = max((float(colour[i, perm[i]]) for i in drawn), default=0.0)
+    return perm, worst, shared
+
+
 def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, hands=("right", "left"),
-                 all_keys=None, views=None, profile=None, plan=None):
+                 all_keys=None, views=None, profile=None, plan=None, pin=None):
     """Write every sheet of every item in keys, at every size, for both hands
     (views: (elevation, direction) pairs, all 24 by default; profile: more
     profile.json fields, for framing other than the sprites'; plan: {key:
-    [states]} where the items do not all draw the same ones)."""
+    [states]} where the items do not all draw the same ones; pin: the archive
+    of the items' first sheets - an item that has sheets already, there or in
+    out_root, is drawn in the labels and colours it has, so its other sheets
+    and its first version's stay right with its variants.json)."""
     views = views or [(e, d) for e in ELEVATIONS for d in DIRECTIONS]
     plan = plan or {k: list(states) for k in keys}
     states = [s for s in STATES if any(s in v for v in plan.values())] + \
@@ -1056,6 +1205,8 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
     colours = {k: ItemColours(cache, k) for k in sorted(need)}
     plte = {k: ic.default_palette(pal) for k, ic in colours.items()}
     folders = {}
+    pinned = {}
+    matched = {}
     for n in sizes:
         for hand in hands:
             for key in keys:
@@ -1063,6 +1214,63 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
                 slot, item = key.split("/")
                 folders[key, n, hand] = os.path.join(out_root, slot, item + SUFFIX[n] + HAND_SUFFIX[hand])
                 os.makedirs(folders[key, n, hand], exist_ok=True)
+                if pin is not None:
+                    # an item drawn before keeps its labels: the new sheets are
+                    # drawn with its existing palette and variants.json, the
+                    # materials found now matched to the ones it had. The first
+                    # version's archive is asked first: the game colours both
+                    # versions with the item folder's variants.json, so it has to
+                    # stay the one the archived sheets were drawn for
+                    folder = folders[key, n, hand]
+                    arch = os.path.join(pin, slot, os.path.basename(folder))
+                    old = existing_labels([arch, folder])
+                    if old is not None and old[2] == arch and os.path.isdir(folder):
+                        # the folder's sheets not drawn now must be in the archive's
+                        # labels; if they are not, the archive is out of date (the
+                        # item was given new labels since): keep the folder's
+                        here = next((f for f in sorted(os.listdir(folder)) if f.endswith(".png")
+                                     and f[:-4].rsplit("_", 2)[0] not in plan[key]), None)
+                        sheet = os.path.join(folder, here) if here else None
+                        if sheet and os.path.exists(os.path.join(folder, "variants.json")) and \
+                                not np.array_equal(palette_labels(sheet, len(old[0])), old[0]):
+                            with open(os.path.join(folder, "variants.json")) as fh:
+                                text = fh.read()
+                            rgb = palette_labels(sheet, json.loads(text)["labels"])
+                            if rgb is not None:
+                                print(f"[pixel-art] {key}: its sheets are not in its archive's labels - "
+                                      f"drawn in the folder's", flush=True)
+                                old = (rgb, text, folder)
+                    if old is not None:
+                        ic = colours[src]
+                        if (src, hand, old[0].tobytes()) not in matched:
+                            # once for the item and hand, at full size: every size the same
+                            full = os.path.join(os.path.dirname(old[2]),
+                                                item + SUFFIX[SUMMARY] + HAND_SUFFIX[hand])
+                            cov = coverage(cache, holdouts, src, ic, full if os.path.isdir(full) else old[2],
+                                           len(old[0]) // LABELS_PER_MAT, hand)
+                            matched[src, hand, old[0].tobytes()] = match_materials(
+                                old[0], plte[src], old_material_channels(old[1]), ic.code // 4, cov[0], cov[1],
+                                same=10 if ic.hair else 0)
+                            perm, worst, shared = matched[src, hand, old[0].tobytes()]
+                            if len(plte[src]) != len(old[0]) or shared:
+                                print(f"[pixel-art] {key} ({hand}): {len(plte[src]) // LABELS_PER_MAT} materials "
+                                      f"now, {len(old[0]) // LABELS_PER_MAT} before - drawn in the old ones"
+                                      + (f", {shared} sharing" if shared else ""), flush=True)
+                            if worst > 0.08:
+                                print(f"[pixel-art] {key} ({hand}): a material matched to its old label only "
+                                      f"{worst:.3f} apart (OKLab)", flush=True)
+                        perm = matched[src, hand, old[0].tobytes()][0]
+                        pinned[key, n, hand] = (perm, old[0])
+                        vj = os.path.join(folder, "variants.json")
+                        if not os.path.exists(vj) or open(vj).read() != old[1]:
+                            with open(vj, "w") as fh:
+                                fh.write(old[1])
+                        if not os.path.exists(os.path.join(folder, "profile.json")):
+                            with open(os.path.join(folder, "profile.json"), "w") as fh:
+                                json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True,
+                                           **(profile or {})}, fh)
+                                fh.write("\n")
+                        continue
                 with open(os.path.join(folders[key, n, hand], "profile.json"), "w") as fh:
                     json.dump({"frameWidth": n, "frameHeight": n, "pixelArt": True, **(profile or {})}, fh)
                     fh.write("\n")
@@ -1086,7 +1294,16 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
                                   loaded=loaded)
                     for key in drawn:
                         src = key if hand == "right" else twin(key, all_keys)
-                        im = sheet_image(sheet.draw(src, colours[src]), n, plte[src])
+                        idx = sheet.draw(src, colours[src])
+                        pin_ = pinned.get((key, n, hand))
+                        if pin_ is not None:
+                            perm, old_rgb = pin_
+                            m = np.where(idx >= 0, idx // LABELS_PER_MAT, 0)
+                            idx = np.where(idx >= 0, perm[m] * LABELS_PER_MAT + idx % LABELS_PER_MAT,
+                                           -1).astype(np.int16)
+                            im = sheet_image(idx, n, old_rgb)
+                        else:
+                            im = sheet_image(idx, n, plte[src])
                         im.save(os.path.join(folders[key, n, hand], f"{state}_{elev}_{direction}.png"),
                                 optimize=True, transparency=im.info["transparency"])
         print(f"[pixel-art] {state}: {len(drawn)} items, sizes {sizes}, hands {hands}", flush=True)
@@ -1169,8 +1386,9 @@ def main():
     views = [tuple(v) for v in framing["views"]] if framing else None
     profile = {"frameWorldSize": framing["frameWorldSize"], "pivotHeight": framing["pivotHeight"]} \
         if framing else None
+    pin = archive_root(out_root) if ("pin" in sys.argv[3:] or "pin" in opts) and not framing else None
     render_items(cache, out_root, todo, sizes, pal, holdouts, states, hands, all_keys=ready,
-                 views=views, profile=profile, plan=plan)
+                 views=views, profile=profile, plan=plan, pin=pin)
 
 
 if __name__ == "__main__":
