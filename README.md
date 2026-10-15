@@ -4,7 +4,7 @@ Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 67 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the three weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 80 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump, and the magic crystal staff's ([step 18](#the-crystal-staff-step-18)) - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the four weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the three weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 
@@ -82,6 +82,7 @@ only need what Blender ships with. In order:
 | 15 | `feminine_model_conversation.py`, then `feminine_model_cloth_bake.py`, `feminine_model_pixel_passes.py ... closeup` and `feminine_model_pixel_art.py` | edits that file: five looping conversation clips (`listen`, `talk`, `explain`, `laugh`, `surprise`) for cutscenes; then their cloth, and every item that shows in a waist-up close-up drawn as close-up pixel-art layers into Larson's Game's `assets/closeups/` - see [Cutscene close-ups](#cutscene-close-ups-step-15) |
 | 16 | `feminine_model_weapons.py`, `feminine_model_moves.py`, then steps 12 and 14 | edits that file (`feminine_model_moves.py` can be rerun - then step 17 again for the states it re-authors; the weapons script only on a file from before step 17, which it checks; `states=axe_walk` re-authors only those): the battle axe, longbow and crossbow from [`items/`](items/) fitted to the hands, and the 50 sprite states after the first six - crouching, pick-ups, emotes, the sword-and-shield moves and the three weapons' stances (their table is `feminine_model_states.py`); then their cloth and their pixel art - see [More states and the weapons](#more-states-and-the-weapons-step-16) |
 | 17 | `feminine_model_keep_v1.py`, `feminine_model_armed.py`, then steps 12 and 14 (`pin`) | edits that file (can be rerun; `states=axe_attack` re-authors only those): **the second version of every state with a weapon in hand** - the first six and the sword's, the axe's, the bow's and the crossbow's (all but the bow's and the crossbow's parries and the axe's crouched sweep), 47 states - re-authored after how people who are good with these weapons move; the first versions kept as `Sprite_<State>_v1` for A/B comparisons; the axe and the crossbow on bones of their own; then `feminine_model_blade.py`: the sword alone's 11 states (`blade_*`, no shield: the first version of the sword stance's moves) and the axe's crouched sweep back to its first version - see [The weapon moves, second version](#the-weapon-moves-second-version-step-17) |
+| 18 | `feminine_model_staff.py`, then steps 12 and 14 | edits that file (can be rerun; `states=staff_walk` re-authors only those): the magic crystal staff fitted to the right fist on its own bone and its 13 states - carried, used as a walking stick on the walk, a cast, a slam, a spin, a low sweep, a parry and a block - then their cloth and pixel art - see [The crystal staff](#the-crystal-staff-step-18) |
 
 [`generic_feminine_model/tools/`](generic_feminine_model/tools/) has the helpers for the long runs: a
 runner for the scripts, quick previews of states, the unattended, resumable cloth / passes / drawing
@@ -930,6 +931,48 @@ blender -b generic_feminine_model.blend --python feminine_model_cloth_bake.py --
 python feminine_model_pixel_art.py /tmp/pixel_cache /path/to/Larsons-Game/assets/sprites \
     palette=pixel_palette.json states=idle,axe_attack pin
 WORK=$HOME/pixel_work tools/restart.sh states=redone      # the lot: bakes, passes, drawing
+```
+
+### The crystal staff (step 18)
+
+The **magic crystal staff** from [`items/magic crystal staff 3d model/`](items/magic%20crystal%20staff%203d%20model/)
+is a weapon with a stance of its own, like the battle axe, the bow and the
+crossbow: `feminine_model_staff.py` (and `masculine_model_staff.py`, the same
+on his rig) fits it to the right fist - 1.50 m, the shaft held 1.00 m up from
+the butt, just below the crystal's iron claw - on a bone of its own,
+`staff_shaft`, and authors its **13 states** (`feminine_model_states.STAFF`,
+the axe's set) on the machinery of step 17 (`feminine_model_armed.py`, whose
+`Poser` now has a staff: one fist on the shaft, the other hand `slide` along
+it and, where the arm cannot reach that far, as near to it as it reaches):
+
+| State (frames) | What she does |
+|---|---|
+| `staff_idle` (48, loops) | at ease, the staff standing on the ground beside her right foot, the crystal by her head |
+| `staff_walk` (28) | **used as a walking stick**: planted ahead as the left heel strikes, she walks past it while it stays put on the ground, then swings it forward to plant it again |
+| `staff_run` (20), `staff_sprint` (16) | carried at the trail, slanted forward along the right side |
+| `staff_crouch_idle` (48), `staff_crouch_walk` (32) | crouched, leaning on it, the butt on the ground ahead |
+| `staff_jump` (27) | the first six's jump with the staff upright in the right hand |
+| `staff_attack` (24) | the cast: brought down level, the left hand forward on the shaft, and the crystal driven straight out at the enemy's chest through the left hand, held a beat |
+| `staff_heavy_attack` (32) | the slam: both hands on it, heaved up and back over the right shoulder, the crystal hanging behind, then driven down into the ground in front |
+| `staff_spin_attack` (30) | a full turn on the ball of the left foot, both hands on the middle of the staff, swept round flat |
+| `staff_crouch_attack` (24) | from the crouch, a low sweep at the shins, the body turning after it |
+| `staff_parry` (18) | thrown up level over the head, the hands wide, to take a blow from above |
+| `staff_block` (30, loops) | braced behind it, held across the body |
+
+The blows start and end at rest, one-handed: the left hand comes onto the
+shaft in the first frames and lets go in the last. Its material is
+`Staff_Tex` (a fixed colour); it is drawn only in its own states, cut only
+against what is worn (the other hand is empty), like the axe.
+
+```bash
+T=generic_feminine_model/tools
+$T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend feminine_model_staff /tmp/staff.log \
+    $PWD/generic_feminine_model/generic_feminine_model.blend
+# a look at the moves before baking anything (module=staff authors them into the open file)
+$T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend armed_preview /tmp/pv.log \
+    /tmp/staff.png module=staff states=staff_walk,staff_attack step=3 views=side:se,side:e
+WORK=$HOME/pixel_work $T/restart.sh states=staff         # the cloth, then the pixel art
+generic_masculine_model/restart.sh states=staff          # his
 ```
 
 ## The treasure chest (`items/ornate_treasure_chest/`)

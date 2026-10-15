@@ -11,8 +11,8 @@ A state is
   loops     whether it repeats (otherwise it plays once and holds its last frame)
   stance    the weapon it is played with: "sword" (the wardrobe's own carry
             items - the sword and shield), "blade" (the wardrobe's own with no
-            shield: the sword alone), "axe" (the two-handed battle axe), "bow"
-            or "crossbow"; "free" - the hands are empty, nothing carried is
+            shield: the sword alone), "axe" (the two-handed battle axe), "bow",
+            "crossbow" or "staff" (the crystal staff); "free" - the hands are empty, nothing carried is
             drawn (the emotes and the pick-ups)
   speed     metres per second the game moves the character at while it plays
             (locomotion), else 0
@@ -105,6 +105,22 @@ TABLE = [
     ("blade_crouch_walk_fast", 24, True, "blade", 1.8, "crouch_walk_fast"),
     ("blade_spin_attack", 24, False, "blade", 0.0, "spin_attack"),
     ("blade_parry", 18, False, "blade", 0.0, "parry"),
+    # --- the crystal staff (feminine_model_staff.py), in the right hand - both
+    # hands on it to fight: a thrust of the crystal (its attack), a two-handed
+    # slam into the ground, a twirling spin, a low sweep, a parry and a guard
+    ("staff_idle", 48, True, "staff", 0.0, "idle"),
+    ("staff_walk", 28, True, "staff", 1.7, "walk"),
+    ("staff_run", 20, True, "staff", 4.2, "run"),
+    ("staff_sprint", 16, True, "staff", 7.0, "sprint"),
+    ("staff_crouch_idle", 48, True, "staff", 0.0, "crouch_idle"),
+    ("staff_crouch_walk", 32, True, "staff", 0.9, "crouch_walk"),
+    ("staff_jump", 27, False, "staff", 0.0, "jump"),
+    ("staff_attack", 24, False, "staff", 0.0, "attack"),
+    ("staff_heavy_attack", 32, False, "staff", 0.0, "staff_attack"),
+    ("staff_spin_attack", 30, False, "staff", 0.0, "staff_attack"),
+    ("staff_crouch_attack", 24, False, "staff", 0.0, "staff_attack"),
+    ("staff_parry", 18, False, "staff", 0.0, "parry"),
+    ("staff_block", 30, True, "staff", 0.0, "staff_idle"),
 ]
 
 FIRST_SIX = [r[0] for r in TABLE[:6]]
@@ -112,10 +128,12 @@ NEW = [r[0] for r in TABLE[6:]]
 # The states re-authored by feminine_model_armed.py (the second version of every
 # state with a weapon in hand - all but the bow's and the crossbow's parries and
 # the axe's crouched sweep, whose first version was liked better, and the sword
-# alone's, which are the first version); their first versions are kept as
+# alone's, which are the first version, and the staff's, made after them); their first versions are kept as
 # Sprite_<State>_v1 (feminine_model_keep_v1.py)
 KEPT_FIRST = ("bow_parry", "crossbow_parry", "axe_crouch_attack")
-REDONE = [r[0] for r in TABLE if r[3] not in ("free", "blade") and r[0] not in KEPT_FIRST]
+REDONE = [r[0] for r in TABLE if r[3] not in ("free", "blade", "staff") and r[0] not in KEPT_FIRST]
+# The crystal staff's states (feminine_model_staff.py, made after the rest: one version)
+STAFF = [r[0] for r in TABLE if r[3] == "staff"]
 # The sword alone's states: the first version of these sword-stance states
 BLADE = {r[0]: r[0][len("blade_"):] for r in TABLE if r[3] == "blade"}
 STATE = {r[0]: dict(frames=r[1], loops=r[2], stance=r[3], speed=r[4], fallback=r[5]) for r in TABLE}
@@ -125,6 +143,7 @@ STANCE_ITEMS = {
     "axe": {"carry_right": "battle_axe"},
     "bow": {"carry_left": "longbow"},
     "crossbow": {"carry_right": "crossbow"},
+    "staff": {"carry_right": "crystal_staff"},
 }
 
 

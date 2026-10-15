@@ -18,7 +18,8 @@ or tools/restart.sh [states=...], which starts whichever of the bakes and the
 scheduler is not running - the thing to run after a restart.
 
   states=   the states to make (default: every state in feminine_model_states.TABLE;
-            redone: feminine_model_states.REDONE, the re-authored ones)
+            redone: feminine_model_states.REDONE, the re-authored ones; staff:
+            feminine_model_states.STAFF, the crystal staff's)
   items=    slot/item keys, slots or item names (default: every item of feminine_model_sprites.ITEMS)
   max=      heavy processes at once (renders, draws and bakes all count)
   renders=  renders at once (they grow to about 4 GB each; the rest of max goes to draws)
@@ -86,6 +87,8 @@ def options(argv):
     states = o["states"].split(",") if "states" in o else [r[0] for r in ST.TABLE]
     if states == ["redone"]:
         states = list(ST.REDONE)
+    elif states == ["staff"]:
+        states = list(ST.STAFF)
     want = o["items"].split(",") if "items" in o else None
     keys = [k for k in S.ITEMS if want is None or k in want or k.split("/")[0] in want or k.split("/")[1] in want]
     # what the others are cut against first, then their twins, then the rest

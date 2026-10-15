@@ -45,7 +45,7 @@ ST = importlib.import_module(f"{PREFIX}_states")
 SA = S.SA
 BASE = {S.BODY, "Body_Caps", "Briefs", "Bralette", "AnkleBoots"}
 STANCE_OBJECTS = {"sword": ["Sword", "RoundShield"], "blade": ["Sword"], "axe": ["BattleAxe"],
-                  "bow": ["Longbow", "BowString", "Arrow"], "crossbow": ["Crossbow", "Bolt"], "free": []}
+                  "bow": ["Longbow", "BowString", "Arrow"], "crossbow": ["Crossbow", "Bolt"], "staff": ["CrystalStaff"], "free": []}
 
 
 def action_name(state, version):

@@ -139,6 +139,8 @@ ITEMS.update({
     "carry_right/battle_axe": dict(objects=["BattleAxe"]),
     "carry_left/longbow": dict(objects=["Longbow", "BowString", "Arrow"]),
     "carry_right/crossbow": dict(objects=["Crossbow", "Bolt"]),
+    # the crystal staff (masculine_model_staff.py), drawn only in its stance's states
+    "carry_right/crystal_staff": dict(objects=["CrystalStaff"]),
 })
 SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves",
          "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
@@ -172,7 +174,8 @@ HOLDOUT = {
 # per item: the garments that are not cut against a slot's first item; the
 # two-handed weapons not against the other hand's, which is empty while they are held
 HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"],
-                "carry_right/battle_axe": HOLDOUT["carry_left"], "carry_right/crossbow": HOLDOUT["carry_left"]}
+                "carry_right/battle_axe": HOLDOUT["carry_left"], "carry_right/crossbow": HOLDOUT["carry_left"],
+                "carry_right/crystal_staff": HOLDOUT["carry_left"]}
 # the caps that close the face's cuts must not hide the parts that fill them
 NOT_HOLDOUT_FOR = {"Body_Caps": set(FACE_SLOTS) - {"earrings"}}
 CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"}
@@ -571,7 +574,8 @@ def assemble(key, states, frames_root, out_root):
 # nearer the centre of the vertices rather than the far one: the crossbow's
 # bow, not its butt)
 ICONS = {"sword": (["Sword"], 1.0, False), "battle_axe": (["BattleAxe"], 1.1, False),
-         "longbow": (["Longbow", "BowString"], 1.3, False), "crossbow": (["Crossbow", "Bolt"], 1.0, True)}
+         "longbow": (["Longbow", "BowString"], 1.3, False), "crossbow": (["Crossbow", "Bolt"], 1.0, True),
+         "crystal_staff": (["CrystalStaff"], 1.5, False)}
 
 
 def render_icon(out_root, samples, threads, item="sword"):
