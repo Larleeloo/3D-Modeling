@@ -575,7 +575,7 @@ def assemble(key, states, frames_root, out_root):
 # bow, not its butt)
 ICONS = {"sword": (["Sword"], 1.0, False), "battle_axe": (["BattleAxe"], 1.1, False),
          "longbow": (["Longbow", "BowString"], 1.3, False), "crossbow": (["Crossbow", "Bolt"], 1.0, True),
-         "crystal_staff": (["CrystalStaff"], 1.5, False)}
+         "crystal_staff": (["CrystalStaff"], 1.5, True)}
 
 
 def render_icon(out_root, samples, threads, item="sword"):
