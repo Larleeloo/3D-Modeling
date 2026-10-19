@@ -564,11 +564,11 @@ class ItemColours:
             return self.SAMPLES
         d = os.path.join(cache, key)
         names = os.listdir(d) if os.path.isdir(d) else []
-        stance = next((s for s in ("axe", "bow", "crossbow", "staff") if any(n.startswith(s + "_") for n in names)),
-                      None)
+        stance = next((s for s in ("axe", "bow", "crossbow", "staff", "wand", "mace", "dagger")
+                       if any(n.startswith(s + "_") for n in names)), None)
         if stance is None:
             return self.SAMPLES
-        strike = {"axe": "axe_attack", "bow": "bow_draw", "crossbow": "crossbow_fire", "staff": "staff_attack"}[stance]
+        strike = {"axe": "axe_attack", "bow": "bow_draw", "crossbow": "crossbow_fire"}.get(stance, f"{stance}_attack")
         swap = {"idle": f"{stance}_idle", "walk": f"{stance}_walk", "run": f"{stance}_run",
                 "sprint": f"{stance}_sprint", "attack": strike, "jump": f"{stance}_block"}
         return tuple((swap[s], e, d_) for s, e, d_ in self.SAMPLES)

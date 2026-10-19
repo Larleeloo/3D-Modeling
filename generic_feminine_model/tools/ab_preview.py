@@ -45,7 +45,8 @@ ST = importlib.import_module(f"{PREFIX}_states")
 SA = S.SA
 BASE = {S.BODY, "Body_Caps", "Briefs", "Bralette", "AnkleBoots"}
 STANCE_OBJECTS = {"sword": ["Sword", "RoundShield"], "blade": ["Sword"], "axe": ["BattleAxe"],
-                  "bow": ["Longbow", "BowString", "Arrow"], "crossbow": ["Crossbow", "Bolt"], "staff": ["CrystalStaff"], "free": []}
+                  "bow": ["Longbow", "BowString", "Arrow"], "crossbow": ["Crossbow", "Bolt"], "staff": ["CrystalStaff"],
+                  "wand": ["Wand"], "mace": ["Mace"], "dagger": ["Dagger"], "free": []}
 
 
 def action_name(state, version):
@@ -85,7 +86,8 @@ def main():
                     ch.exclude = not (hair and (ch.name.endswith(hair) or ch.name == "HairColor_01_Brown"
                                                  or ch.name.split("_", 2)[-1] == hair))
     for lc_name in ("CarryLeft_A_RoundShield", "CarryRight_A_Sword", "CarryRight_C_BattleAxe",
-                    "CarryLeft_C_Longbow", "CarryRight_D_Crossbow"):
+                    "CarryLeft_C_Longbow", "CarryRight_D_Crossbow", "CarryRight_F_Wand", "CarryRight_G_Mace",
+                    "CarryRight_H_Dagger"):
         lc = S.lc_find(vl.layer_collection, lc_name)
         if lc:
             lc.exclude = False

@@ -70,6 +70,9 @@ CHANNEL = {
     "Dress_Band": (FIXED, 2), "Beanie_Rib": (OWN, 0), "Hair_Base": (OWN, 1),
     "Axe_Tex": (FIXED, 0), "Bow_Tex": (FIXED, 0), "Bow_String": (FIXED, 1), "Arrow_Tex": (FIXED, 2),
     "Crossbow_Tex": (FIXED, 0), "Staff_Tex": (FIXED, 0),
+    "Wand_Wood": (FIXED, 0), "Wand_Grip": (FIXED, 1), "Wand_Tip": (FIXED, 2),
+    "Mace_Head": (FIXED, 0), "Mace_Haft": (FIXED, 1), "Mace_Grip": (FIXED, 2),
+    "Dagger_Blade": (FIXED, 0), "Dagger_Hilt": (FIXED, 1), "Dagger_Grip": (FIXED, 2),
 }
 AOV_CHANNEL = "chn"
 AOV_HAIR = "hair"
