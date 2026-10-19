@@ -79,7 +79,7 @@ LABELS_PER_MAT = 6        # shadow, mid, light, glint, inner line, outer line
 # stands the imported model the long way up with its front (the blade, the
 # string) facing -Y.
 ITEMS = {
-    "sword": dict(src="build", length=0.66, pose="upright", rotate=(0, 0, 0)),
+    "sword": dict(src="build", length=0.66, pose="upright", rotate=(0, 0, 90)),
     "battle_axe": dict(src="ornate fantasy battle axe 3d model/ornate+fantasy+battle+axe+3d+model.obj",
                        length=0.95, pose="upright", rotate=(0, 0, 0)),
     "longbow": dict(src="medieval bow 3d model/medieval+bow+3d+model.obj",
@@ -183,9 +183,12 @@ def _drop_small_pieces(ob):
     print(f"[spin] took out the arrow: {len(gone)} vertices", flush=True)
 
 
-def _build_sword():
+def _build_sword(spec):
     """The arming sword of feminine_model_wardrobe.py's build_sword, upright:
-    blade, guard, grip and pommel, each its own flat colour (its albedo)."""
+    blade, guard, grip and pommel, each its own flat colour (its albedo),
+    turned by spec's rotation (its edges are along x, and an edge is its
+    front). Its 0.39 units are the character's 66 cm, so it is scaled to its
+    length."""
     import bpy
     U = 1.0
     grip_r = 0.0075
@@ -241,10 +244,12 @@ def _build_sword():
     bm.free()
     ob = bpy.data.objects.new("Sword", me)
     bpy.context.scene.collection.objects.link(ob)
-    # centred, as the imported ones are
-    from mathutils import Matrix
+    # turned, centred and as long as it is in the game, as the imported ones are
+    from mathutils import Euler, Matrix
+    me.transform(Euler([math.radians(a) for a in spec["rotate"]], 'XYZ').to_matrix().to_4x4())
     P = np.array([tuple(v.co) for v in me.vertices])
-    me.transform(Matrix.Translation(-(P.min(0) + P.max(0)) / 2))
+    lo, hi = P.min(0), P.max(0)
+    me.transform(Matrix.Scale(spec["length"] / (hi - lo)[2], 4) @ Matrix.Translation(-(lo + hi) / 2))
     return ob
 
 
@@ -459,7 +464,7 @@ def passes(cache, items=None, threads=0, frames=FRAMES):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         sc = bpy.context.scene
         _render_setup(sc, threads)
-        ob = _build_sword() if spec["src"] == "build" else _load_model(spec)
+        ob = _build_sword(spec) if spec["src"] == "build" else _load_model(spec)
         ob.rotation_mode = 'XYZ'
         size = _frame_size(ob, spec["pose"])
         cam = _Camera(sc)
@@ -470,8 +475,18 @@ def passes(cache, items=None, threads=0, frames=FRAMES):
         tmp = os.path.join(cache, f"_{key}.exr")
         out_dir = os.path.join(cache, key)
         os.makedirs(out_dir, exist_ok=True)
+        # what the cached frames were rendered from: they are rendered again
+        # if it has changed (the item's spec, its frame), not kept
+        stamp = json.loads(json.dumps({"spec": spec, "frameWorldSize": round(size, 6), "frames": frames}))
+        meta_path = os.path.join(out_dir, "meta.json")
+        if os.path.exists(meta_path):
+            with open(meta_path) as fh:
+                if json.load(fh).get("stamp") != stamp:
+                    for name in os.listdir(out_dir):
+                        if name.endswith(".npz"):
+                            os.remove(os.path.join(out_dir, name))
         meta = {"item": key, "length": spec["length"], "pose": spec["pose"], "frameWorldSize": size,
-                "frames": frames, "cameras": {}, "tilt": {}}
+                "frames": frames, "cameras": {}, "tilt": {}, "stamp": stamp}
         for elev, angle in ELEVATIONS.items():
             cam.aim(angle, size)
             meta["cameras"][elev] = cam.world_to_camera().tolist()
@@ -496,7 +511,7 @@ def passes(cache, items=None, threads=0, frames=FRAMES):
                 keep, P, N, C = _reduce(a[:, :, :3], b[:, :, :3], c[:, :, :3], a[:, :, 3])
                 np.savez_compressed(out, keep=keep, pos=P, normal=N, albedo=C)
             print(f"[spin] {key} {elev}: {frames} frames", flush=True)
-        with open(os.path.join(out_dir, "meta.json"), "w") as fh:
+        with open(meta_path, "w") as fh:
             json.dump(meta, fh)
 
 
