@@ -16,7 +16,8 @@ the drawing can change without rendering again:
                               shaded in three bands and a glint, with line art,
                               in the art's 128-colour palette
 
-    python item_spin_sprites.py passes /tmp/spin_cache [items=sword,battle_axe] [frames=32]
+    python item_spin_sprites.py passes /tmp/spin_cache [items=sword,battle_axe] [frames=32] \\
+        [models=/path/to/generic_feminine_model]
     python item_spin_sprites.py draw /tmp/spin_cache \\
         /path/to/Larsons-Game/assets/sprites/items [items=...] [preview=item_spin.png]
 
@@ -50,9 +51,12 @@ size in metres is in profile.json ("frameWorldSize").
 
 The models are the ones the character holds: the battle axe, the longbow,
 the crossbow and the crystal staff from this folder, at their lengths in the
-game, and the sword as generic_feminine_model/feminine_model_wardrobe.py
-builds it (blade, guard, grip, pommel). To add an item, give it a line in
-ITEMS and a rule in PARTS that says which part each pixel is.
+game, the sword as generic_feminine_model/feminine_model_wardrobe.py builds
+it (blade, guard, grip, pommel), and the wand, the mace and the dagger as
+generic_feminine_model/feminine_model_one_handed.py models them ("models="
+names another folder holding that module and the ones it imports). To add
+an item, give it a line in ITEMS and a rule in PARTS that says which part
+each pixel is.
 """
 
 import json
@@ -80,6 +84,9 @@ LABELS_PER_MAT = 6        # shadow, mid, light, glint, inner line, outer line
 # string) facing -Y.
 ITEMS = {
     "sword": dict(src="build", length=0.66, pose="upright", rotate=(0, 0, 90)),
+    "wand": dict(src="one_handed", length=0.30, pose="upright", rotate=(0, 0, 0)),
+    "mace": dict(src="one_handed", length=0.63, pose="upright", rotate=(0, 0, 0)),
+    "dagger": dict(src="one_handed", length=0.40, pose="upright", rotate=(0, 0, 90)),
     "battle_axe": dict(src="ornate fantasy battle axe 3d model/ornate+fantasy+battle+axe+3d+model.obj",
                        length=0.95, pose="upright", rotate=(0, 0, 0)),
     "longbow": dict(src="medieval bow 3d model/medieval+bow+3d+model.obj",
@@ -253,6 +260,43 @@ def _build_sword(spec):
     return ob
 
 
+def _build_one_handed(key, spec, models):
+    """The wand, the mace or the dagger as feminine_model_one_handed.py
+    models it (in `models`, the folder of that module), in its materials,
+    sharp where it is meant to be as there; turned by spec's rotation (its
+    edge is along x), centred and scaled to its length (it is modelled at
+    it)."""
+    import bmesh
+    import bpy
+    from mathutils import Euler, Matrix
+    sys.path.insert(0, models)
+    import feminine_model_one_handed as OH
+    M, names = OH.MESHES[key]()
+    mats = OH.materials()
+    me = bpy.data.meshes.new(key)
+    me.from_pydata(M.v, [], M.f)
+    me.update()
+    for n in names:
+        me.materials.append(mats[n])
+    for poly, mi in zip(me.polygons, M.m):
+        poly.material_index = mi
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    for poly in me.polygons:
+        poly.use_smooth = key == "wand" or poly.material_index == (2 if key == "mace" else 1)
+    ob = bpy.data.objects.new(key, me)
+    bpy.context.scene.collection.objects.link(ob)
+    me.transform(Euler([math.radians(a) for a in spec["rotate"]], 'XYZ').to_matrix().to_4x4())
+    P = np.array([tuple(v.co) for v in me.vertices])
+    lo, hi = P.min(0), P.max(0)
+    me.transform(Matrix.Scale(spec["length"] / (hi - lo)[2], 4) @ Matrix.Translation(-(lo + hi) / 2))
+    return ob
+
+
 def _box(c, size):
     x, y, z = size[0] / 2, size[1] / 2, size[2] / 2
     v = [(c[0] + sx * x, c[1] + sy * y, c[2] + sz * z) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
@@ -316,6 +360,8 @@ def _albedo_materials(ob):
     for i, src in enumerate(ob.data.materials):
         image = None
         flat = src.get("albedo") if src is not None else None
+        if flat is not None:
+            flat = tuple(flat)
         if src is not None and src.node_tree is not None and flat is None:
             bsdf = next((n for n in src.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
             if bsdf is not None and bsdf.inputs["Base Color"].is_linked:
@@ -332,6 +378,9 @@ def _albedo_materials(ob):
             if image is None:
                 image = next((n.image for n in src.node_tree.nodes
                               if n.type == 'TEX_IMAGE' and n.image is not None), None)
+        if image is None and flat is None and src is not None:
+            # a procedural material (the wand's, the mace's): its flat colour
+            flat = tuple(src.diffuse_color[:3])
 
         def build(nt, image=image, flat=flat):
             if image is not None:
@@ -454,7 +503,7 @@ def _frame_size(ob, pose):
     return 2 * max(r, float(np.max(np.abs(P[:, 2])))) * MARGIN
 
 
-def passes(cache, items=None, threads=0, frames=FRAMES):
+def passes(cache, items=None, threads=0, frames=FRAMES, models=None):
     import bpy
     from mathutils import Euler
     os.makedirs(cache, exist_ok=True)
@@ -464,7 +513,12 @@ def passes(cache, items=None, threads=0, frames=FRAMES):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         sc = bpy.context.scene
         _render_setup(sc, threads)
-        ob = _build_sword(spec) if spec["src"] == "build" else _load_model(spec)
+        if spec["src"] == "build":
+            ob = _build_sword(spec)
+        elif spec["src"] == "one_handed":
+            ob = _build_one_handed(key, spec, models or os.path.join(HERE, "..", "generic_feminine_model"))
+        else:
+            ob = _load_model(spec)
         ob.rotation_mode = 'XYZ'
         size = _frame_size(ob, spec["pose"])
         cam = _Camera(sc)
@@ -523,9 +577,10 @@ def passes(cache, items=None, threads=0, frames=FRAMES):
 # bottom to 0.5 at the top; the axe's head and the crossbow's prod spread
 # along y, the bow bends along x with its string at the -x side). The part
 # names are what Larsons-Game's sprite/TierLook recolours for a weapon's
-# tier: handle, blade (an edge, a point, the staff's crystal), body (a bow's
-# limbs, a crossbow's stock), prod, wood (the staff's shaft), fittings (guard,
-# pommel, bands, metal work) and string - which no tier recolours.
+# tier: handle, blade (an edge, a point, the staff's crystal, the mace's
+# head), body (a bow's limbs, a crossbow's stock), prod, wood (the staff's
+# and the wand's shaft), tip (the wand's), fittings (guard, pommel, bands,
+# metal work) and string - which no tier recolours.
 def _sword_parts(L, C, h, x, y, z):
     return np.select([C > 0.065, L < 0.6], [1, 2], 0)
 
@@ -554,6 +609,22 @@ def _staff_parts(L, C, h, x, y, z):
     return np.where(crystal, 1, 0)
 
 
+def _wand_parts(L, C, h, x, y, z):
+    # its flat colours: the dark handle, the pale tip, the wood between
+    return np.select([L < 0.49, L > 0.7], [1, 2], 0)
+
+
+def _mace_parts(L, C, h, x, y, z):
+    # the iron: the flanged head at the top, the knob and the rings below it
+    iron = (C < 0.03) & (L > 0.5)
+    return np.select([iron & (z > 0.15), iron], [0, 1], 2)
+
+
+def _dagger_parts(L, C, h, x, y, z):
+    # the bright steel blade, the darker iron guard and pommel, the leather grip
+    return np.select([L < 0.5, L > 0.85], [2, 0], 1)
+
+
 # id: (its parts, the rule, how many shades of its own colour each part keeps)
 PARTS = {
     "sword": (["blade", "fittings", "handle"], _sword_parts, [1, 1, 1]),
@@ -561,6 +632,9 @@ PARTS = {
     "longbow": (["body", "handle", "string"], _bow_parts, [2, 1, 1]),
     "crossbow": (["body", "prod", "fittings", "string"], _crossbow_parts, [2, 1, 1, 1]),
     "crystal_staff": (["wood", "blade"], _staff_parts, [3, 2]),
+    "wand": (["wood", "handle", "tip"], _wand_parts, [1, 1, 1]),
+    "mace": (["blade", "fittings", "handle"], _mace_parts, [1, 1, 2]),
+    "dagger": (["blade", "fittings", "handle"], _dagger_parts, [1, 1, 1]),
 }
 SHINY = {"blade", "fittings"}      # metal and crystal: the parts with a glint
 GLINT = 0.9                        # how square to the light a shiny pixel faces for its glint
@@ -804,7 +878,7 @@ def main(argv):
     args = [a for a in rest if "=" not in a]
     items = opts["items"].split(",") if "items" in opts else None
     if cmd == "passes":
-        passes(args[0], items, int(opts.get("threads", 0)), int(opts.get("frames", FRAMES)))
+        passes(args[0], items, int(opts.get("threads", 0)), int(opts.get("frames", FRAMES)), opts.get("models"))
     elif cmd == "draw":
         draw(args[0], args[1], items, opts.get("preview"), opts.get("palette", PALETTE))
     else:
