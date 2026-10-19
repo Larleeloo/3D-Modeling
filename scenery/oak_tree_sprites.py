@@ -35,7 +35,7 @@ every run):
     the trunk    a slightly curved, tapering tube of ring cross-sections
                  with a root flare - the rings swell into five lobes at the
                  ground - and five surface roots running out from it into
-                 the ground; it forks at about 45 % of the height into four
+                 the ground; it forks at about a third of the height into four
                  main limbs and a thinner leader, which fork again into
                  branches and twigs (curving upwards as they grow)
     the crown    a leaf clump at every branch tip and a few lower ones
@@ -51,7 +51,7 @@ every run):
                  branches) and a "tex" of grooves running along the wood,
                  wandering as they go
 
-The tree stands 4.4 m tall and about 3.7 m across its crown, drawn at
+The tree stands 4.4 m tall and about 4 m across its crown, drawn at
 3.75 cm a pixel (twice the character's 1.875 cm) - so it fits the 4.8 m
 frame with room to sway.
 
