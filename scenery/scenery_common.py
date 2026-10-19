@@ -495,7 +495,7 @@ def preview_strip(frames, path, scale=3, background=(92, 120, 64), every=1):
     from PIL import Image
     tiles = []
     for fr in frames[::every]:
-        bg = np.zeros(fr.shape[:2] + (4,)) + list(background) + [255]
+        bg = np.zeros(fr.shape[:2] + (4,)) + (list(background) + [255])
         tiles.append(over(bg, fr.astype(np.float64))[..., :3])
     img = np.concatenate(tiles, axis=1).astype(np.uint8)
     Image.fromarray(img).resize((img.shape[1] * scale, img.shape[0] * scale), Image.NEAREST).save(path)
@@ -506,7 +506,7 @@ def write_gif(frames, path, fps, scale=3, background=(92, 120, 64)):
     from PIL import Image
     ims = []
     for fr in frames:
-        bg = np.zeros(fr.shape[:2] + (4,)) + list(background) + [255]
+        bg = np.zeros(fr.shape[:2] + (4,)) + (list(background) + [255])
         img = over(bg, fr.astype(np.float64))[..., :3].astype(np.uint8)
         ims.append(Image.fromarray(img).resize((img.shape[1] * scale, img.shape[0] * scale), Image.NEAREST))
     ims[0].save(path, save_all=True, append_images=ims[1:], duration=int(round(1000 / fps)), loop=0)
