@@ -7,6 +7,7 @@ Blender characters for a video game.
 | [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 80 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump, and the magic crystal staff's ([step 18](#the-crystal-staff-step-18)) - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the four weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the three weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
+| [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: an animated oak, three grass tufts blowing in the breeze and three rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 grass the ground is tiled with - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -1056,3 +1057,61 @@ with its layers `chest/`, `smoke_back/` and `smoke_front/` (see Larson's
 Game's `assets/sprites/README.md`, "Objects"). The drawing step is
 deterministic: run on the same cache it writes the same files.
 
+## Trees, grass and rocks (`scenery/`)
+
+The scenery of Larson's Game, drawn the way Minecraft draws its flowers and
+ferns: one picture, rendered from the side, stood up twice in the world as two
+cards crossing at right angles. The rocks are rendered the same way but stood
+up as one card facing the camera (their profiles say `"facing": "camera"`): a
+low, wide rock drawn as a cross is an X seen from above. Everything is in the
+game's 128-colour palette
+(`generic_feminine_model/pixel_palette.json`) and lit from the upper left like
+the characters and the chest.
+
+| Sprite | Frames | What it is |
+|---|---|---|
+| `oak_tree` | 48 of 128 x 128, 12 fps | a broadleaf oak about 4.4 m tall: a grooved trunk with a root flare and roots, four limbs forking into branches and twigs, a lumpy crown of leaf clumps; it sways in the wind and its leaves flutter. Drawn at twice the characters' pixel size (3.75 cm a pixel), so it stands well over them |
+| `grass_tuft_a`, `_b`, `_c` | 24 of 32 x 32, 12 fps | a short dense tuft, a tall wispy one, one with three seed heads - blowing in the breeze |
+| `boulder`, `mossy_rock`, `stones` | 1 of 128 x 128 | a cracked boulder with lichen, a rock under a cushion of moss, four stones lying together |
+| `ground/grass.png` | 512 x 512 | the grass the floor is tiled with, 9.6 m a tile (the characters' pixel size), seamless |
+
+![The oak's wind loop](scenery/previews/oak_tree.gif)
+![The three tufts in the breeze](scenery/previews/grass_tufts.gif)
+
+![The rocks](scenery/previews/rocks.png)
+
+![The ground seen from the game's camera, with a 1.7 m pole](scenery/previews/grass_ground_45.png)
+
+Each sprite script works in the same two steps as the chest's (the models are
+built by the scripts, so there are no `.blend` files), sharing
+`scenery_common.py` (the palette, the side camera, the passes and the sheets):
+
+```bash
+/opt/bpy52/bin/python scenery/oak_tree_sprites.py passes /tmp/oak_cache        # Blender's Python module (pip install bpy)
+/opt/bpy52/bin/python scenery/oak_tree_sprites.py draw /tmp/oak_cache \
+    /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
+# the same for grass_tuft_sprites.py and rock_sprites.py
+python3 scenery/grass_ground.py /path/to/Larsons-Game/assets/scenery [seed=7] [preview=scenery/previews]
+```
+
+1. **Passes** (Blender): the model is built from numpy geometry and rendered
+   from an orthographic camera looking level along +y, the frame's bottom
+   edge the ground line and its middle column the plant's axis - data, not
+   pictures: which part each pixel shows, its depth, a texture value, its
+   shading normal and (tree, rocks) its ambient occlusion, at two or four
+   times the size and reduced by the majority of each block. The tree and
+   the tufts move every vertex per frame (the wind - all whole cycles over
+   the loop, so it repeats without a jump) and render each frame.
+2. **Draw** (numpy and Pillow): cel shading in four bands per material from
+   the light and the occlusion, 1-px dark line art round the silhouette and
+   where something passes in front of something well behind it, lone specks
+   cleaned up, every pixel snapped to the palette; written as a palette PNG
+   sheet (frames left to right, top to bottom, alpha 0 or 255 only) with a
+   `profile.json` (frames, fps, the metres a frame spans, the radius the
+   player cannot walk into, the ground shadow's radius). Each script's
+   docstring describes its model and look in detail.
+
+`grass_ground.py` needs no Blender: it paints the ground with numpy, every
+part of it wrapping round the edges so the tile has no seam. The game reads
+all of it from `assets/scenery/` (see Larson's Game's
+`assets/scenery/README.md`).
