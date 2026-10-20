@@ -1,7 +1,8 @@
 """
 Three rocks for Larson's Game: modelled here in Blender from numpy geometry
-and drawn as 128-pixel pixel art, one still frame each, stood up in the game
-as a cross of two cards like the trees and the grass (see scenery_common.py).
+and drawn as 128-pixel pixel art, one still frame each, rendered from the side
+like the trees and the grass (see scenery_common.py) - and stood up in the
+game as one card facing the camera rather than a cross (see "facing" below).
 
     boulder      a big grey boulder, a crack or two,         1.3 m wide, 0.9 m tall
                  a little lichen and moss
@@ -59,7 +60,11 @@ What it writes (Larson's Game assets/scenery/, see its README):
     boulder/sheet.png       one 128 x 128 frame
     boulder/profile.json    kind rock, frameWorldSize 2.4, radius: how far
                             round its middle the player cannot walk,
-                            shadowRadius: its soft ground shadow
+                            shadowRadius: its soft ground shadow, facing
+                            "camera" (the game stands a rock up as one card
+                            turned to the camera, as it does the characters:
+                            a low, wide rock drawn as a cross of two cards is
+                            an X seen from above)
     (and the same for mossy_rock and stones)
 """
 
@@ -356,7 +361,8 @@ def draw(cache, assets, preview=None):
         folder = os.path.join(assets, name)
         sc.write_sheet(fr[None], os.path.join(folder, "sheet.png"), pal)
         sc.write_profile(folder, kind="rock", frameWidth=RES, frameHeight=RES, frames=1, fps=1,
-                         frameWorldSize=WORLD, radius=cfg["radius"], shadowRadius=cfg["shadow"])
+                         frameWorldSize=WORLD, radius=cfg["radius"], shadowRadius=cfg["shadow"],
+                         facing="camera")
         cov = fr[..., 3] > 0
         cols = np.nonzero(cov.any(axis=0))[0]
         rows = np.nonzero(cov.any(axis=1))[0]
