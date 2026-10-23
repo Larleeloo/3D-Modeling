@@ -1,0 +1,892 @@
+"""
+The items of Larson's Game as 128-pixel pixel art that turns in place: every
+weapon drawn from the game's three heights - from the side, at 45 degrees and
+from above - turning once round in 32 frames, for the item lying in the world
+(hovering over its shadow, in the halo of its rarity) and for its icon in the
+inventory.
+
+Two steps, like the chest (ornate_treasure_chest/ornate_chest_sprites.py), so
+the drawing can change without rendering again:
+
+    passes   (needs Blender)  set the item up as it turns and render, for every
+                              height and every frame, where on the item each
+                              pixel is, its normal and its colour, into a cache
+    draw     (numpy, Pillow)  draw the sheets from the cache: the item's parts
+                              (a blade, a handle...) as flat materials, cel
+                              shaded in three bands and a glint, with line art,
+                              in the art's 128-colour palette
+
+    python item_spin_sprites.py passes /tmp/spin_cache [items=sword,battle_axe] [frames=32] \\
+        [models=/path/to/generic_feminine_model]
+    python item_spin_sprites.py draw /tmp/spin_cache \\
+        /path/to/Larsons-Game/assets/sprites/items [items=...] [preview=item_spin.png]
+
+(`python` with Blender's Python module installed for `passes` - `pip install
+bpy` - or `blender -b --factory-startup --python item_spin_sprites.py --
+passes ...`; `draw` needs only numpy and Pillow.)
+
+What it writes, for each item, beside the game's old icon.png:
+
+    items/<id>/spin_px128/profile.json        the frame's size in metres, 32 frames a turn
+    items/<id>/spin_px128/spin_side.png       32 frames, the item upright, turning
+    items/<id>/spin_px128/spin_middle.png     ... seen from 45 degrees up
+    items/<id>/spin_px128/spin_top.png        ... lying flat, from above
+    items/<id>/spin_px128/variants.json       its colour labels, as every pixel-art sheet has
+    items/<id>/spin_px128/parts.json          which of its materials is which part
+
+Sheets are palette PNGs laid out like the character's pixel art: entry 0
+transparent, 1 the near-invisible empty-frame marker, then six labels for
+every material - shadow, mid, light, glint, inner line, outer line - in the
+palette's colours. parts.json names each material's part (handle, blade,
+body, prod, wood, fittings, string), which is what the game recolours for a
+weapon's tier in the engine: a Sharper Axe's handle black, a Crystal Sword's
+blade pink-purple, a Perfect one all gold (Larsons-Game's sprite/TierLook).
+
+The items stand upright, the long way up, and turn about it - the head of
+the axe, the point of the sword, the crystal of the staff at the top; the
+crossbow lies level. From above (where an upright item would be seen end on)
+each lies flat instead. Each frame is square and as wide as the item turning
+in it needs, with room round it for the halo the game draws: the frame's
+size in metres is in profile.json ("frameWorldSize").
+
+The models are the ones the character holds: the battle axe, the longbow,
+the crossbow and the crystal staff from this folder, at their lengths in the
+game, the sword as generic_feminine_model/feminine_model_wardrobe.py builds
+it (blade, guard, grip, pommel), and the wand, the mace and the dagger as
+generic_feminine_model/feminine_model_one_handed.py models them ("models="
+names another folder holding that module and the ones it imports). To add
+an item, give it a line in ITEMS and a rule in PARTS that says which part
+each pixel is.
+"""
+
+import json
+import math
+import os
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PALETTE = os.path.join(HERE, "..", "generic_feminine_model", "pixel_palette.json")
+
+RES = 128                 # the frame
+SUPER = 2                 # rendered at RES * SUPER and reduced
+FRAMES = 32               # one turn
+TURN_SECONDS = 3.2        # how long the game takes over a turn (profile.json's fps)
+MARGIN = 1.18             # the frame is this much wider than the item: room for its halo
+ELEVATIONS = {"side": 0.0, "middle": 45.0, "top": 90.0}
+LABELS_PER_MAT = 6        # shadow, mid, light, glint, inner line, outer line
+
+# id: where the model is (or "build"), its length in metres, how it stands
+# ("upright": its long axis vertical, turning about it; "level": lying level,
+# turning about the vertical), and the rotation (degrees about x, y, z) that
+# stands the imported model the long way up with its front (the blade, the
+# string) facing -Y.
+ITEMS = {
+    "sword": dict(src="build", length=0.66, pose="upright", rotate=(0, 0, 90)),
+    "wand": dict(src="one_handed", length=0.30, pose="upright", rotate=(0, 0, 0)),
+    "mace": dict(src="one_handed", length=0.63, pose="upright", rotate=(0, 0, 0)),
+    "dagger": dict(src="one_handed", length=0.40, pose="upright", rotate=(0, 0, 90)),
+    "battle_axe": dict(src="ornate fantasy battle axe 3d model/ornate+fantasy+battle+axe+3d+model.obj",
+                       length=0.95, pose="upright", rotate=(0, 0, 0)),
+    "longbow": dict(src="medieval bow 3d model/medieval+bow+3d+model.obj",
+                    length=1.30, pose="upright", rotate=(90, 0, 0), drop_small=True),
+    "crossbow": dict(src="crossbow+3d+model/tripo_convert_ca03d67b-8e8e-469b-b011-7139f2a2d7d8.fbx",
+                     length=0.85, pose="upright", rotate=(0, 0, 0), straighten=True),
+    "crystal_staff": dict(src="magic crystal staff 3d model/magic+crystal+staff+3d+model.obj",
+                          length=1.50, pose="upright", rotate=(0, 0, 0)),
+}
+
+
+def frame_angles(n=FRAMES):
+    return [360.0 * f / n for f in range(n)]
+
+
+# ================================================================== passes (Blender)
+
+def _load_model(spec):
+    """The model as one mesh object, its transform applied, stood up by
+    spec's rotation, scaled to its length and centred on the origin."""
+    import bpy
+    from mathutils import Euler, Matrix
+    path = os.path.join(HERE, spec["src"])
+    before = set(bpy.data.objects)
+    if path.endswith(".obj"):
+        bpy.ops.wm.obj_import(filepath=path)
+    else:
+        bpy.ops.import_scene.fbx(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in new if o.type == 'MESH']
+    for o in meshes:
+        o.data.transform(o.matrix_world)
+        o.parent = None
+        o.matrix_world = Matrix.Identity(4)
+    for o in new:
+        if o.type != 'MESH':
+            bpy.data.objects.remove(o, do_unlink=True)
+    ob = meshes[0]
+    if len(meshes) > 1:
+        with bpy.context.temp_override(active_object=ob, selected_editable_objects=meshes):
+            bpy.ops.object.join()
+    if spec.get("drop_small"):
+        _drop_small_pieces(ob)
+    rx, ry, rz = (math.radians(a) for a in spec["rotate"])
+    ob.data.transform(Euler((rx, ry, rz), 'XYZ').to_matrix().to_4x4())
+    P = np.array([tuple(v.co) for v in ob.data.vertices])
+    if spec.get("straighten"):
+        # the upload's stock is not quite straight along z: turn its long axis
+        # (that of what lies on the centre line, the prod left out) onto z,
+        # the prod's end up
+        from mathutils import Vector
+        mid = P[np.abs(P[:, 1] - np.median(P[:, 1])) < 0.03]
+        _, _, vt = np.linalg.svd(mid - mid.mean(0), full_matrices=False)
+        axis = Vector(vt[0].tolist())
+        prod = P[np.abs(P[:, 1] - np.median(P[:, 1])) > 0.25].mean(0)
+        if Vector((prod - mid.mean(0)).tolist()).dot(axis) < 0:
+            axis = -axis
+        ob.data.transform(axis.rotation_difference(Vector((0, 0, 1))).to_matrix().to_4x4())
+        P = np.array([tuple(v.co) for v in ob.data.vertices])
+    lo, hi = P.min(0), P.max(0)
+    extent = hi - lo
+    long_axis = 2 if spec["pose"] == "upright" else int(np.argmax(extent))
+    s = spec["length"] / extent[long_axis]
+    centre = (lo + hi) / 2
+    ob.data.transform(Matrix.Scale(s, 4) @ Matrix.Translation(-centre))
+    return ob
+
+
+def _drop_small_pieces(ob):
+    """Take out the arrow the bow's upload lies beside it with (the
+    character's bow does without it): the loose pieces off to the side of
+    the bow, as feminine_model_weapons.py finds them."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.verts.ensure_lookup_table()
+    seen, pieces = set(), []
+    for v in bm.verts:
+        if v.index in seen:
+            continue
+        stack, comp = [v], []
+        seen.add(v.index)
+        while stack:
+            x = stack.pop()
+            comp.append(x.index)
+            for e in x.link_edges:
+                y = e.other_vert(x)
+                if y.index not in seen:
+                    seen.add(y.index)
+                    stack.append(y)
+        pieces.append(comp)
+    P = np.array([tuple(v.co) for v in bm.verts])
+    big = max(pieces, key=len)
+    Pb = P[big]
+    side = 1.0 if P[:, 0].max() - Pb[:, 0].max() > Pb[:, 0].min() - P[:, 0].min() else -1.0
+    gone = [i for comp in pieces if comp is not big for i in comp
+            if (P[i, 0] - Pb[:, 0].mean()) * side > 0.12]
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in gone], context='VERTS')
+    bm.to_mesh(ob.data)
+    bm.free()
+    print(f"[spin] took out the arrow: {len(gone)} vertices", flush=True)
+
+
+def _build_sword(spec):
+    """The arming sword of feminine_model_wardrobe.py's build_sword, upright:
+    blade, guard, grip and pommel, each its own flat colour (its albedo),
+    turned by spec's rotation (its edges are along x, and an edge is its
+    front). Its 0.39 units are the character's 66 cm, so it is scaled to its
+    length."""
+    import bpy
+    U = 1.0
+    grip_r = 0.0075
+    parts = []
+    L_blade, w0, t0 = 0.300 * U, 0.021 * U, 0.0042 * U
+    zb = 0.036 * U + 0.008 * U
+    nseg = 14
+    bv, bf = [], []
+    for k in range(nseg + 1):
+        u = k / nseg
+        z = zb + L_blade * u
+        w = w0 * (1.0 - 0.72 * u) if u < 0.88 else w0 * 0.28 * (1.0 - (u - 0.88) / 0.12)
+        th = t0 * (1.0 - 0.55 * u)
+        bv += [(w, 0, z), (0, th, z), (-w, 0, z), (0, -th, z)]
+    for k in range(nseg):
+        for i in range(4):
+            j = (i + 1) % 4
+            bf.append((k * 4 + i, k * 4 + j, (k + 1) * 4 + j, (k + 1) * 4 + i))
+    bf.append((0, 3, 2, 1))
+    parts.append((bv, bf, "steel"))
+    gv, gf = _box((0, 0, 0.040), (0.052, 0.009, 0.008))
+    parts.append((gv, gf, "brass"))
+    lv, lf = _lathe([(grip_r * 0.9, -0.035), (grip_r * 1.05, -0.02), (grip_r, 0.0),
+                     (grip_r * 1.05, 0.02), (grip_r * 0.9, 0.036)], 20)
+    parts.append((lv, lf, "grip"))
+    pv, pf = _lathe([(0.0001, -0.052), (0.010, -0.049), (0.013, -0.043), (0.010, -0.037), (0.0001, -0.035)], 20)
+    parts.append((pv, pf, "brass"))
+    colours = {"steel": (0.86, 0.87, 0.9), "brass": (0.85, 0.62, 0.27), "grip": (0.10, 0.05, 0.025)}
+    verts, faces, mats = [], [], []
+    names = []
+    for v, f, m in parts:
+        if m not in names:
+            names.append(m)
+        base = len(verts)
+        verts += v
+        faces += [tuple(i + base for i in fc) for fc in f]
+        mats += [names.index(m)] * len(f)
+    me = bpy.data.meshes.new("Sword")
+    me.from_pydata(verts, [], faces)
+    me.update()
+    for m in names:
+        mat = bpy.data.materials.new("Sword_" + m)
+        mat["albedo"] = colours[m]
+        me.materials.append(mat)
+    for p, k in zip(me.polygons, mats):
+        p.material_index = k
+        p.use_smooth = True
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("Sword", me)
+    bpy.context.scene.collection.objects.link(ob)
+    # turned, centred and as long as it is in the game, as the imported ones are
+    from mathutils import Euler, Matrix
+    me.transform(Euler([math.radians(a) for a in spec["rotate"]], 'XYZ').to_matrix().to_4x4())
+    P = np.array([tuple(v.co) for v in me.vertices])
+    lo, hi = P.min(0), P.max(0)
+    me.transform(Matrix.Scale(spec["length"] / (hi - lo)[2], 4) @ Matrix.Translation(-(lo + hi) / 2))
+    return ob
+
+
+def _build_one_handed(key, spec, models):
+    """The wand, the mace or the dagger as feminine_model_one_handed.py
+    models it (in `models`, the folder of that module), in its materials,
+    sharp where it is meant to be as there; turned by spec's rotation (its
+    edge is along x), centred and scaled to its length (it is modelled at
+    it)."""
+    import bmesh
+    import bpy
+    from mathutils import Euler, Matrix
+    sys.path.insert(0, models)
+    import feminine_model_one_handed as OH
+    M, names = OH.MESHES[key]()
+    mats = OH.materials()
+    me = bpy.data.meshes.new(key)
+    me.from_pydata(M.v, [], M.f)
+    me.update()
+    for n in names:
+        me.materials.append(mats[n])
+    for poly, mi in zip(me.polygons, M.m):
+        poly.material_index = mi
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    for poly in me.polygons:
+        poly.use_smooth = key == "wand" or poly.material_index == (2 if key == "mace" else 1)
+    ob = bpy.data.objects.new(key, me)
+    bpy.context.scene.collection.objects.link(ob)
+    me.transform(Euler([math.radians(a) for a in spec["rotate"]], 'XYZ').to_matrix().to_4x4())
+    P = np.array([tuple(v.co) for v in me.vertices])
+    lo, hi = P.min(0), P.max(0)
+    me.transform(Matrix.Scale(spec["length"] / (hi - lo)[2], 4) @ Matrix.Translation(-(lo + hi) / 2))
+    return ob
+
+
+def _box(c, size):
+    x, y, z = size[0] / 2, size[1] / 2, size[2] / 2
+    v = [(c[0] + sx * x, c[1] + sy * y, c[2] + sz * z) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+    f = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    return v, f
+
+
+def _lathe(profile, n=32):
+    verts, faces = [], []
+    for r, z in profile:
+        for i in range(n):
+            a = 2 * math.pi * i / n
+            verts.append((r * math.cos(a), r * math.sin(a), z))
+    for k in range(len(profile) - 1):
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((k * n + i, k * n + j, (k + 1) * n + j, (k + 1) * n + i))
+    return verts, faces
+
+
+def _emission_material(name, build):
+    import bpy
+    m = bpy.data.materials.new(name)
+    if m.node_tree is None:
+        m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    nt.links.new(em.outputs[0], out.inputs["Surface"])
+    nt.links.new(build(nt), em.inputs["Color"])
+    return m
+
+
+def _position_material():
+    def build(nt):
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        return tc.outputs["Object"]
+    return _emission_material("SpinPosition", build)
+
+
+def _normal_material():
+    def build(nt):
+        geo = nt.nodes.new("ShaderNodeNewGeometry")
+        vt = nt.nodes.new("ShaderNodeVectorTransform")
+        vt.vector_type = 'NORMAL'
+        vt.convert_from = 'WORLD'
+        vt.convert_to = 'CAMERA'
+        nt.links.new(geo.outputs["Normal"], vt.inputs[0])
+        return vt.outputs[0]
+    return _emission_material("SpinNormal", build)
+
+
+def _albedo_materials(ob):
+    """Each of the object's materials as its base colour, emitted: the texture
+    the upload's material samples for it, or the flat colour a built part
+    carries."""
+    import bpy
+    out = []
+    for i, src in enumerate(ob.data.materials):
+        image = None
+        flat = src.get("albedo") if src is not None else None
+        if flat is not None:
+            flat = tuple(flat)
+        if src is not None and src.node_tree is not None and flat is None:
+            bsdf = next((n for n in src.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+            if bsdf is not None and bsdf.inputs["Base Color"].is_linked:
+                node = bsdf.inputs["Base Color"].links[0].from_node
+                # (through any mix or colour nodes to the first image)
+                stack = [node]
+                while stack and image is None:
+                    nd = stack.pop()
+                    if nd.type == 'TEX_IMAGE' and nd.image is not None:
+                        image = nd.image
+                    for inp in nd.inputs:
+                        for ln in inp.links:
+                            stack.append(ln.from_node)
+            if image is None:
+                image = next((n.image for n in src.node_tree.nodes
+                              if n.type == 'TEX_IMAGE' and n.image is not None), None)
+        if image is None and flat is None and src is not None:
+            # a procedural material (the wand's, the mace's): its flat colour
+            flat = tuple(src.diffuse_color[:3])
+
+        def build(nt, image=image, flat=flat):
+            if image is not None:
+                tex = nt.nodes.new("ShaderNodeTexImage")
+                tex.image = image
+                tex.interpolation = 'Closest'
+                return tex.outputs["Color"]
+            rgb = nt.nodes.new("ShaderNodeRGB")
+            rgb.outputs[0].default_value = (*(flat or (0.5, 0.5, 0.5)), 1.0)
+            return rgb.outputs[0]
+
+        out.append(_emission_material(f"SpinAlbedo{i}", build))
+    return out
+
+
+def _render_setup(sc, threads):
+    r = sc.render
+    r.engine = 'CYCLES'
+    sc.cycles.device = 'CPU'
+    sc.cycles.samples = 1
+    sc.cycles.use_adaptive_sampling = False
+    sc.cycles.use_denoising = False
+    sc.cycles.max_bounces = 0
+    sc.cycles.filter_width = 0.01
+    sc.cycles.pixel_filter_type = 'BOX'
+    if threads:
+        r.threads_mode = 'FIXED'
+        r.threads = threads
+    r.resolution_x = r.resolution_y = RES * SUPER
+    r.resolution_percentage = 100
+    r.film_transparent = True
+    r.use_persistent_data = True
+    s = r.image_settings
+    s.file_format = 'OPEN_EXR'
+    s.color_depth = '32'
+    s.exr_codec = 'NONE'
+    sc.view_settings.view_transform = 'Standard'
+    sc.view_settings.look = 'None'
+
+
+def _render_to_array(path):
+    import bpy
+    bpy.context.scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(path, check_existing=False)
+    img.colorspace_settings.is_data = True
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    bpy.data.images.remove(img)
+    os.remove(path)
+    return px.reshape(h, w, 4)[::-1]           # top row first
+
+
+def _reduce(pos, normal, albedo, alpha):
+    """SUPER x SUPER blocks to one pixel: covered where most of the block is,
+    the mean of the covered samples' position, normal and colour."""
+    h, w = alpha.shape
+    n = SUPER * SUPER
+
+    def blk(a):
+        return a.reshape(h // SUPER, SUPER, w // SUPER, SUPER, *a.shape[2:]).swapaxes(1, 2) \
+            .reshape(h // SUPER, w // SUPER, n, *a.shape[2:])
+
+    A = blk(alpha) > 0.5
+    cnt = A.sum(axis=2)
+    keep = cnt * 2 >= n
+    wgt = A[..., None].astype(np.float32)
+    den = np.maximum(cnt, 1)[..., None]
+    P = (blk(pos) * wgt).sum(axis=2) / den
+    N = (blk(normal) * wgt).sum(axis=2)
+    ln = np.linalg.norm(N, axis=2, keepdims=True)
+    N = np.where(ln > 1e-6, N / np.maximum(ln, 1e-6), 0)
+    C = (blk(albedo) * wgt).sum(axis=2) / den
+    return keep, P.astype(np.float32), N.astype(np.float32), C.astype(np.float32)
+
+
+class _Camera:
+    """An orthographic camera aimed at the origin from an elevation, and the
+    world-to-camera matrix the drawing works out depths with."""
+
+    def __init__(self, sc):
+        import bpy
+        cam = bpy.data.cameras.new("SpinCam")
+        cam.type = 'ORTHO'
+        cam.clip_start = 0.01
+        cam.clip_end = 100.0
+        self.ob = bpy.data.objects.new("SpinCam", cam)
+        sc.collection.objects.link(self.ob)
+        sc.camera = self.ob
+
+    def aim(self, elevation, size):
+        from mathutils import Vector
+        self.ob.data.ortho_scale = size
+        e = math.radians(elevation)
+        d = 10.0
+        # looking north (+Y) from the south, tipped down by the elevation; from
+        # straight above, the picture's up is north
+        eye = Vector((0.0, -d * math.cos(e), d * math.sin(e)))
+        if elevation >= 89.9:
+            eye = Vector((0.0, -1e-4, d))
+        self.ob.location = eye
+        self.ob.rotation_euler = (Vector((0, 0, 0)) - eye).to_track_quat('-Z', 'Y').to_euler()
+
+    def world_to_camera(self):
+        import bpy
+        bpy.context.view_layer.update()
+        return np.array(self.ob.matrix_world.inverted(), np.float64)
+
+
+def _frame_size(ob, pose):
+    """The frame's width in metres: the item turning in it, from any of the
+    three heights, with room round it."""
+    P = np.array([tuple(v.co) for v in ob.data.vertices])
+    r = float(np.max(np.hypot(P[:, 0], P[:, 1])))
+    if pose == "upright":
+        half_h = float(np.max(np.abs(P[:, 2])))
+        lying = float(np.max(np.linalg.norm(P, axis=1)))
+        return 2 * max(half_h, r, lying) * MARGIN
+    return 2 * max(r, float(np.max(np.abs(P[:, 2])))) * MARGIN
+
+
+def passes(cache, items=None, threads=0, frames=FRAMES, models=None):
+    import bpy
+    from mathutils import Euler
+    os.makedirs(cache, exist_ok=True)
+    for key, spec in ITEMS.items():
+        if items and key not in items:
+            continue
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        sc = bpy.context.scene
+        _render_setup(sc, threads)
+        if spec["src"] == "build":
+            ob = _build_sword(spec)
+        elif spec["src"] == "one_handed":
+            ob = _build_one_handed(key, spec, models or os.path.join(HERE, "..", "generic_feminine_model"))
+        else:
+            ob = _load_model(spec)
+        ob.rotation_mode = 'XYZ'
+        size = _frame_size(ob, spec["pose"])
+        cam = _Camera(sc)
+        pos_mat, nrm_mat = _position_material(), _normal_material()
+        albedo = _albedo_materials(ob)
+        originals = list(ob.data.materials)
+        vl = bpy.context.view_layer
+        tmp = os.path.join(cache, f"_{key}.exr")
+        out_dir = os.path.join(cache, key)
+        os.makedirs(out_dir, exist_ok=True)
+        # what the cached frames were rendered from: they are rendered again
+        # if it has changed (the item's spec, its frame), not kept
+        stamp = json.loads(json.dumps({"spec": spec, "frameWorldSize": round(size, 6), "frames": frames}))
+        meta_path = os.path.join(out_dir, "meta.json")
+        if os.path.exists(meta_path):
+            with open(meta_path) as fh:
+                if json.load(fh).get("stamp") != stamp:
+                    for name in os.listdir(out_dir):
+                        if name.endswith(".npz"):
+                            os.remove(os.path.join(out_dir, name))
+        meta = {"item": key, "length": spec["length"], "pose": spec["pose"], "frameWorldSize": size,
+                "frames": frames, "cameras": {}, "tilt": {}, "stamp": stamp}
+        for elev, angle in ELEVATIONS.items():
+            cam.aim(angle, size)
+            meta["cameras"][elev] = cam.world_to_camera().tolist()
+            # from above an upright item lies flat (its long axis along x) to be seen at all
+            tilt = 90.0 if (elev == "top" and spec["pose"] == "upright") else 0.0
+            meta["tilt"][elev] = tilt
+            for f, spin in enumerate(frame_angles(frames)):
+                out = os.path.join(out_dir, f"{elev}_{f:02d}.npz")
+                if os.path.exists(out):
+                    continue
+                ob.rotation_euler = Euler((0.0, math.radians(tilt), math.radians(spin)), 'XYZ')
+                vl.material_override = pos_mat
+                a = _render_to_array(tmp)
+                vl.material_override = nrm_mat
+                b = _render_to_array(tmp)
+                vl.material_override = None
+                for i, m in enumerate(albedo):
+                    ob.data.materials[i] = m
+                c = _render_to_array(tmp)
+                for i, m in enumerate(originals):
+                    ob.data.materials[i] = m
+                keep, P, N, C = _reduce(a[:, :, :3], b[:, :, :3], c[:, :, :3], a[:, :, 3])
+                np.savez_compressed(out, keep=keep, pos=P, normal=N, albedo=C)
+            print(f"[spin] {key} {elev}: {frames} frames", flush=True)
+        with open(meta_path, "w") as fh:
+            json.dump(meta, fh)
+
+
+# ================================================================== draw (numpy, Pillow)
+
+# Each item's parts, in order, and the rule that says which part a pixel is,
+# from its colour (OKLab lightness L, chroma C, hue h in degrees) and where it
+# is on the item at rest (x, y, z over the item's length: z from -0.5 at the
+# bottom to 0.5 at the top; the axe's head and the crossbow's prod spread
+# along y, the bow bends along x with its string at the -x side). The part
+# names are what Larsons-Game's sprite/TierLook recolours for a weapon's
+# tier: handle, blade (an edge, a point, the staff's crystal, the mace's
+# head), body (a bow's limbs, a crossbow's stock), prod, wood (the staff's
+# and the wand's shaft), tip (the wand's), fittings (guard, pommel, bands,
+# metal work) and string - which no tier recolours.
+def _sword_parts(L, C, h, x, y, z):
+    return np.select([C > 0.065, L < 0.6], [1, 2], 0)
+
+
+def _axe_parts(L, C, h, x, y, z):
+    wood = (C > 0.028) & (L < 0.36) & (h > 20) & (h < 75)
+    head = ((z > 0.12) & (np.abs(y) > 0.06)) | (z > 0.38)
+    return np.select([wood & ~head, head], [0, 1], 2)
+
+
+def _bow_parts(L, C, h, x, y, z):
+    string = (x < -0.08) & (np.abs(z) < 0.44)
+    grip = (L < 0.28) & (np.abs(z) < 0.08) & ~string
+    return np.select([string, grip], [2, 1], 0)
+
+
+def _crossbow_parts(L, C, h, x, y, z):
+    grey = (C < 0.03) & (L > 0.5)
+    string = grey & (np.abs(y) > 0.05)
+    prod = (np.abs(y) > 0.08) & (z > 0.15) & ~string
+    return np.select([string, grey, prod], [3, 2, 1], 0)
+
+
+def _staff_parts(L, C, h, x, y, z):
+    crystal = (C > 0.09) & (h > 260) & (h < 350)
+    return np.where(crystal, 1, 0)
+
+
+def _wand_parts(L, C, h, x, y, z):
+    # its flat colours: the dark handle, the pale tip, the wood between
+    return np.select([L < 0.49, L > 0.7], [1, 2], 0)
+
+
+def _mace_parts(L, C, h, x, y, z):
+    # the iron: the flanged head at the top, the knob and the rings below it
+    iron = (C < 0.03) & (L > 0.5)
+    return np.select([iron & (z > 0.15), iron], [0, 1], 2)
+
+
+def _dagger_parts(L, C, h, x, y, z):
+    # the bright steel blade, the darker iron guard and pommel, the leather grip
+    return np.select([L < 0.5, L > 0.85], [2, 0], 1)
+
+
+# id: (its parts, the rule, how many shades of its own colour each part keeps)
+PARTS = {
+    "sword": (["blade", "fittings", "handle"], _sword_parts, [1, 1, 1]),
+    "battle_axe": (["handle", "blade", "fittings"], _axe_parts, [2, 2, 2]),
+    "longbow": (["body", "handle", "string"], _bow_parts, [2, 1, 1]),
+    "crossbow": (["body", "prod", "fittings", "string"], _crossbow_parts, [2, 1, 1, 1]),
+    "crystal_staff": (["wood", "blade"], _staff_parts, [3, 2]),
+    "wand": (["wood", "handle", "tip"], _wand_parts, [1, 1, 1]),
+    "mace": (["blade", "fittings", "handle"], _mace_parts, [1, 1, 2]),
+    "dagger": (["blade", "fittings", "handle"], _dagger_parts, [1, 1, 1]),
+}
+SHINY = {"blade", "fittings"}      # metal and crystal: the parts with a glint
+GLINT = 0.9                        # how square to the light a shiny pixel faces for its glint
+LIGHT_ABOVE, SHADOW_BELOW = 0.62, -0.05  # a face turned to the viewer stays mid; turned to the light, light
+SAME_TONE = 0.045                  # shades of a part closer than this (OKLab) are one
+BASE_L = (0.22, 0.80)              # a material's own colour, kept off black and white for its bands
+CHROMA = 1.2                       # ... and this much more saturated than the texture's
+HUE_WEIGHT = 2.0                   # snapping to the palette: how much more a colour's hue counts than its lightness
+
+
+def _pa():
+    """The character art's colour science, palette and sheet layout
+    (generic_feminine_model/feminine_model_pixel_art.py)."""
+    sys.path.insert(0, os.path.join(HERE, "..", "generic_feminine_model"))
+    import feminine_model_pixel_art as PA
+    return PA
+
+
+def _load_cache(cache, key):
+    """meta.json and, per height, the passes of every frame: keep (F, n, n)
+    and pos, normal, albedo (F, n, n, 3)."""
+    d = os.path.join(cache, key)
+    with open(os.path.join(d, "meta.json")) as fh:
+        meta = json.load(fh)
+    views = {}
+    for elev in ELEVATIONS:
+        fr = [np.load(os.path.join(d, f"{elev}_{f:02d}.npz")) for f in range(meta["frames"])]
+        views[elev] = {k: np.stack([x[k] for x in fr]) for k in ("keep", "pos", "normal", "albedo")}
+    return meta, views
+
+
+def _lch(PA, albedo):
+    lab = PA.lin_to_oklab(np.clip(albedo, 0, 1))
+    return lab, lab[..., 0], np.hypot(lab[..., 1], lab[..., 2]), np.degrees(np.arctan2(lab[..., 2], lab[..., 1])) % 360
+
+
+def _part_map(rule, lab_l, lab_c, lab_h, pos, length):
+    p = pos / length
+    return rule(lab_l, lab_c, lab_h, p[..., 0], p[..., 1], p[..., 2])
+
+
+def _materials(PA, key, views, length):
+    """The item's materials - (part, its colour in OKLab) - from the side
+    view: each part's own shades by k-means, shades too alike merged, dark
+    to light."""
+    names, rule, shades = PARTS[key]
+    v = views["side"]
+    keep = v["keep"]
+    lab, L, C, h = _lch(PA, v["albedo"][keep])
+    part = _part_map(rule, L, C, h, v["pos"][keep], length)
+    mats = []
+    for i, name in enumerate(names):
+        x = lab[part == i]
+        if len(x) == 0:
+            continue
+        k = shades[i] if len(x) >= 60 * shades[i] else 1
+        c = PA.kmeans(x, k, iters=40) if k > 1 else x.mean(0, keepdims=True)
+        c = c[np.argsort(c[:, 0])]
+        kept = [c[0]]
+        for cc in c[1:]:
+            if np.linalg.norm(cc - kept[-1]) < SAME_TONE:
+                kept[-1] = (kept[-1] + cc) / 2
+            else:
+                kept.append(cc)
+        mats += [(name, cc) for cc in kept]
+    return mats
+
+
+def _material_map(PA, key, v, mats, length):
+    """Material index (F, n, n) of every covered pixel, -1 elsewhere."""
+    names, rule, _ = PARTS[key]
+    keep = v["keep"]
+    out = np.full(keep.shape, -1, np.int16)
+    lab, L, C, h = _lch(PA, v["albedo"][keep])
+    part = _part_map(rule, L, C, h, v["pos"][keep], length)
+    best = np.full(len(lab), -1, np.int16)
+    best_d = np.full(len(lab), np.inf)
+    for m, (name, c) in enumerate(mats):
+        on = part == names.index(name)
+        d = ((lab - c) ** 2).sum(-1)
+        better = on & (d < best_d)
+        best[better], best_d[better] = m, d[better]
+    out[keep] = best
+    # a lone pixel unlike its four neighbours, which agree, takes theirs
+    return PA.despeckle(out, out >= 0).astype(np.int16)
+
+
+def _rotation(tilt, spin):
+    """Blender's Euler((0, tilt, spin), 'XYZ') as a matrix: Rz @ Ry."""
+    t, s = math.radians(tilt), math.radians(spin)
+    ry = np.array([[math.cos(t), 0, math.sin(t)], [0, 1, 0], [-math.sin(t), 0, math.cos(t)]])
+    rz = np.array([[math.cos(s), -math.sin(s), 0], [math.sin(s), math.cos(s), 0], [0, 0, 1]])
+    return rz @ ry
+
+
+def _depth(meta, elev, pos):
+    """Distance from the camera (metres) of every pixel of every frame."""
+    M = np.asarray(meta["cameras"][elev])
+    out = np.empty(pos.shape[:3])
+    for f, spin in enumerate(frame_angles(meta["frames"])):
+        world = pos[f] @ _rotation(meta["tilt"][elev], spin).T
+        out[f] = -(world @ M[2, :3] + M[2, 3])
+    return out
+
+
+def _bands(PA, v, mats, mat):
+    """0 shadow, 1 mid, 2 light, 3 glint - from the normals, softened over a
+    pixel round each so the bands do not break up into specks."""
+    keep = v["keep"]
+    s, w = PA.box(v["normal"].astype(np.float64), keep.astype(np.float64), 1)
+    nrm = s / np.maximum(w, 1e-6)[..., None]
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=-1, keepdims=True), 1e-6)
+    # (the normal pass's camera space looks down +z; the light's has z to the viewer)
+    d = nrm @ (PA.LIGHT * [1.0, 1.0, -1.0])
+    band = np.where(d > LIGHT_ABOVE, 2, np.where(d > SHADOW_BELOW, 1, 0))
+    shiny = np.array([n in SHINY for n, _ in mats] + [False])[mat]
+    band = np.where(shiny & (d > GLINT), 3, band)
+    return PA.despeckle(band, keep)
+
+
+def _lines(keep, depth, step):
+    """0 no line, 1 inner (where the item passes in front of itself), 2 outer
+    (round its silhouette) - only where it is three pixels across, so a
+    string or a slim limb keeps its colour rather than turning into line."""
+    F, n, _ = keep.shape
+
+    def at(a, dy, dx, fill):
+        p = np.pad(a, ((0, 0), (2, 2), (2, 2)), constant_values=fill)
+        return p[:, 2 + dy:2 + dy + n, 2 + dx:2 + dx + n]
+
+    out = np.zeros(keep.shape, np.int8)
+    dep = np.where(keep, depth, np.inf)
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        thick = at(keep, -dy, -dx, False) & at(keep, -2 * dy, -2 * dx, False)
+        across = at(keep, dy, dx, False) & at(keep, -dy, -dx, False)
+        q = at(keep, dy, dx, False)
+        back = at(dep, -dy, -dx, np.inf)
+        with np.errstate(invalid="ignore"):
+            # where its own surface would be over there, from its slope here
+            expect = np.where(np.isfinite(back), 2 * dep - back, dep)
+            behind = keep & q & (at(dep, dy, dx, np.inf) - expect > step)
+        out = np.maximum(out, np.where(keep & ~q & thick, 2, 0))
+        out = np.maximum(out, np.where(behind & (thick | across) & (out < 2), 1, 0))
+    return out
+
+
+def _labels(PA, mats):
+    """Six colours (OKLab) for every material: shadow, mid, light, glint,
+    inner line, outer line - the character art's shading of its own colour,
+    a little more saturated, kept off black and white."""
+    base = np.array([c for _, c in mats]) * [1.0, CHROMA, CHROMA]
+    base[:, 0] = np.clip(base[:, 0], *BASE_L)
+    out = []
+    for b in base:
+        fills = [PA.shade(b[None], np.array([k]))[0] for k in (0, 1, 2, 3)]
+        out += fills + [PA.line_colour(b[None], np.array([False]))[0],
+                        PA.line_colour(b[None], np.array([True]))[0]]
+    return np.array(out)
+
+
+def _snap(PA, pal, lab):
+    """The palette colour (sRGB8) of every label colour: fills (shadow to
+    glint) from the palette's fills, lines from its lines - the nearest, with
+    hue counting double, so a warm grey's light band does not land on a
+    blue-grey a shade lighter, nor a brown's line on a green-black."""
+    w = np.sqrt([1.0, HUE_WEIGHT, HUE_WEIGHT])
+    fill = np.arange(len(lab)) % LABELS_PER_MAT < 4
+    out = np.zeros((len(lab), 3), np.uint8)
+    n_fills = len(pal.fills)
+    out[fill] = pal.rgb[:n_fills][PA.nearest(lab[fill] * w, pal.fills * w)]
+    out[~fill] = pal.rgb[n_fills:][PA.nearest(lab[~fill] * w, pal.lines * w)]
+    return out
+
+
+def draw_item(PA, pal, cache, key, out_root):
+    meta, views = _load_cache(cache, key)
+    length, size = meta["length"], meta["frameWorldSize"]
+    mats = _materials(PA, key, views, length)
+    plte = _snap(PA, pal, _labels(PA, mats))
+    step = max(0.02, 2.5 * size / RES)
+    out_dir = os.path.join(out_root, key, "spin_px128")
+    os.makedirs(out_dir, exist_ok=True)
+    sheets = {}
+    for elev in ELEVATIONS:
+        v = views[elev]
+        mat = _material_map(PA, key, v, mats, length)
+        band = _bands(PA, v, mats, mat)
+        ln = _lines(v["keep"], _depth(meta, elev, v["pos"]), step)
+        idx = np.where(mat >= 0, mat * LABELS_PER_MAT + band, -1).astype(np.int16)
+        on = (ln > 0) & (mat >= 0)
+        idx[on] = mat[on] * LABELS_PER_MAT + np.where(ln[on] == 2, 5, 4)
+        PA.sheet_image(idx, RES, plte).save(os.path.join(out_dir, f"spin_{elev}.png"), optimize=True)
+        sheets[elev] = idx
+    with open(os.path.join(out_dir, "profile.json"), "w") as fh:
+        json.dump({"frameWidth": RES, "frameHeight": RES, "frameWorldSize": round(size, 4),
+                   "pivotHeight": 0.0, "fps": round(meta["frames"] / TURN_SECONDS, 4),
+                   "pixelArt": True, "frames": meta["frames"], "length": length}, fh, indent=1)
+    with open(os.path.join(out_dir, "variants.json"), "w") as fh:
+        json.dump({"version": 1, "labels": len(mats) * LABELS_PER_MAT, "default": {}, "channels": {}}, fh)
+    parts = {}
+    for m, (name, _) in enumerate(mats):
+        parts.setdefault(name, []).append(m)
+    with open(os.path.join(out_dir, "parts.json"), "w") as fh:
+        json.dump({"labelsPerMaterial": LABELS_PER_MAT, "parts": parts,
+                   "materials": [name for name, _ in mats]}, fh, indent=1)
+    print(f"[spin] drew {key}: {len(mats)} materials ({', '.join(n for n, _ in mats)})", flush=True)
+    return sheets, plte
+
+
+def draw(cache, out_root, items=None, preview=None, palette=PALETTE):
+    PA = _pa()
+    pal = PA.load_palette(palette)
+    shots = {}
+    for key in ITEMS:
+        if items and key not in items:
+            continue
+        shots[key] = draw_item(PA, pal, cache, key, out_root)
+    if preview:
+        contact_sheet(shots, preview)
+
+
+def contact_sheet(shots, path, scale=1, every=4):
+    """Every fourth frame of every item from each height, over a ground grey."""
+    from PIL import Image
+    rows = []
+    for key, (sheets, plte) in shots.items():
+        colours = np.vstack([[[150, 156, 168]], np.asarray(plte, np.int64)])
+        for elev, idx in sheets.items():
+            tiles = [colours[np.where(fr >= 0, fr + 1, 0)] for fr in idx[::every]]
+            rows.append(np.concatenate(tiles, axis=1))
+    sheet = np.concatenate(rows, axis=0).astype(np.uint8)
+    Image.fromarray(sheet).resize((sheet.shape[1] * scale, sheet.shape[0] * scale), Image.NEAREST).save(path)
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 1
+    cmd, rest = argv[0], argv[1:]
+    opts = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in rest if "=" in a}
+    args = [a for a in rest if "=" not in a]
+    items = opts["items"].split(",") if "items" in opts else None
+    if cmd == "passes":
+        passes(args[0], items, int(opts.get("threads", 0)), int(opts.get("frames", FRAMES)), opts.get("models"))
+    elif cmd == "draw":
+        draw(args[0], args[1], items, opts.get("preview"), opts.get("palette", PALETTE))
+    else:
+        print(__doc__)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    sys.exit(main(argv))

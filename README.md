@@ -8,6 +8,7 @@ Blender characters for a video game.
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the three weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: an animated oak, three grass tufts blowing in the breeze and three rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 grass the ground is tiled with - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
+| [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -1115,3 +1116,72 @@ python3 scenery/grass_ground.py /path/to/Larsons-Game/assets/scenery [seed=7] [p
 part of it wrapping round the edges so the tile has no seam. The game reads
 all of it from `assets/scenery/` (see Larson's Game's
 `assets/scenery/README.md`).
+
+## The turning items (`items/item_spin_sprites.py`)
+
+The eight weapons the character holds - the sword, the battle axe, the
+longbow, the crossbow, the crystal staff, the wand, the mace and the
+dagger - as 128-pixel pixel art that
+turns in place: how Larson's Game draws an item lying in the world (hovering
+over its shadow in the halo of its rarity, in a beam of light when it has
+just come out of a chest) and its icon in the inventory.
+
+![Every fourth frame of each weapon's turn, from the side, at 45 degrees and
+from above](items/item_spin_sprites.png)
+
+The models are the ones in the character's hands, at their lengths in the
+game: the battle axe (95 cm), the longbow (1.30 m, its loose arrow taken out
+as the weapons script does), the crossbow (85 cm; its stock straightened along
+its own axis, the prod up) and the crystal staff (1.50 m) from this folder,
+the sword (66 cm) as `feminine_model_wardrobe.py` builds it, and the wand
+(30 cm), the mace (63 cm) and the dagger (40 cm) as
+`generic_feminine_model/feminine_model_one_handed.py` models them (`models=`
+points at another copy of that folder, before it is merged here). Each stands
+upright and turns about its long axis; from above, where an upright item would
+be seen end on, it lies flat instead, a blade flat side up.
+
+```bash
+python items/item_spin_sprites.py passes /tmp/spin_cache [items=sword,battle_axe] \
+    [models=/path/to/generic_feminine_model]
+python items/item_spin_sprites.py draw /tmp/spin_cache \
+    /path/to/Larsons-Game/assets/sprites/items [items=...] [preview=item_spin_sprites.png]
+```
+
+(`passes` needs Blender's Python module - `pip install bpy` - or `blender -b
+--factory-startup --python items/item_spin_sprites.py -- passes ...`; `draw`
+only numpy and Pillow.)
+
+1. **Passes** (Blender): every frame of the turn
+   from each height, orthographic, rendered at 256 pixels and reduced to 128
+   by the majority of each 2 x 2 block - where on the item each pixel is (its
+   rest position), its camera-space normal and its colour (the texture the
+   upload's material samples, or a built weapon's flat colours), into a
+   cache with the cameras; frames already in the cache are kept unless the
+   item's line in `ITEMS` or its frame has changed.
+2. **Draw** (seconds): each item's **parts** - handle, blade (an edge, a
+   point, the staff's crystal, the mace's head), body (a bow's limbs, a
+   crossbow's stock), prod, wood (the staff's and the wand's shaft), tip (the
+   wand's), fittings (guard, pommel, bands, metal work) and string - picked by a rule per item from each pixel's colour and where
+   it is on the item; each part keeps up to three shades of its own colour
+   (k-means), each shade a material; **cel shading** in three bands and a
+   glint (on metal and crystal) from the character art's light, with its
+   shading of a colour (`feminine_model_pixel_art.py`); **line art** round
+   the silhouette and where the item passes in front of itself, only where it
+   is three pixels across, so a string or a slim limb keeps its colour; every
+   colour snapped to the 128-colour palette (`pixel_palette.json`), hue
+   counting double so a warm grey stays warm.
+
+What it writes for each item, into `assets/sprites/items/<id>/spin_px128/`
+beside the game's old `icon.png`:
+
+| File | What it is |
+|---|---|
+| `spin_side.png`, `spin_middle.png`, `spin_top.png` | 32 frames each (8 x 4), one turn, from the side, 45 degrees and above - palette PNGs laid out like the character's pixel art: 0 transparent, 1 the empty-frame marker, then six labels per material (shadow, mid, light, glint, inner line, outer line) |
+| `profile.json` | 128 x 128 frames, `frameWorldSize` (the frame's width in metres: the item turning in it with room round it for its halo), 10 fps (a turn in 3.2 s), the item's centre at the frame's centre |
+| `variants.json` | its label count, as every pixel-art sheet has |
+| `parts.json` | which material is which part - what the game recolours for a weapon's tier (a Sharper Axe's handle black, a Crystal Sword's blade pink-purple, a Perfect one all gold; Larson's Game's `sprite/TierLook`) |
+
+To add an item (a piece of armour): give it a line in
+`ITEMS` (its model, length and how it stands) and a rule in `PARTS` (its
+parts and which pixel is which), then run both steps with `items=<id>`.
+
