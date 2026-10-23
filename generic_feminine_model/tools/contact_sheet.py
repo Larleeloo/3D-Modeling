@@ -36,7 +36,8 @@ ROOT = os.environ.get("GAME", os.path.join(GAME_REPO, "assets", "sprites"))
 OUTFIT = json.load(open(os.environ.get("OUTFIT", os.path.join(GAME_REPO, "config", "wardrobe.json"))))
 LEFT = os.environ.get("LEFT") == "1"
 # the game's draw order (Slot); the cape goes first while she faces the camera
-ORDER = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves", "wristwear",
+ORDER = ["body", "underwear", "bra", "shoes", "pants", "chainmail_legs", "leg_plating", "shirt", "chainmail",
+         "chestplate", "belt", "necklace", "gloves", "wristwear",
          "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows", "makeup", "mouth", "hair",
          "hat", "other", "carry_left", "carry_right"]
 
