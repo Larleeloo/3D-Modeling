@@ -4,8 +4,8 @@ Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 80 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump, and the magic crystal staff's ([step 18](#the-crystal-staff-step-18)) - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the four weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
-| [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the three weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 119 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump, the magic crystal staff's ([step 18](#the-crystal-staff-step-18)) and a wand's, a mace's and a dagger's ([step 19](#the-wand-the-mace-and-the-dagger-step-19)) - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the seven weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
+| [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: an animated oak, three grass tufts blowing in the breeze and three rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 grass the ground is tiled with - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
@@ -85,6 +85,7 @@ only need what Blender ships with. In order:
 | 16 | `feminine_model_weapons.py`, `feminine_model_moves.py`, then steps 12 and 14 | edits that file (`feminine_model_moves.py` can be rerun - then step 17 again for the states it re-authors; the weapons script only on a file from before step 17, which it checks; `states=axe_walk` re-authors only those): the battle axe, longbow and crossbow from [`items/`](items/) fitted to the hands, and the 50 sprite states after the first six - crouching, pick-ups, emotes, the sword-and-shield moves and the three weapons' stances (their table is `feminine_model_states.py`); then their cloth and their pixel art - see [More states and the weapons](#more-states-and-the-weapons-step-16) |
 | 17 | `feminine_model_keep_v1.py`, `feminine_model_armed.py`, then steps 12 and 14 (`pin`) | edits that file (can be rerun; `states=axe_attack` re-authors only those): **the second version of every state with a weapon in hand** - the first six and the sword's, the axe's, the bow's and the crossbow's (all but the bow's and the crossbow's parries and the axe's crouched sweep), 47 states - re-authored after how people who are good with these weapons move; the first versions kept as `Sprite_<State>_v1` for A/B comparisons; the axe and the crossbow on bones of their own; then `feminine_model_blade.py`: the sword alone's 11 states (`blade_*`, no shield: the first version of the sword stance's moves) and the axe's crouched sweep back to its first version - see [The weapon moves, second version](#the-weapon-moves-second-version-step-17) |
 | 18 | `feminine_model_staff.py`, then steps 12 and 14 | edits that file (can be rerun; `states=staff_walk` re-authors only those): the magic crystal staff fitted to the right fist on its own bone and its 13 states - carried, used as a walking stick on the walk, a cast, a slam, a spin, a low sweep, a parry and a block - then their cloth and pixel art - see [The crystal staff](#the-crystal-staff-step-18) |
+| 19 | `feminine_model_one_handed.py`, then steps 12 and 14 | edits that file (can be rerun; `states=wand_attack` re-authors only those, `weapons=mace` builds only that one): three one-handed weapons modelled here - a 30 cm wooden wand, a 63 cm flanged mace and a 40 cm dagger - skinned to the right fist, and their 13 states each (39) - then their cloth, their pixel art and their pickup icons - see [The wand, the mace and the dagger](#the-wand-the-mace-and-the-dagger-step-19) |
 
 [`generic_feminine_model/tools/`](generic_feminine_model/tools/) has the helpers for the long runs: a
 runner for the scripts, quick previews of states, the unattended, resumable cloth / passes / drawing
@@ -975,6 +976,51 @@ $T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend armed_p
     /tmp/staff.png module=staff states=staff_walk,staff_attack step=3 views=side:se,side:e
 WORK=$HOME/pixel_work $T/restart.sh states=staff         # the cloth, then the pixel art
 generic_masculine_model/restart.sh states=staff          # his
+```
+
+### The wand, the mace and the dagger (step 19)
+
+Three **one-handed weapons**, modelled in `feminine_model_one_handed.py` (and
+`masculine_model_one_handed.py`, the same on his rig; there are no source
+files for them) and skinned to the right hand, like the sword, each with a
+stance of its own of **13 states** (`feminine_model_states.WAND`, `MACE` and
+`DAGGER`, the axe's and the staff's set; `states=wand` names all of a stance's
+states on the command lines). `Poser` in `feminine_model_armed.py` has them
+(`Poser.one_hand`): the fist on the grip, turned freely to wherever the wrist
+bends least (for the dagger, edge first), and the left hand on the haft for
+the two-handed blows.
+
+| Weapon | What it is | Materials (colour groups, in order) |
+|---|---|---|
+| wand | 30 cm of carved wood: a dark handle with three rings and a knob, a lighter shaft tapering to a pale tip | `Wand_Wood`, `Wand_Grip`, `Wand_Tip` |
+| mace | 63 cm: a flanged iron head (six flanges and a point), an ash haft, a leather-wrapped grip, an iron knob | `Mace_Head`, `Mace_Haft`, `Mace_Grip` |
+| dagger | 40 cm: a double-edged steel blade, an iron guard and pommel, a leather-wrapped grip, held point up | `Dagger_Blade`, `Dagger_Hilt`, `Dagger_Grip` |
+
+| State (frames) | wand | mace | dagger |
+|---|---|---|---|
+| `_idle` (48, loops), `_walk` (28), `_run` (20), `_sprint` (16) | pointed ahead and down like a pen | hanging forward in the hand; over the shoulder at a run | point down by the thigh; at a run held in close |
+| `_crouch_idle` (48), `_crouch_walk` (32) | crouched, the wand ready | crouched, the head resting forward | low, the left hand up as a guard |
+| `_jump` (27) | the first six's jump with it in hand | | |
+| `_attack` (24) | the cast: drawn back by the ear and flicked out at the enemy, held as the spell flies | an overhand smash | a quick thrust |
+| `_heavy_attack` (32) | the great cast: drawn round over the head and thrust out with both hands | a two-handed smash into the ground | a slash and a lunging thrust |
+| `_spin_attack` (30) | a casting turn | a spin with it flung out flat | a spinning slash |
+| `_crouch_attack` (24) | a flick from the crouch | a low sweep at the knees | a rising stab from the crouch |
+| `_parry` (18) | a ward swept up before the face | the haft over the head | a parry |
+| `_block` (30, loops) | a ward held | the haft held across in both hands | a guard |
+
+The materials are fixed colours (Larson's Game recolours them by tier, by
+their order in `variants.json`: the first material's two colour groups, then
+the second's and the third's). Each is drawn only in its own states, cut only
+against what is worn, like the axe and the staff.
+
+```bash
+T=generic_feminine_model/tools
+$T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend feminine_model_one_handed /tmp/oh.log \
+    $PWD/generic_feminine_model/generic_feminine_model.blend
+WORK=$HOME/pixel_work $T/restart.sh states=wand,mace,dagger   # the cloth, then the pixel art
+generic_masculine_model/restart.sh states=wand,mace,dagger    # his
+$T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend feminine_model_sprites /tmp/icons.log \
+    /path/to/Larsons-Game/assets/sprites icon icons=wand,mace,dagger   # the pickup icons
 ```
 
 ## The treasure chest (`items/ornate_treasure_chest/`)

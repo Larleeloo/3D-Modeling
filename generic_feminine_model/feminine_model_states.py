@@ -12,8 +12,9 @@ A state is
   stance    the weapon it is played with: "sword" (the wardrobe's own carry
             items - the sword and shield), "blade" (the wardrobe's own with no
             shield: the sword alone), "axe" (the two-handed battle axe), "bow",
-            "crossbow" or "staff" (the crystal staff); "free" - the hands are empty, nothing carried is
-            drawn (the emotes and the pick-ups)
+            "crossbow", "staff" (the crystal staff), "wand", "mace" or "dagger"
+            (the one-handed weapons); "free" - the hands are empty, nothing
+            carried is drawn (the emotes and the pick-ups)
   speed     metres per second the game moves the character at while it plays
             (locomotion), else 0
   fallback  the state the game shows instead where a character has no sheet
@@ -121,6 +122,54 @@ TABLE = [
     ("staff_crouch_attack", 24, False, "staff", 0.0, "staff_attack"),
     ("staff_parry", 18, False, "staff", 0.0, "parry"),
     ("staff_block", 30, True, "staff", 0.0, "staff_idle"),
+    # --- the wand (feminine_model_one_handed.py), in the right hand: casts - a
+    # flick at the enemy, a great cast with both hands, a casting turn, a flick
+    # from the crouch, a ward thrown up and a ward held
+    ("wand_idle", 48, True, "wand", 0.0, "idle"),
+    ("wand_walk", 28, True, "wand", 1.7, "walk"),
+    ("wand_run", 20, True, "wand", 4.2, "run"),
+    ("wand_sprint", 16, True, "wand", 7.0, "sprint"),
+    ("wand_crouch_idle", 48, True, "wand", 0.0, "crouch_idle"),
+    ("wand_crouch_walk", 32, True, "wand", 0.9, "crouch_walk"),
+    ("wand_jump", 27, False, "wand", 0.0, "jump"),
+    ("wand_attack", 24, False, "wand", 0.0, "attack"),
+    ("wand_heavy_attack", 32, False, "wand", 0.0, "wand_attack"),
+    ("wand_spin_attack", 30, False, "wand", 0.0, "wand_attack"),
+    ("wand_crouch_attack", 24, False, "wand", 0.0, "wand_attack"),
+    ("wand_parry", 18, False, "wand", 0.0, "parry"),
+    ("wand_block", 30, True, "wand", 0.0, "wand_idle"),
+    # --- the mace (feminine_model_one_handed.py), in the right hand: an overhand
+    # smash, a two-handed smash into the ground, a spin, a low sweep, a parry
+    # with the haft and the haft held across in both hands
+    ("mace_idle", 48, True, "mace", 0.0, "idle"),
+    ("mace_walk", 28, True, "mace", 1.7, "walk"),
+    ("mace_run", 20, True, "mace", 4.2, "run"),
+    ("mace_sprint", 16, True, "mace", 7.0, "sprint"),
+    ("mace_crouch_idle", 48, True, "mace", 0.0, "crouch_idle"),
+    ("mace_crouch_walk", 32, True, "mace", 0.9, "crouch_walk"),
+    ("mace_jump", 27, False, "mace", 0.0, "jump"),
+    ("mace_attack", 24, False, "mace", 0.0, "attack"),
+    ("mace_heavy_attack", 32, False, "mace", 0.0, "mace_attack"),
+    ("mace_spin_attack", 30, False, "mace", 0.0, "mace_attack"),
+    ("mace_crouch_attack", 24, False, "mace", 0.0, "mace_attack"),
+    ("mace_parry", 18, False, "mace", 0.0, "parry"),
+    ("mace_block", 30, True, "mace", 0.0, "mace_idle"),
+    # --- the dagger (feminine_model_one_handed.py), in the right hand, the left
+    # up as a guard: a thrust, a slash and a lunge, a spinning slash, a rising
+    # stab from the crouch, a parry and a guard
+    ("dagger_idle", 48, True, "dagger", 0.0, "idle"),
+    ("dagger_walk", 28, True, "dagger", 1.7, "walk"),
+    ("dagger_run", 20, True, "dagger", 4.2, "run"),
+    ("dagger_sprint", 16, True, "dagger", 7.0, "sprint"),
+    ("dagger_crouch_idle", 48, True, "dagger", 0.0, "crouch_idle"),
+    ("dagger_crouch_walk", 32, True, "dagger", 0.9, "crouch_walk"),
+    ("dagger_jump", 27, False, "dagger", 0.0, "jump"),
+    ("dagger_attack", 24, False, "dagger", 0.0, "attack"),
+    ("dagger_heavy_attack", 32, False, "dagger", 0.0, "dagger_attack"),
+    ("dagger_spin_attack", 30, False, "dagger", 0.0, "dagger_attack"),
+    ("dagger_crouch_attack", 24, False, "dagger", 0.0, "dagger_attack"),
+    ("dagger_parry", 18, False, "dagger", 0.0, "parry"),
+    ("dagger_block", 30, True, "dagger", 0.0, "dagger_idle"),
 ]
 
 FIRST_SIX = [r[0] for r in TABLE[:6]]
@@ -128,12 +177,20 @@ NEW = [r[0] for r in TABLE[6:]]
 # The states re-authored by feminine_model_armed.py (the second version of every
 # state with a weapon in hand - all but the bow's and the crossbow's parries and
 # the axe's crouched sweep, whose first version was liked better, and the sword
-# alone's, which are the first version, and the staff's, made after them); their first versions are kept as
+# alone's, which are the first version, and the staff's and the one-handed
+# weapons', made after them); their first versions are kept as
 # Sprite_<State>_v1 (feminine_model_keep_v1.py)
 KEPT_FIRST = ("bow_parry", "crossbow_parry", "axe_crouch_attack")
-REDONE = [r[0] for r in TABLE if r[3] not in ("free", "blade", "staff") and r[0] not in KEPT_FIRST]
+ONE_HANDED = ("wand", "mace", "dagger")
+REDONE = [r[0] for r in TABLE if r[3] not in ("free", "blade", "staff") + ONE_HANDED and r[0] not in KEPT_FIRST]
 # The crystal staff's states (feminine_model_staff.py, made after the rest: one version)
 STAFF = [r[0] for r in TABLE if r[3] == "staff"]
+# The one-handed weapons' states (feminine_model_one_handed.py, made after the staff's: one version)
+WAND = [r[0] for r in TABLE if r[3] == "wand"]
+MACE = [r[0] for r in TABLE if r[3] == "mace"]
+DAGGER = [r[0] for r in TABLE if r[3] == "dagger"]
+# a stance's name for all its states (states=wand,mace on the command lines)
+STANCE_STATES = {st: [r[0] for r in TABLE if r[3] == st] for st in ("staff",) + ONE_HANDED}
 # The sword alone's states: the first version of these sword-stance states
 BLADE = {r[0]: r[0][len("blade_"):] for r in TABLE if r[3] == "blade"}
 STATE = {r[0]: dict(frames=r[1], loops=r[2], stance=r[3], speed=r[4], fallback=r[5]) for r in TABLE}
@@ -144,6 +201,9 @@ STANCE_ITEMS = {
     "bow": {"carry_left": "longbow"},
     "crossbow": {"carry_right": "crossbow"},
     "staff": {"carry_right": "crystal_staff"},
+    "wand": {"carry_right": "wand"},
+    "mace": {"carry_right": "mace"},
+    "dagger": {"carry_right": "dagger"},
 }
 
 

@@ -474,6 +474,9 @@ STAFF_BONE = "staff_shaft"
 STAFF_OBJECT = "CrystalStaff"
 STAFF_GRIP = m(1.00)         # the carrying fist this far up the shaft from the butt
 STAFF_LENGTH = m(1.50)
+# the one-handed weapons (feminine_model_one_handed.py) are skinned to the right
+# fist, as the sword is: (length, the fist's grip centre up from the butt), metres
+ONE_HANDED = {"wand": (0.30, 0.065), "mace": (0.63, 0.10), "dagger": (0.40, 0.07)}
 
 
 def weapon_rest_frame(ctx, length_from_butt_to_grip, length):
@@ -686,6 +689,11 @@ class Poser:
       crossbow  w_grip/w_axis/w_face: the right fist at the wrist of the stock,
                 the stock forward, its top; fore: the left hand this far along
                 the stock (units); hand2 its weight
+      staff     see Poser.staff
+      wand, mace, dagger (ONE_HANDED)  w_grip/w_axis/w_face: the right fist's
+                grip, the weapon from the butt to its head or point, the way its
+                edge faces; edge how much the fist keeps it that way (else the
+                least bent wrist); slide, hand2: the left hand on the haft
     Frames: body, chest, head, hips, shoulder_l, shoulder_r (feminine_model_moves.frame_of).
     look 0..1: the head turned back to look where the body faces."""
 
@@ -732,6 +740,8 @@ class Poser:
             self.crossbow(pose, basis, P, out)
         elif st == "staff":
             self.staff(pose, basis, P, out)
+        elif st in ONE_HANDED:
+            self.one_hand(pose, basis, P, out)
         return out
 
     def _frame(self, pose, which):
@@ -931,6 +941,41 @@ class Poser:
                                                  pole_weight=P.get("polew_" + other, 0.25))
             out["weight"][other] = w
             self._blend_fk(pose, basis, other, before, w)
+
+    def one_hand(self, pose, basis, P, out):
+        """A one-handed weapon skinned to the right fist (the wand, the mace, the
+        dagger): w_grip is the fist's grip centre, w_axis the weapon from the
+        butt to its head or point, w_face the way its edge faces. A round grip,
+        so the fist takes it from whichever side bends the wrist least - but
+        for an edge (edge > 0, its weight) it keeps the edge facing w_face or
+        straight away from it (a double edge: whichever is nearer). The left
+        hand takes the haft `slide` (units) further along it, + towards the
+        head, hand2 its weight."""
+        ctx, sk = self.ctx, self.ctx.sk
+        bR = self._body_R(pose)
+        G, A, F, R = self.weapon_world(pose, P)
+        pR = Matrix.Identity(3) if P.get("pole_frame") == "level" else R
+        K = self._free_knuckles(pose, "r", G, A, bR)
+        e = P.get("edge", 0.0)
+        kp = (F if F.dot(K) >= 0.0 else -F) if e > 0.0 else None
+        out["miss"]["r"] = self.arms.place(pose, basis, "r", G, A, kp if kp is not None else K,
+                                           self._pole(P, "r", pR, (-0.7, 0.4, -0.6)), bR, roll_free=True,
+                                           pole_weight=P.get("polew_r", 0.25), k_pref=kp, k_weight=e)
+        c, A1, _ = MV.grip_world(ctx, pose, "r")
+        length, grip = ONE_HANDED[self.stance]
+        butt, tip = c - A1 * m(grip), c + A1 * m(length - grip)
+        self.tip_low = min(getattr(self, "tip_low", 9.0), butt.z, tip.z)
+        self.tip_high = max(getattr(self, "tip_high", -9.0), tip.z)
+        w = P.get("hand2", 0.0)
+        if w > 0.0:
+            G2 = c + A1 * P.get("slide", m(0.10))
+            K2 = self._free_knuckles(pose, "l", G2, A1, bR)
+            before = self._arm_copy(basis, "l")
+            out["miss"]["l"] = self.arms.place(pose, basis, "l", G2, A1, K2,
+                                               self._pole(P, "l", pR, (0.7, 0.4, -0.6)), bR, roll_free=True,
+                                               pole_weight=P.get("polew_l", 0.25))
+            out["weight"]["l"] = w
+            self._blend_fk(pose, basis, "l", before, w)
 
     def _reachable(self, pose, key, c, A, want, lo, hi):
         """Where along a shaft (from c along A, between lo and hi) hand `key`
@@ -1240,6 +1285,9 @@ class State:
                 f"its crystal up to {self.poser.high * SA.METRES_PER_UNIT:.2f} m")
         elif hasattr(self.poser, "low"):
             log(f"{self.name}: the axe head's centre comes down to {self.poser.low * SA.METRES_PER_UNIT:.2f} m")
+        if hasattr(self.poser, "tip_low"):
+            log(f"{self.name}: the weapon's ends come down to {self.poser.tip_low * SA.METRES_PER_UNIT:.2f} m, "
+                f"its head or point up to {self.poser.tip_high * SA.METRES_PER_UNIT:.2f} m")
         return frames, slides, axes
 
 
