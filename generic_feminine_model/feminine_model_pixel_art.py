@@ -495,9 +495,34 @@ class ItemColours:
             if (cover > t).sum() >= 50 or t == 0.0:
                 sel = cover > t if (cover > t).any() else np.ones(len(cover), bool)
                 break
+        x_all, code_all = x, code
         x, code = x[sel], code[sel]
         self.mats, self.share, self.group, self.code = [], [], {}, []
         groups = sorted(set(code.tolist()))
+        # a carried thing's material the best-covered pixels miss (the dagger's
+        # grip, inside her fist in every sample) still gets its colours: from
+        # the samples' other pixels, or else from any sheet of it (a carried
+        # thing's cache is small), so that the game can recolour it by tier
+        extra = {}
+        if slot in ("carry_left", "carry_right"):
+            for g in sorted(set(code_all.tolist()) - set(groups)):
+                extra[g] = x_all[code_all == g]
+            d = os.path.join(cache, key)
+            seen = set(code_all.tolist())
+            for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+                if not f.endswith(".npz") or f.endswith(".tmp.npz"):
+                    continue
+                state, elev, direction = f[:-4].rsplit("_", 2)
+                r = reduce(load(cache, key, state, elev, direction), SUMMARY)
+                some = r["fl"] > 0
+                chn = r["chn"][some]
+                new = set(chn.tolist()) - seen
+                if new:
+                    lab = lin_to_oklab(surface_colour(r)[some])
+                    for g in new:
+                        extra[g] = lab[chn == g]
+                    seen |= new
+            groups = sorted(set(groups) | set(extra))
         if self.hair:
             # 0..8 strand buckets, 9 the underlayer: coloured by the hair colour
             for i in range(10):
@@ -509,7 +534,7 @@ class ItemColours:
             groups = [g for g in groups if g // 4 == FIXED]
         rng = np.random.default_rng(5)
         for g in groups:
-            xs = x[code == g]
+            xs = extra[g] if g in extra else x[code == g]
             if len(xs) == 0:
                 continue
             if len(xs) > 30000:
