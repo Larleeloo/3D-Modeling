@@ -44,6 +44,8 @@ Usage:
   blender -b generic_feminine_model.blend --factory-startup \
       --python feminine_model_sprites.py -- OUT_DIR [items=body,sword] \
       [states=walk] [views=side:s,middle:e] [samples=16] [threads=2] [sheets_only]
+  ... -- OUT_DIR icon [icons=sword,wand]          the weapons' items/<id>/icon.png
+  ... -- OUT_DIR wearable_icons [icons=belt,iron_helmet]   the wearables' (WEARABLE_ICONS)
 
 OUT_DIR is the game's assets/sprites folder; frames are kept under
 OUT_DIR/../_frames (delete it afterwards) so an interrupted run resumes.
@@ -651,6 +653,74 @@ def render_icon(out_root, samples, threads, item="sword"):
     log("icon written", path)
 
 
+# Larson's Game's wearables (world/Wearables.java) with a piece of their own:
+# item id -> the sprite item whose objects are drawn, and whether the icon is
+# greyed to silver (the silver pieces are the gold ones, recoloured in the game)
+WEARABLE_ICONS = {
+    "underwear": "underwear/cotton_briefs", "bra": "bra/leather_bralette", "shoes": "shoes/leather_ankle_boots",
+    "pants": "pants/denim_jeans", "baggy_shirt": "shirt/plaid_flannel", "straw_sun_hat": "hat/straw_sun_hat",
+    "beanie": "hat/beanie", "belt": "belt/leather_belt", "gloves": "gloves/black_leather",
+    "sheath": "sheath/sword_left_hip", "laced_shirt": "shirt/laced_shirt", "wool_mantle": "other/wool_mantle",
+    "laced_dress": "shirt/laced_dress", "gold_wrist_band": "wristwear/gold_bangle",
+    "gold_necklace": "necklace/gold_pendant", "gold_hoops": "earrings/gold_hoops",
+    "silver_wrist_band": "wristwear/gold_bangle", "silver_necklace": "necklace/gold_pendant",
+    "silver_hoops": "earrings/gold_hoops", "chainmail_shirt": "chainmail/chainmail_shirt",
+    "chainmail_pants": "chainmail_legs/chainmail_pants",
+}
+WEARABLE_ICONS.update({f"hair_{k.split('/')[1]}": k for k in ITEMS if k.startswith("hair/")})
+WEARABLE_ICONS.update({f"{m}_{p}": f"{slot}/{m}_{p}" for m in ("iron", "steel")
+                       for p, slot in (("chestplate", "chestplate"), ("leg_plating", "leg_plating"),
+                                       ("gauntlets", "gloves"), ("helmet", "hat"))})
+
+
+def render_wearable_icon(out_root, samples, threads, item):
+    """items/<item>/icon.png for a wearable: the piece alone as she wears it
+    in the first frame of idle, from the front right and a little above,
+    filling the frame, lit by the sprites' rig (the face's parts, the dyes and
+    the lipstick have none: the game draws them a bundle in their rarity's
+    colour)."""
+    from PIL import Image
+    key = WEARABLE_ICONS[item]
+    sc = bpy.context.scene
+    render_setup(sc, samples, threads)
+    sc.render.use_border = False
+    set_state("idle")
+    sc.frame_set(1)
+    show, hold = setup_visibility(key)        # (switches the hair's collections on)
+    for ob in hold - show:
+        ob.hide_render, ob.is_holdout = True, False
+    obs = sorted(show, key=lambda o: o.name)
+    rig = Rig(sc)
+    rig.view("side", "se")
+    P = world_points(obs)
+    rig.pivot = Vector(tuple((P.min(axis=0) + P.max(axis=0)) / 2))
+    a, e = -math.radians(DIRECTIONS["se"]), math.radians(20.0)
+    rig.root.matrix_world = (Matrix.Translation(rig.pivot) @ Matrix.Rotation(a, 4, 'Z') @
+                             Matrix.Rotation(-e, 4, 'X'))
+    bpy.context.view_layer.update()
+    M = np.array(rig.cam.matrix_world.inverted())
+    C = P @ M[:3, :3].T + M[:3, 3]
+    lo, hi = C.min(axis=0), C.max(axis=0)
+    right, up = rig.cam.matrix_world.col[0].xyz, rig.cam.matrix_world.col[1].xyz
+    rig.pivot += right * float((lo[0] + hi[0]) / 2) + up * float((lo[1] + hi[1]) / 2)
+    rig.root.matrix_world = (Matrix.Translation(rig.pivot) @ Matrix.Rotation(a, 4, 'Z') @
+                             Matrix.Rotation(-e, 4, 'X'))
+    rig.cam.data.ortho_scale = float(max(hi[0] - lo[0], hi[1] - lo[1])) * 1.12
+    out = os.path.join(out_root, "items", item)
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, "icon.png")
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    a_ = clean(Image.open(path))
+    if item.startswith("silver_"):
+        rgb = a_[..., :3].astype(float)
+        lum = np.clip((rgb @ np.array([0.30, 0.59, 0.11])) * 1.15 + 14, 0, 255)
+        a_[..., :3] = np.clip(lum[..., None] * np.array([0.97, 0.99, 1.03]), 0, 255).astype(np.uint8)
+        a_[a_[..., 3] == 0] = 0
+    Image.fromarray(a_, "RGBA").save(path, optimize=True)
+    log("icon written", path)
+
+
 # ================================================================== main
 def parse_views(s):
     out = []
@@ -687,6 +757,10 @@ def main():
     if "icon" in flags:
         for item in opts.get("icons", "sword").split(","):
             render_icon(out_root, max(samples, 32), threads, item)
+        return
+    if "wearable_icons" in flags:
+        for item in opts["icons"].split(",") if "icons" in opts else WEARABLE_ICONS:
+            render_wearable_icon(out_root, max(samples, 32), threads, item)
         return
     for key in items:
         if "sheets_only" not in flags:
