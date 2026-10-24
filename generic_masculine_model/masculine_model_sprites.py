@@ -12,10 +12,10 @@ Every item is its own layer, rendered with the objects of the layers it can be
 hidden behind set to HOLDOUT (transparent in the picture, but still casting
 their shadows), so the game only has to draw the layers in slot order:
 
-  body -> underwear -> bra -> shoes -> pants -> shirt -> belt -> necklace ->
-  gloves -> wristwear -> wristwear_left -> sheath -> ears -> earrings -> nose ->
-  eyes -> eyebrows -> makeup -> mouth -> hair -> hat -> other -> carry_left ->
-  carry_right
+  body -> underwear -> bra -> shoes -> pants -> chainmail_legs -> leg_plating ->
+  shirt -> chainmail -> chestplate -> belt -> necklace -> gloves -> wristwear ->
+  wristwear_left -> sheath -> ears -> earrings -> nose -> eyes -> eyebrows ->
+  makeup -> mouth -> hair -> hat -> other -> carry_left -> carry_right
 
 with one exception, the cape ('other'). It is cut against the body alone, never
 against the reference hair or hat (which left a hole at its top under any
@@ -145,9 +145,21 @@ ITEMS.update({
     "carry_right/wand": dict(objects=["Wand"]),
     "carry_right/mace": dict(objects=["Mace"]),
     "carry_right/dagger": dict(objects=["Dagger"]),
+    # the armour (masculine_model_armor.py): two slots of mail, two of plate, and
+    # gauntlets and helmets in the gloves' and the hats' slots
+    "chainmail/chainmail_shirt": dict(objects=["ChainmailShirt"]),
+    "chainmail_legs/chainmail_pants": dict(objects=["ChainmailPants"]),
+    "chestplate/iron_chestplate": dict(objects=["IronChestplate"]),
+    "chestplate/steel_chestplate": dict(objects=["SteelChestplate"]),
+    "leg_plating/iron_leg_plating": dict(objects=["IronLegPlating"]),
+    "leg_plating/steel_leg_plating": dict(objects=["SteelLegPlating"]),
+    "gloves/iron_gauntlets": dict(objects=["IronGauntlets"]),
+    "gloves/steel_gauntlets": dict(objects=["SteelGauntlets"]),
+    "hat/iron_helmet": dict(objects=["IronHelmet"]),
+    "hat/steel_helmet": dict(objects=["SteelHelmet"]),
 })
-SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves",
-         "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
+SLOTS = ["body", "underwear", "bra", "shoes", "pants", "chainmail_legs", "leg_plating", "shirt",
+         "chainmail", "chestplate", "belt", "necklace", "gloves", "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
          "makeup", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
 # the outfit the holdouts are cut against: the first item of every slot above
 REFERENCE = {}
@@ -164,7 +176,8 @@ WORN = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace
 HOLDOUT = {
     "body": [],
     "underwear": ["body"], "bra": ["body"], "shoes": ["body"], "pants": ["body", "shoes"],
-    "shirt": ["body", "pants"], "belt": ["body"], "necklace": ["body", "bra", "shirt"],
+    "chainmail_legs": ["body", "shoes"], "leg_plating": ["body", "shoes"],
+    "shirt": ["body", "pants"], "chainmail": ["body"], "chestplate": ["body"], "belt": ["body"], "necklace": ["body", "bra", "shirt"],
     "gloves": ["body"], "wristwear": ["body", "gloves"], "wristwear_left": ["body", "gloves"],
     "sheath": WORN,
     "ears": ["body"], "earrings": ["body", "ears"], "nose": ["body"], "eyes": ["body"],
@@ -181,7 +194,10 @@ HOLDOUT = {
 HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"],
                 "carry_right/battle_axe": HOLDOUT["carry_left"], "carry_right/crossbow": HOLDOUT["carry_left"],
                 "carry_right/crystal_staff": HOLDOUT["carry_left"], "carry_right/wand": HOLDOUT["carry_left"],
-                "carry_right/mace": HOLDOUT["carry_left"], "carry_right/dagger": HOLDOUT["carry_left"]}
+                "carry_right/mace": HOLDOUT["carry_left"], "carry_right/dagger": HOLDOUT["carry_left"],
+                # a helmet is not cut against the hair: long hair stands out
+                # through it, and the game draws the helmet over the hair
+                "hat/iron_helmet": ["body"] + FACE_SLOTS, "hat/steel_helmet": ["body"] + FACE_SLOTS}
 # the caps that close the face's cuts must not hide the parts that fill them
 NOT_HOLDOUT_FOR = {"Body_Caps": set(FACE_SLOTS) - {"earrings"}}
 CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"}

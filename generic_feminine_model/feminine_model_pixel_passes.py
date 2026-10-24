@@ -73,6 +73,10 @@ CHANNEL = {
     "Wand_Wood": (FIXED, 0), "Wand_Grip": (FIXED, 1), "Wand_Tip": (FIXED, 2),
     "Mace_Head": (FIXED, 0), "Mace_Haft": (FIXED, 1), "Mace_Grip": (FIXED, 2),
     "Dagger_Blade": (FIXED, 0), "Dagger_Hilt": (FIXED, 1), "Dagger_Grip": (FIXED, 2),
+    # the armour (its own colours: no dyes)
+    "Mail_Iron": (FIXED, 0), "Mail_Brass": (FIXED, 1), "Mail_Leather": (FIXED, 2),
+    "Iron_Plate": (FIXED, 0), "Iron_Trim": (FIXED, 1), "Steel_Plate": (FIXED, 0), "Steel_Trim": (FIXED, 1),
+    "Gauntlet_Leather": (FIXED, 2),
 }
 AOV_CHANNEL = "chn"
 AOV_HAIR = "hair"

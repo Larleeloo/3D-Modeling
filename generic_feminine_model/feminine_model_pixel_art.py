@@ -84,8 +84,8 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves",
-         "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
+SLOTS = ["body", "underwear", "bra", "shoes", "pants", "chainmail_legs", "leg_plating", "shirt",
+         "chainmail", "chestplate", "belt", "necklace", "gloves", "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
          "makeup", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feminine_model_states as ST          # noqa: E402  (every state, plain Python)
