@@ -14,13 +14,13 @@ own of 13 game-sprite states, the battle axe's and the crystal staff's set
               with both hands), a casting turn (wand_spin_attack), a flick from
               the crouch (wand_crouch_attack), a ward swept up before the face
               (wand_parry) and a ward held (wand_block)
-  the mace    63 cm: a flanged iron head (six flanges and a point), an ash
-              haft, a leather-wrapped grip and an iron knob. Its blows: an
-              overhand smash (mace_attack), a two-handed smash into the ground
-              (mace_heavy_attack), a spin with it flung out flat
-              (mace_spin_attack), a low sweep at the knees (mace_crouch_attack),
-              a parry with the haft over the head (mace_parry) and the haft
-              held across in both hands (mace_block)
+  the mace    63 cm: a big flanged iron head (six flanges and a point, 20 cm
+              across), an ash haft, a leather-wrapped grip and an iron knob.
+              Its blows: an overhand smash (mace_attack), a two-handed smash
+              into the ground (mace_heavy_attack), a spin with it flung out
+              flat (mace_spin_attack), a low sweep at the knees
+              (mace_crouch_attack), a parry with the haft over the head
+              (mace_parry) and the haft held across in both hands (mace_block)
   the dagger  40 cm: a double-edged steel blade, an iron guard and pommel, a
               leather-wrapped grip, held point up out of the fist. A knife
               fighter's moves, in a lower stance with the left hand up as a
@@ -228,7 +228,11 @@ def wand_mesh():
 def mace_mesh():
     """63 cm: an iron knob, a leather-wrapped grip, an iron ring, the ash haft,
     an iron socket and the head - six flanges round a core, each a pointed
-    blade of iron, and a point on top. The head 11 cm across."""
+    blade of iron, and a point on top. The head 20 cm across and 21 cm from
+    the socket to the point, bigger than a real one's (11 cm across) so that
+    it reads as a mace's at 128 pixels; it grows down the haft no further than
+    the left hand's highest grip (mace_block's, 36 cm up), the grip and the
+    length as they were, so the moves are unchanged."""
     M = Mesh()
     HEAD, HAFT, GRIP = 0, 1, 2
     prof = [(0.0, 0.006, HEAD), (0.006, 0.019, HEAD), (0.016, 0.023, HEAD), (0.026, 0.019, HEAD),
@@ -238,20 +242,20 @@ def mace_mesh():
         zz = 0.036 + k * 0.015
         prof += [(zz, 0.0165, GRIP), (zz + 0.0075, 0.0155, GRIP)]
     prof += [(0.172, 0.0160, HEAD), (0.176, 0.0205, HEAD), (0.188, 0.0205, HEAD), (0.192, 0.0145, HAFT),
-             (0.330, 0.0135, HAFT), (0.452, 0.0140, HAFT), (0.456, 0.0190, HEAD), (0.470, 0.0225, HEAD),
-             (0.480, 0.0225, HEAD), (0.585, 0.0225, HEAD), (0.592, 0.0200, HEAD), (0.606, 0.0120, HEAD),
-             (0.630, 0.0015, HEAD)]
+             (0.330, 0.0140, HAFT), (0.416, 0.0150, HAFT), (0.420, 0.0215, HEAD), (0.440, 0.0340, HEAD),
+             (0.452, 0.0360, HEAD), (0.574, 0.0360, HEAD), (0.588, 0.0320, HEAD), (0.606, 0.0180, HEAD),
+             (0.630, 0.0020, HEAD)]
     M.lathe(prof, n=16)
     # the flanges: pointed lozenges standing out from the core
-    zb = 0.470
-    outline_rz = [(0.018, 0.000), (0.032, 0.006), (0.050, 0.030), (0.057, 0.058), (0.054, 0.090),
-                  (0.044, 0.112), (0.030, 0.124), (0.018, 0.128)]
+    zb = 0.432
+    outline_rz = [(0.030, 0.000), (0.055, 0.008), (0.086, 0.039), (0.098, 0.076), (0.093, 0.118),
+                  (0.076, 0.147), (0.052, 0.162), (0.030, 0.168)]
     for k in range(6):
         a = two * k / 6 + two / 12
         rad = Vector((math.cos(a), math.sin(a), 0.0))
         tan = Vector((-math.sin(a), math.cos(a), 0.0))
         pts = [rad * r + Vector((0.0, 0.0, zb + z)) for r, z in outline_rz]
-        M.plate(pts, tan, 0.011, HEAD)
+        M.plate(pts, tan, 0.016, HEAD)
     return M, ["Mace_Head", "Mace_Haft", "Mace_Grip"]
 
 
@@ -1282,6 +1286,8 @@ def run(states=None, out=None, weapons=None):
     arm = bpy.data.objects[SA.ARM_NAME]
     mesh = bpy.data.objects[SA.MESH_NAME]
     ctx, hidden = AR.setup(arm, mesh)
+    # by name: a weapon built again is a new object, the old one removed
+    hidden = [ob.name for ob in hidden]
     if weapons != []:
         build(ctx, weapons)
     specs = SA.spring_specs(arm)
@@ -1292,8 +1298,9 @@ def run(states=None, out=None, weapons=None):
         frames, extras, axes = AUTHORS[name](ctx)
         acts[name] = AR.write(ctx, name, frames, extras, axes, specs)
     SA.build_timeline(arm, bpy.context.scene, acts)
-    for ob in hidden:
-        ob.hide_viewport = False
+    for name in hidden:
+        if name in bpy.data.objects:
+            bpy.data.objects[name].hide_viewport = False
     bpy.context.scene.frame_set(1)
     if out:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(out), compress=True)
