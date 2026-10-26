@@ -12,10 +12,10 @@ Every item is its own layer, rendered with the objects of the layers it can be
 hidden behind set to HOLDOUT (transparent in the picture, but still casting
 their shadows), so the game only has to draw the layers in slot order:
 
-  body -> underwear -> bra -> shoes -> pants -> shirt -> belt -> necklace ->
-  gloves -> wristwear -> wristwear_left -> sheath -> ears -> earrings -> nose ->
-  eyes -> eyebrows -> makeup -> mouth -> hair -> hat -> other -> carry_left ->
-  carry_right
+  body -> underwear -> bra -> shoes -> pants -> chainmail_legs -> leg_plating ->
+  shirt -> chainmail -> chestplate -> belt -> necklace -> gloves -> wristwear ->
+  wristwear_left -> sheath -> ears -> earrings -> nose -> eyes -> eyebrows ->
+  makeup -> mouth -> hair -> hat -> other -> carry_left -> carry_right
 
 with one exception, the cape ('other'). It is cut against the body alone, never
 against the reference hair or hat (which left a hole at its top under any
@@ -44,6 +44,8 @@ Usage:
   blender -b generic_feminine_model.blend --factory-startup \
       --python feminine_model_sprites.py -- OUT_DIR [items=body,sword] \
       [states=walk] [views=side:s,middle:e] [samples=16] [threads=2] [sheets_only]
+  ... -- OUT_DIR icon [icons=sword,wand]          the weapons' items/<id>/icon.png
+  ... -- OUT_DIR wearable_icons [icons=belt,iron_helmet]   the wearables' (WEARABLE_ICONS)
 
 OUT_DIR is the game's assets/sprites folder; frames are kept under
 OUT_DIR/../_frames (delete it afterwards) so an interrupted run resumes.
@@ -139,9 +141,27 @@ ITEMS.update({
     "carry_right/battle_axe": dict(objects=["BattleAxe"]),
     "carry_left/longbow": dict(objects=["Longbow", "BowString", "Arrow"]),
     "carry_right/crossbow": dict(objects=["Crossbow", "Bolt"]),
+    # the crystal staff (feminine_model_staff.py), drawn only in its stance's states
+    "carry_right/crystal_staff": dict(objects=["CrystalStaff"]),
+    # the one-handed weapons (feminine_model_one_handed.py), likewise
+    "carry_right/wand": dict(objects=["Wand"]),
+    "carry_right/mace": dict(objects=["Mace"]),
+    "carry_right/dagger": dict(objects=["Dagger"]),
+    # the armour (feminine_model_armor.py): two slots of mail, two of plate, and
+    # gauntlets and helmets in the gloves' and the hats' slots
+    "chainmail/chainmail_shirt": dict(objects=["ChainmailShirt"]),
+    "chainmail_legs/chainmail_pants": dict(objects=["ChainmailPants"]),
+    "chestplate/iron_chestplate": dict(objects=["IronChestplate"]),
+    "chestplate/steel_chestplate": dict(objects=["SteelChestplate"]),
+    "leg_plating/iron_leg_plating": dict(objects=["IronLegPlating"]),
+    "leg_plating/steel_leg_plating": dict(objects=["SteelLegPlating"]),
+    "gloves/iron_gauntlets": dict(objects=["IronGauntlets"]),
+    "gloves/steel_gauntlets": dict(objects=["SteelGauntlets"]),
+    "hat/iron_helmet": dict(objects=["IronHelmet"]),
+    "hat/steel_helmet": dict(objects=["SteelHelmet"]),
 })
-SLOTS = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace", "gloves",
-         "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
+SLOTS = ["body", "underwear", "bra", "shoes", "pants", "chainmail_legs", "leg_plating", "shirt",
+         "chainmail", "chestplate", "belt", "necklace", "gloves", "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
          "makeup", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
 # the outfit the holdouts are cut against: the first item of every slot above
 REFERENCE = {}
@@ -158,7 +178,8 @@ WORN = ["body", "underwear", "bra", "shoes", "pants", "shirt", "belt", "necklace
 HOLDOUT = {
     "body": [],
     "underwear": ["body"], "bra": ["body"], "shoes": ["body"], "pants": ["body", "shoes"],
-    "shirt": ["body", "pants"], "belt": ["body"], "necklace": ["body", "bra", "shirt"],
+    "chainmail_legs": ["body", "shoes"], "leg_plating": ["body", "shoes"],
+    "shirt": ["body", "pants"], "chainmail": ["body"], "chestplate": ["body"], "belt": ["body"], "necklace": ["body", "bra", "shirt"],
     "gloves": ["body"], "wristwear": ["body", "gloves"], "wristwear_left": ["body", "gloves"],
     "sheath": WORN,
     "ears": ["body"], "earrings": ["body", "ears"], "nose": ["body"], "eyes": ["body"],
@@ -170,9 +191,15 @@ HOLDOUT = {
     "carry_right": WORN + ["sheath", "hair", "hat", "carry_left"] + FACE_SLOTS,
 }
 # per item: the garments that are not cut against a slot's first item; the
-# two-handed weapons not against the other hand's, which is empty while they are held
+# stances' weapons not against the other hand's (the shield), which is empty
+# while they are held
 HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"],
-                "carry_right/battle_axe": HOLDOUT["carry_left"], "carry_right/crossbow": HOLDOUT["carry_left"]}
+                "carry_right/battle_axe": HOLDOUT["carry_left"], "carry_right/crossbow": HOLDOUT["carry_left"],
+                "carry_right/crystal_staff": HOLDOUT["carry_left"], "carry_right/wand": HOLDOUT["carry_left"],
+                "carry_right/mace": HOLDOUT["carry_left"], "carry_right/dagger": HOLDOUT["carry_left"],
+                # a helmet is not cut against the hair: long hair stands out
+                # through it, and the game draws the helmet over the hair
+                "hat/iron_helmet": ["body"] + FACE_SLOTS, "hat/steel_helmet": ["body"] + FACE_SLOTS}
 # the caps that close the face's cuts must not hide the parts that fill them
 NOT_HOLDOUT_FOR = {"Body_Caps": set(FACE_SLOTS) - {"earrings"}}
 CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"}
@@ -567,7 +594,9 @@ def assemble(key, states, frames_root, out_root):
 # nearer the centre of the vertices rather than the far one: the crossbow's
 # bow, not its butt)
 ICONS = {"sword": (["Sword"], 1.0, False), "battle_axe": (["BattleAxe"], 1.1, False),
-         "longbow": (["Longbow", "BowString"], 1.3, False), "crossbow": (["Crossbow", "Bolt"], 1.0, True)}
+         "longbow": (["Longbow", "BowString"], 1.3, False), "crossbow": (["Crossbow", "Bolt"], 1.0, True),
+         "crystal_staff": (["CrystalStaff"], 1.5, True), "wand": (["Wand"], 0.4, False),
+         "mace": (["Mace"], 0.75, False), "dagger": (["Dagger"], 0.5, False)}
 
 
 def render_icon(out_root, samples, threads, item="sword"):
@@ -624,6 +653,74 @@ def render_icon(out_root, samples, threads, item="sword"):
     log("icon written", path)
 
 
+# Larson's Game's wearables (world/Wearables.java) with a piece of their own:
+# item id -> the sprite item whose objects are drawn, and whether the icon is
+# greyed to silver (the silver pieces are the gold ones, recoloured in the game)
+WEARABLE_ICONS = {
+    "underwear": "underwear/cotton_briefs", "bra": "bra/leather_bralette", "shoes": "shoes/leather_ankle_boots",
+    "pants": "pants/denim_jeans", "baggy_shirt": "shirt/plaid_flannel", "straw_sun_hat": "hat/straw_sun_hat",
+    "beanie": "hat/beanie", "belt": "belt/leather_belt", "gloves": "gloves/black_leather",
+    "sheath": "sheath/sword_left_hip", "laced_shirt": "shirt/laced_shirt", "wool_mantle": "other/wool_mantle",
+    "laced_dress": "shirt/laced_dress", "gold_wrist_band": "wristwear/gold_bangle",
+    "gold_necklace": "necklace/gold_pendant", "gold_hoops": "earrings/gold_hoops",
+    "silver_wrist_band": "wristwear/gold_bangle", "silver_necklace": "necklace/gold_pendant",
+    "silver_hoops": "earrings/gold_hoops", "chainmail_shirt": "chainmail/chainmail_shirt",
+    "chainmail_pants": "chainmail_legs/chainmail_pants",
+}
+WEARABLE_ICONS.update({f"hair_{k.split('/')[1]}": k for k in ITEMS if k.startswith("hair/")})
+WEARABLE_ICONS.update({f"{m}_{p}": f"{slot}/{m}_{p}" for m in ("iron", "steel")
+                       for p, slot in (("chestplate", "chestplate"), ("leg_plating", "leg_plating"),
+                                       ("gauntlets", "gloves"), ("helmet", "hat"))})
+
+
+def render_wearable_icon(out_root, samples, threads, item):
+    """items/<item>/icon.png for a wearable: the piece alone as she wears it
+    in the first frame of idle, from the front right and a little above,
+    filling the frame, lit by the sprites' rig (the face's parts, the dyes and
+    the lipstick have none: the game draws them a bundle in their rarity's
+    colour)."""
+    from PIL import Image
+    key = WEARABLE_ICONS[item]
+    sc = bpy.context.scene
+    render_setup(sc, samples, threads)
+    sc.render.use_border = False
+    set_state("idle")
+    sc.frame_set(1)
+    show, hold = setup_visibility(key)        # (switches the hair's collections on)
+    for ob in hold - show:
+        ob.hide_render, ob.is_holdout = True, False
+    obs = sorted(show, key=lambda o: o.name)
+    rig = Rig(sc)
+    rig.view("side", "se")
+    P = world_points(obs)
+    rig.pivot = Vector(tuple((P.min(axis=0) + P.max(axis=0)) / 2))
+    a, e = -math.radians(DIRECTIONS["se"]), math.radians(20.0)
+    rig.root.matrix_world = (Matrix.Translation(rig.pivot) @ Matrix.Rotation(a, 4, 'Z') @
+                             Matrix.Rotation(-e, 4, 'X'))
+    bpy.context.view_layer.update()
+    M = np.array(rig.cam.matrix_world.inverted())
+    C = P @ M[:3, :3].T + M[:3, 3]
+    lo, hi = C.min(axis=0), C.max(axis=0)
+    right, up = rig.cam.matrix_world.col[0].xyz, rig.cam.matrix_world.col[1].xyz
+    rig.pivot += right * float((lo[0] + hi[0]) / 2) + up * float((lo[1] + hi[1]) / 2)
+    rig.root.matrix_world = (Matrix.Translation(rig.pivot) @ Matrix.Rotation(a, 4, 'Z') @
+                             Matrix.Rotation(-e, 4, 'X'))
+    rig.cam.data.ortho_scale = float(max(hi[0] - lo[0], hi[1] - lo[1])) * 1.12
+    out = os.path.join(out_root, "items", item)
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, "icon.png")
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    a_ = clean(Image.open(path))
+    if item.startswith("silver_"):
+        rgb = a_[..., :3].astype(float)
+        lum = np.clip((rgb @ np.array([0.30, 0.59, 0.11])) * 1.15 + 14, 0, 255)
+        a_[..., :3] = np.clip(lum[..., None] * np.array([0.97, 0.99, 1.03]), 0, 255).astype(np.uint8)
+        a_[a_[..., 3] == 0] = 0
+    Image.fromarray(a_, "RGBA").save(path, optimize=True)
+    log("icon written", path)
+
+
 # ================================================================== main
 def parse_views(s):
     out = []
@@ -660,6 +757,10 @@ def main():
     if "icon" in flags:
         for item in opts.get("icons", "sword").split(","):
             render_icon(out_root, max(samples, 32), threads, item)
+        return
+    if "wearable_icons" in flags:
+        for item in opts["icons"].split(",") if "icons" in opts else WEARABLE_ICONS:
+            render_wearable_icon(out_root, max(samples, 32), threads, item)
         return
     for key in items:
         if "sheets_only" not in flags:

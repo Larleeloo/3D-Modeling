@@ -466,6 +466,17 @@ XB_BONE = "xbow_stock"
 XB_OBJECT = "Crossbow"
 XB_PULL = m(0.25)            # the right fist on the wrist of the stock, this far from the butt
 XB_FORE = m(0.35)            # the left hand under the fore-stock
+# the crystal staff (feminine_model_staff.py) rides staff_shaft: head at the
+# butt, along the shaft to the crystal; one fist (staff_hand, the right unless
+# a state says otherwise) is put on it `grip` from the butt, the other hand
+# `slide` further up (+) or down (-) the shaft
+STAFF_BONE = "staff_shaft"
+STAFF_OBJECT = "CrystalStaff"
+STAFF_GRIP = m(1.00)         # the carrying fist this far up the shaft from the butt
+STAFF_LENGTH = m(1.50)
+# the one-handed weapons (feminine_model_one_handed.py) are skinned to the right
+# fist, as the sword is: (length, the fist's grip centre up from the butt), metres
+ONE_HANDED = {"wand": (0.30, 0.065), "mace": (0.63, 0.10), "dagger": (0.40, 0.07)}
 
 
 def weapon_rest_frame(ctx, length_from_butt_to_grip, length):
@@ -678,6 +689,11 @@ class Poser:
       crossbow  w_grip/w_axis/w_face: the right fist at the wrist of the stock,
                 the stock forward, its top; fore: the left hand this far along
                 the stock (units); hand2 its weight
+      staff     see Poser.staff
+      wand, mace, dagger (ONE_HANDED)  w_grip/w_axis/w_face: the right fist's
+                grip, the weapon from the butt to its head or point, the way its
+                edge faces; edge how much the fist keeps it that way (else the
+                least bent wrist); slide, hand2: the left hand on the haft
     Frames: body, chest, head, hips, shoulder_l, shoulder_r (feminine_model_moves.frame_of).
     look 0..1: the head turned back to look where the body faces."""
 
@@ -722,6 +738,10 @@ class Poser:
             self.bow(pose, basis, P, out)
         elif st == "crossbow":
             self.crossbow(pose, basis, P, out)
+        elif st == "staff":
+            self.staff(pose, basis, P, out)
+        elif st in ONE_HANDED:
+            self.one_hand(pose, basis, P, out)
         return out
 
     def _frame(self, pose, which):
@@ -880,6 +900,101 @@ class Poser:
                                                self._pole(P, "r", R, (-0.7, 0.4, -0.6)), bR, roll_free=True)
             out["weight"]["r"] = w
             self._blend_fk(pose, basis, "r", before, w)
+
+    def staff(self, pose, basis, P, out):
+        """The crystal staff: w_grip is where the carrying fist (staff_hand,
+        "r" by default) holds the shaft, `grip` (units) up from the butt;
+        w_axis the shaft from the butt to the crystal; w_face the way the
+        crystal's broad side faces. The other hand takes the shaft `slide`
+        further along it (+ towards the crystal), hand2 its weight. A round
+        shaft: either fist takes it from whichever side bends the wrist least."""
+        ctx, sk = self.ctx, self.ctx.sk
+        bR = self._body_R(pose)
+        G, A, F, R = self.weapon_world(pose, P)
+        key = P.get("staff_hand", "r")
+        other = "l" if key == "r" else "r"
+        pR = Matrix.Identity(3) if P.get("pole_frame") == "level" else R
+        poles = {"l": (0.7, 0.4, -0.6), "r": (-0.7, 0.4, -0.6)}
+        K = self._free_knuckles(pose, key, G, A, bR)
+        out["miss"][key] = self.arms.place(pose, basis, key, G, A, K,
+                                           self._pole(P, key, pR, poles[key]), bR, roll_free=True,
+                                           pole_weight=P.get("polew_" + key, 0.25))
+        c, _, _ = MV.grip_world(ctx, pose, key)
+        butt = c - A * P.get("grip", STAFF_GRIP)
+        top = butt + A * STAFF_LENGTH
+        self.low = min(getattr(self, "low", 9.0), butt.z, top.z)
+        self.high = max(getattr(self, "high", -9.0), top.z)
+        basis[STAFF_BONE] = axe_bone_basis(ctx, butt, A, F, bone=STAFF_BONE)
+        sk.refresh(pose, basis, [STAFF_BONE])
+        out["staff"] = basis[STAFF_BONE].copy()
+        w = P.get("hand2", 0.0)
+        if w > 0.0:
+            t = self._reachable(pose, other, c, A, P.get("slide", m(-0.35)),
+                                -P.get("grip", STAFF_GRIP) + m(0.05),
+                                STAFF_LENGTH - P.get("grip", STAFF_GRIP) - m(0.30))
+            out["slide"] = t
+            G2 = c + A * t
+            K2 = self._free_knuckles(pose, other, G2, A, bR)
+            before = self._arm_copy(basis, other)
+            out["miss"][other] = self.arms.place(pose, basis, other, G2, A, K2,
+                                                 self._pole(P, other, pR, poles[other]), bR, roll_free=True,
+                                                 pole_weight=P.get("polew_" + other, 0.25))
+            out["weight"][other] = w
+            self._blend_fk(pose, basis, other, before, w)
+
+    def one_hand(self, pose, basis, P, out):
+        """A one-handed weapon skinned to the right fist (the wand, the mace, the
+        dagger): w_grip is the fist's grip centre, w_axis the weapon from the
+        butt to its head or point, w_face the way its edge faces. A round grip,
+        so the fist takes it from whichever side bends the wrist least - but
+        for an edge (edge > 0, its weight) it keeps the edge facing w_face or
+        straight away from it (a double edge: whichever is nearer). The left
+        hand takes the haft `slide` (units) further along it, + towards the
+        head, hand2 its weight."""
+        ctx, sk = self.ctx, self.ctx.sk
+        bR = self._body_R(pose)
+        G, A, F, R = self.weapon_world(pose, P)
+        pR = Matrix.Identity(3) if P.get("pole_frame") == "level" else R
+        K = self._free_knuckles(pose, "r", G, A, bR)
+        e = P.get("edge", 0.0)
+        kp = (F if F.dot(K) >= 0.0 else -F) if e > 0.0 else None
+        out["miss"]["r"] = self.arms.place(pose, basis, "r", G, A, kp if kp is not None else K,
+                                           self._pole(P, "r", pR, (-0.7, 0.4, -0.6)), bR, roll_free=True,
+                                           pole_weight=P.get("polew_r", 0.25), k_pref=kp, k_weight=e)
+        c, A1, _ = MV.grip_world(ctx, pose, "r")
+        length, grip = ONE_HANDED[self.stance]
+        butt, tip = c - A1 * m(grip), c + A1 * m(length - grip)
+        self.tip_low = min(getattr(self, "tip_low", 9.0), butt.z, tip.z)
+        self.tip_high = max(getattr(self, "tip_high", -9.0), tip.z)
+        w = P.get("hand2", 0.0)
+        if w > 0.0:
+            G2 = c + A1 * P.get("slide", m(0.10))
+            K2 = self._free_knuckles(pose, "l", G2, A1, bR)
+            before = self._arm_copy(basis, "l")
+            out["miss"]["l"] = self.arms.place(pose, basis, "l", G2, A1, K2,
+                                               self._pole(P, "l", pR, (0.7, 0.4, -0.6)), bR, roll_free=True,
+                                               pole_weight=P.get("polew_l", 0.25))
+            out["weight"]["l"] = w
+            self._blend_fk(pose, basis, "l", before, w)
+
+    def _reachable(self, pose, key, c, A, want, lo, hi):
+        """Where along a shaft (from c along A, between lo and hi) hand `key`
+        takes it: at `want`, or - out of the arm's reach there - as near to it
+        as the arm reaches (the hand slides along the shaft towards the
+        shoulder rather than reaching past it)."""
+        sk = self.ctx.sk
+        side = "Left" if key == "l" else "Right"
+        S = sk.wpos(pose, f"mixamorig:{side}Arm")
+        L = ((sk.wpos(pose, f"mixamorig:{side}ForeArm") - S).length
+             + (sk.wpos(pose, f"mixamorig:{side}Hand") - sk.wpos(pose, f"mixamorig:{side}ForeArm")).length
+             + self.ctx.grips[key].length * self.ctx.scale * 0.8) * 0.90
+        want = min(max(want, lo), hi)
+        near = min(max((S - c).dot(A), lo), hi)
+        for i in range(21):
+            t = want + (near - want) * i / 20.0
+            if (c + A * t - S).length <= L:
+                return t
+        return near
 
     def _free_knuckles(self, pose, key, G, A, bR):
         """For a round haft the fist can take it from any side: the knuckles the
@@ -1117,6 +1232,15 @@ def step(ctx, key, a, b, f0, f1, height=0.03, pitch_a=0.0, pitch_b=0.0, toe_off=
 
 
 # ================================================================== a state
+def weapon_basis(box):
+    """The basis of the bone a weapon of a stance rides (the axe's, the
+    crossbow's, the staff's), None for the others."""
+    for k in ("axe", "xb", "staff"):
+        if box.get(k) is not None:
+            return box[k]
+    return None
+
+
 class State:
     """One state: keyed channels and a function of the frame on top of them
     (extra(P, f)), built frame by frame through a Poser."""
@@ -1145,7 +1269,7 @@ class State:
                 res, box = self.poser.frame(P)
                 frames.append(res)
                 slides.append(box.get("slide", 0.0))
-                axes.append(box.get("axe") if box.get("axe") is not None else box.get("xb"))
+                axes.append(weapon_basis(box))
         w = self.poser.worst
         if w:
             log(f"{self.name}: hands miss their grips by up to " +
@@ -1156,8 +1280,14 @@ class State:
                 f"{k} twist {v[0]:.0f} bend {v[1]:.0f} deg" for k, v in sorted(st.items())))
         if hasattr(self.poser, "shield_err"):
             log(f"{self.name}: the shield faces up to {self.poser.shield_err:.0f} deg off where it is aimed")
-        if hasattr(self.poser, "low"):
+        if hasattr(self.poser, "high"):
+            log(f"{self.name}: the staff's ends come down to {self.poser.low * SA.METRES_PER_UNIT:.2f} m, "
+                f"its crystal up to {self.poser.high * SA.METRES_PER_UNIT:.2f} m")
+        elif hasattr(self.poser, "low"):
             log(f"{self.name}: the axe head's centre comes down to {self.poser.low * SA.METRES_PER_UNIT:.2f} m")
+        if hasattr(self.poser, "tip_low"):
+            log(f"{self.name}: the weapon's ends come down to {self.poser.tip_low * SA.METRES_PER_UNIT:.2f} m, "
+                f"its head or point up to {self.poser.tip_high * SA.METRES_PER_UNIT:.2f} m")
         return frames, slides, axes
 
 
@@ -1202,7 +1332,7 @@ def armed_gait(ctx, name, g, carry, sword=False):
     if st:
         log(f"{name}: wrists at most " + ", ".join(
             f"{k} twist {v[0]:.0f} bend {v[1]:.0f} deg" for k, v in sorted(st.items())))
-    return frames, [b.get("slide", 0.0) for b in boxes], [b.get("axe") if b.get("axe") is not None else b.get("xb")
+    return frames, [b.get("slide", 0.0) for b in boxes], [weapon_basis(b)
                                                            for b in boxes]
 
 
@@ -1272,6 +1402,8 @@ def write(ctx, name, frames, extras, axes, specs):
         axe_keys(arm, act, N, axes)
     if ST.STATE[name]["stance"] == "crossbow":
         axe_keys(arm, act, N, axes, bone=XB_BONE)
+    if ST.STATE[name]["stance"] == "staff":
+        axe_keys(arm, act, N, axes, bone=STAFF_BONE)
     SA.bake_springs(arm, specs, sc, act, N, loops)
     if loops:
         SA.close_loop(act, N)
@@ -1799,7 +1931,7 @@ def stance_jump(ctx, name, hold):
         box = poser.hands(pose, basis, P)
         frames.append((basis, {}, {}))
         slides.append(box.get("slide", 0.0))
-        axes.append(box.get("axe") if box.get("axe") is not None else box.get("xb"))
+        axes.append(weapon_basis(box))
         for k, v in box.get("miss", {}).items():
             poser.worst[k] = max(poser.worst.get(k, 0.0), v)
     if poser.worst:
