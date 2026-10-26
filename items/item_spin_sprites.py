@@ -57,6 +57,16 @@ generic_feminine_model/feminine_model_one_handed.py models them ("models="
 names another folder holding that module and the ones it imports). To add
 an item, give it a line in ITEMS and a rule in PARTS that says which part
 each pixel is.
+
+What is worn - clothes, jewellery, makeup, hair, armour, the dyes - lies in
+the world as one of three pickups built here (PICKUPS), which the game
+colours for the item: wearable_hanger, a t-shirt on a coat hanger whose
+cloth takes the colour of the item's rarity; armour_shield, a heater shield
+whose face does; and dye_bottle, a bottle whose liquid is the dye's colour.
+These two flat ones lie on their backs from above ("lie": "x"), rather than
+on their sides.
+
+    python item_spin_sprites.py passes /tmp/spin_cache items=wearable_hanger,armour_shield,dye_bottle
 """
 
 import json
@@ -95,6 +105,10 @@ ITEMS = {
                      length=0.85, pose="upright", rotate=(0, 0, 0), straighten=True),
     "crystal_staff": dict(src="magic crystal staff 3d model/magic+crystal+staff+3d+model.obj",
                           length=1.50, pose="upright", rotate=(0, 0, 0)),
+    # the wearables' pickups (built below: PICKUPS), which the game colours
+    "wearable_hanger": dict(src="pickup", length=0.55, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "armour_shield": dict(src="pickup", length=0.60, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "dye_bottle": dict(src="pickup", length=0.32, pose="upright", rotate=(0, 0, 0)),
 }
 
 
@@ -295,6 +309,282 @@ def _build_one_handed(key, spec, models):
     lo, hi = P.min(0), P.max(0)
     me.transform(Matrix.Scale(spec["length"] / (hi - lo)[2], 4) @ Matrix.Translation(-(lo + hi) / 2))
     return ob
+
+
+# ------------------------------------------------------------------ the wearables' pickups
+#
+# What is worn is not drawn as itself lying in the world but as one of three
+# pickups the game colours for it (Larsons-Game's world/Wearables): clothes,
+# jewellery, makeup and hair as a t-shirt on a coat hanger in the colour of
+# the item's rarity, armour as a heater shield in it, and a dye as a bottle
+# of it. Each is built here in flat colours that its PARTS rule tells apart;
+# the part the game recolours is the shirt's cloth, the shield's face and
+# the bottle's liquid.
+
+def _object(name, parts, colours, smooth=()):
+    """One mesh object of (verts, faces, material) parts, each material its
+    flat colour (its albedo), smooth-shaded where named."""
+    import bmesh
+    import bpy
+    verts, faces, mats, names = [], [], [], []
+    for v, f, m in parts:
+        if m not in names:
+            names.append(m)
+        base = len(verts)
+        verts += [tuple(map(float, p)) for p in v]
+        faces += [tuple(int(i) + base for i in fc) for fc in f]
+        mats += [names.index(m)] * len(f)
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    for m in names:
+        mat = bpy.data.materials.new(f"{name}_{m}")
+        mat["albedo"] = colours[m]
+        me.materials.append(mat)
+    for p, k in zip(me.polygons, mats):
+        p.material_index = k
+        p.use_smooth = names[k] in smooth
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def _fit(ob, spec):
+    """Turn the built item by spec's rotation, centre it and scale it to its length."""
+    from mathutils import Euler, Matrix
+    me = ob.data
+    me.transform(Euler([math.radians(a) for a in spec["rotate"]], 'XYZ').to_matrix().to_4x4())
+    P = np.array([tuple(v.co) for v in me.vertices])
+    lo, hi = P.min(0), P.max(0)
+    me.transform(Matrix.Scale(spec["length"] / (hi - lo)[2], 4) @ Matrix.Translation(-(lo + hi) / 2))
+    return ob
+
+
+def _inside(poly, x, z):
+    """Whether each point (x, z) is inside the closed polygon (even-odd rule)."""
+    px, pz = poly[:, 0], poly[:, 1]
+    qx, qz = np.roll(px, -1), np.roll(pz, -1)
+    out = np.zeros(x.shape, bool)
+    for ax, az, bx, bz in zip(px, pz, qx, qz):
+        cross = (az > z) != (bz > z)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xi = ax + (z - az) * (bx - ax) / (bz - az)
+        out ^= cross & (x < xi)
+    return out
+
+
+def _edge_distance(poly, x, z):
+    """Distance from each point (x, z) to the polygon's outline, and the nearest point on it."""
+    best = np.full(x.shape, np.inf)
+    nx, nz = np.zeros(x.shape), np.zeros(x.shape)
+    for a, b in zip(poly, np.roll(poly, -1, axis=0)):
+        d = b - a
+        t = np.clip(((x - a[0]) * d[0] + (z - a[1]) * d[1]) / max(d @ d, 1e-12), 0, 1)
+        cx, cz = a[0] + t * d[0], a[1] + t * d[1]
+        dist = np.hypot(x - cx, z - cz)
+        closer = dist < best
+        best[closer], nx[closer], nz[closer] = dist[closer], cx[closer], cz[closer]
+    return best, nx, nz
+
+
+def _slab(poly, step, front, back, material):
+    """A flat shape of the outline `poly` (x, z) given depth: a grid of
+    `step` over it, its outline vertices moved onto the outline, a front
+    surface at y = front(x, z, d) and a back one at y = back(x, z, d) (d: how
+    far in from the outline), and a side joining them. material(side, x, z,
+    d) names each face's material (side: "front", "back" or "side")."""
+    lo, hi = poly.min(0) - step, poly.max(0) + step
+    xs = np.arange(lo[0], hi[0] + step, step)
+    zs = np.arange(lo[1], hi[1] + step, step)
+    X, Z = np.meshgrid(xs, zs, indexing="ij")
+    inside = _inside(poly, X, Z)
+    # a cell is the shape's when any of its corners is inside; its corners are its vertices
+    cell = inside[:-1, :-1] | inside[1:, :-1] | inside[:-1, 1:] | inside[1:, 1:]
+    used = np.zeros(X.shape, bool)
+    used[:-1, :-1] |= cell
+    used[1:, :-1] |= cell
+    used[:-1, 1:] |= cell
+    used[1:, 1:] |= cell
+    # vertices on the shape's edge (a corner of a cell outside it) go onto the outline
+    edge = np.zeros(X.shape, bool)
+    padded = np.pad(cell, 1)
+    for di in (0, 1):
+        for dj in (0, 1):
+            edge |= ~padded[di:di + X.shape[0], dj:dj + X.shape[1]]
+    edge &= used
+    d, nx, nz = _edge_distance(poly, X, Z)
+    X = np.where(edge, nx, X)
+    Z = np.where(edge, nz, Z)
+    d = np.where(edge, 0.0, np.where(inside, d, 0.0))
+    ids = -np.ones(X.shape, int)
+    ids[used] = np.arange(used.sum())
+    xv, zv, dv = X[used], Z[used], d[used]
+    n = len(xv)
+    yf, yb = front(xv, zv, dv), back(xv, zv, dv)
+    verts = [(xv[i], yf[i], zv[i]) for i in range(n)] + [(xv[i], yb[i], zv[i]) for i in range(n)]
+    faces, mats = [], []
+    for i, j in zip(*np.nonzero(cell)):
+        a, b, c, e = ids[i, j], ids[i + 1, j], ids[i + 1, j + 1], ids[i, j + 1]
+        cx, cz = (xv[a] + xv[c]) / 2, (zv[a] + zv[c]) / 2
+        cd = (dv[a] + dv[b] + dv[c] + dv[e]) / 4
+        faces.append((a, e, c, b))
+        mats.append(material("front", cx, cz, cd))
+        faces.append((a + n, b + n, c + n, e + n))
+        mats.append(material("back", cx, cz, cd))
+    # the side: every cell edge with the shape on one side only
+    for i, j in zip(*np.nonzero(cell)):
+        for (p, q), (di, dj) in (((ids[i, j], ids[i + 1, j]), (0, -1)), ((ids[i + 1, j], ids[i + 1, j + 1]), (1, 0)),
+                                 ((ids[i + 1, j + 1], ids[i, j + 1]), (0, 1)), ((ids[i, j + 1], ids[i, j]), (-1, 0))):
+            ni, nj = i + di, j + dj
+            if 0 <= ni < cell.shape[0] and 0 <= nj < cell.shape[1] and cell[ni, nj]:
+                continue
+            faces.append((p, q, q + n, p + n))
+            mats.append(material("side", (xv[p] + xv[q]) / 2, (zv[p] + zv[q]) / 2, 0.0))
+    out = {}
+    for f, m in zip(faces, mats):
+        out.setdefault(m, []).append(f)
+    return [(verts, fs, m) for m, fs in out.items()]
+
+
+def _tube(path, r, n=10):
+    """A tube of radius r along the polyline `path` (x, y, z points)."""
+    path = np.asarray(path, float)
+    verts, faces = [], []
+    for k, p in enumerate(path):
+        t = path[min(k + 1, len(path) - 1)] - path[max(k - 1, 0)]
+        t /= np.linalg.norm(t)
+        a = np.cross(t, [0.0, 1.0, 0.0])
+        if np.linalg.norm(a) < 1e-6:
+            a = np.cross(t, [1.0, 0.0, 0.0])
+        a /= np.linalg.norm(a)
+        b = np.cross(t, a)
+        for i in range(n):
+            w = 2 * math.pi * i / n
+            verts.append(tuple(p + r * (math.cos(w) * a + math.sin(w) * b)))
+    for k in range(len(path) - 1):
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((k * n + i, k * n + j, (k + 1) * n + j, (k + 1) * n + i))
+    m = len(path) - 1
+    faces.append(tuple(range(n - 1, -1, -1)))
+    faces.append(tuple(m * n + i for i in range(n)))
+    return verts, faces
+
+
+def _mirrored(half):
+    """A left-right symmetric outline from its right half (from the top middle round to the bottom middle)."""
+    half = np.asarray(half, float)
+    left = half[::-1].copy()
+    left[:, 0] *= -1
+    pts = np.vstack([half, left[1:-1]])
+    return pts
+
+
+def _build_hanger(spec):
+    """A t-shirt on a wooden coat hanger with a brass hook: the shirt a slab
+    puffed out towards its middle and curving back at the sleeves, the
+    hanger's arms under its shoulders and its hook above the collar."""
+    shirt = _mirrored([(0.0, 0.352), (0.035, 0.366), (0.062, 0.388), (0.19, 0.348), (0.272, 0.258),
+                       (0.214, 0.214), (0.156, 0.268), (0.150, 0.12), (0.156, 0.0), (0.0, -0.004)])
+
+    def bend(x):
+        return 0.045 * (x / 0.27) ** 2
+
+    def puff(d):
+        return 0.004 + 0.020 * np.sqrt(np.minimum(d / 0.07, 1.0))
+
+    parts = _slab(shirt, 0.006, lambda x, z, d: bend(x) - puff(d), lambda x, z, d: bend(x) + puff(d),
+                  lambda side, x, z, d: "cloth")
+    # the hanger: a wooden bar along the shoulders, its middle showing at the collar
+    bar = []
+    for s in (-1, 1):
+        bar.append([(s * 0.19, bend(0.19), 0.325), (s * 0.12, bend(0.12), 0.354), (0.0, 0.0, 0.375)])
+    path = bar[0] + bar[1][::-1][1:]
+    v, f = _tube(path, 0.0085, 8)
+    parts.append((v, f, "wood"))
+    hook = [(0.0, 0.0, 0.375), (0.0, 0.0, 0.43)]
+    for k in range(1, 15):
+        w = math.pi - math.pi * 1.2 * k / 14
+        hook.append((0.026 + 0.026 * math.cos(w), 0.0, 0.43 + 0.026 * math.sin(w)))
+    v, f = _tube(hook, 0.0045, 8)
+    parts.append((v, f, "brass"))
+    colours = {"cloth": (0.80, 0.80, 0.80), "wood": (0.30, 0.13, 0.05), "brass": (0.85, 0.62, 0.27)}
+    return _fit(_object("Hanger", parts, colours, smooth=("cloth", "wood", "brass")), spec)
+
+
+def _build_shield(spec):
+    """A heater shield, curved across: its face in one colour, a steel rim
+    round it and a boss in its middle, its back wooden."""
+    top = [(0.0, 0.286), (0.11, 0.282), (0.22, 0.27)]
+    side = [(0.22, 0.06)]
+    for k in range(1, 13):
+        w = -math.radians(63.3) * k / 12
+        side.append((-0.18 + 0.40 * math.cos(w), 0.06 + 0.40 * math.sin(w)))
+    half = top + side
+    half[-1] = (0.0, half[-1][1])
+    outline = _mirrored(half)
+    rim = 0.024
+
+    def bow(x):
+        return 0.05 * (x / 0.22) ** 2
+
+    def front(x, z, d):
+        return bow(x) - 0.009 - np.where(d < rim, 0.005, 0.0)
+
+    def back(x, z, d):
+        return bow(x) + 0.009
+
+    def material(side, x, z, d):
+        if side == "back":
+            return "wood"
+        return "steel" if side == "side" or d < rim else "face"
+
+    parts = _slab(outline, 0.006, front, back, material)
+    # the boss: a dome out of the face, round its middle
+    prof = [(0.05 * math.cos(a), 0.05 * math.sin(a) * 0.7) for a in np.linspace(0, math.pi / 2, 7)]
+    prof[-1] = (0.0002, prof[-1][1])
+    v, f = _lathe([(r, h) for r, h in prof], 20)
+    # its axis along -y, at the middle of the face
+    v = [(x, bow(0.0) - 0.009 - z, y + 0.03) for x, y, z in v]
+    parts.append((v, f, "steel"))
+    colours = {"face": (0.05, 0.15, 0.60), "steel": (0.86, 0.87, 0.90), "wood": (0.30, 0.13, 0.05)}
+    return _fit(_object("Shield", parts, colours, smooth=("steel",)), spec)
+
+
+def _build_bottle(spec):
+    """A dye's bottle: a flattened flask full of the dye to its shoulder, a
+    glass neck, a cork and a cord tied round the neck."""
+    body = [(0.0002, 0.0), (0.045, 0.0), (0.07, 0.012), (0.085, 0.05), (0.083, 0.09), (0.072, 0.118),
+            (0.05, 0.138), (0.024, 0.152), (0.019, 0.162), (0.019, 0.205), (0.026, 0.21), (0.026, 0.219),
+            (0.017, 0.222)]
+    level = 0.118
+    parts = []
+    # the body in two: the dye below its level, the glass over it
+    lo = [p for p in body if p[1] <= level]
+    hi = [p for p in body if p[1] >= level]
+    for prof, mat in ((lo, "liquid"), (hi, "glass")):
+        v, f = _lathe(prof, 28)
+        # flattened front to back, the neck kept round
+        v = [(x, y * (0.62 + 0.38 * min(1.0, max(0.0, (z - 0.12) / 0.03))), z) for x, y, z in v]
+        parts.append((v, f, mat))
+    v, f = _lathe([(0.0002, 0.214), (0.0175, 0.214), (0.0195, 0.24), (0.0165, 0.252), (0.0002, 0.253)], 20)
+    parts.append((v, f, "cork"))
+    ring = [(0.0215 * math.cos(a), 0.0215 * math.sin(a), 0.17) for a in np.linspace(0, 2 * math.pi, 25)]
+    v, f = _tube(ring, 0.004, 6)
+    parts.append((v, f, "cork"))
+    tail = [(0.0215, 0.0, 0.17), (0.034, -0.004, 0.155), (0.04, -0.006, 0.132)]
+    v, f = _tube(tail, 0.0035, 6)
+    parts.append((v, f, "cork"))
+    colours = {"liquid": (0.60, 0.02, 0.02), "glass": (0.62, 0.78, 0.86), "cork": (0.45, 0.25, 0.10)}
+    return _fit(_object("Bottle", parts, colours, smooth=("liquid", "glass", "cork")), spec)
+
+
+PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dye_bottle": _build_bottle}
 
 
 def _box(c, size):
@@ -517,6 +807,8 @@ def passes(cache, items=None, threads=0, frames=FRAMES, models=None):
             ob = _build_sword(spec)
         elif spec["src"] == "one_handed":
             ob = _build_one_handed(key, spec, models or os.path.join(HERE, "..", "generic_feminine_model"))
+        elif spec["src"] == "pickup":
+            ob = PICKUPS[key](spec)
         else:
             ob = _load_model(spec)
         ob.rotation_mode = 'XYZ'
@@ -544,14 +836,19 @@ def passes(cache, items=None, threads=0, frames=FRAMES, models=None):
         for elev, angle in ELEVATIONS.items():
             cam.aim(angle, size)
             meta["cameras"][elev] = cam.world_to_camera().tolist()
-            # from above an upright item lies flat (its long axis along x) to be seen at all
+            # from above an upright item lies flat (its long axis along x) to be seen at all;
+            # a flat one ("lie": "x") on its back, its front up and its top to the north
             tilt = 90.0 if (elev == "top" and spec["pose"] == "upright") else 0.0
             meta["tilt"][elev] = tilt
+            meta["lie"] = spec.get("lie", "y")
             for f, spin in enumerate(frame_angles(frames)):
                 out = os.path.join(out_dir, f"{elev}_{f:02d}.npz")
                 if os.path.exists(out):
                     continue
-                ob.rotation_euler = Euler((0.0, math.radians(tilt), math.radians(spin)), 'XYZ')
+                if meta["lie"] == "x":
+                    ob.rotation_euler = Euler((-math.radians(tilt), 0.0, math.radians(spin)), 'XYZ')
+                else:
+                    ob.rotation_euler = Euler((0.0, math.radians(tilt), math.radians(spin)), 'XYZ')
                 vl.material_override = pos_mat
                 a = _render_to_array(tmp)
                 vl.material_override = nrm_mat
@@ -625,6 +922,27 @@ def _dagger_parts(L, C, h, x, y, z):
     return np.select([L < 0.5, L > 0.85], [2, 0], 1)
 
 
+def _hanger_parts(L, C, h, x, y, z):
+    # the grey shirt, the brown wood, the bright brass hook
+    metal = (C > 0.05) & (L > 0.7)
+    wood = (C > 0.03) & ~metal
+    return np.select([wood, metal], [1, 2], 0)
+
+
+def _shield_parts(L, C, h, x, y, z):
+    # the blue face, the brown wooden back, the steel rim and boss
+    face = (C > 0.05) & (h > 200) & (h < 300)
+    wood = (C > 0.03) & (h < 120)
+    return np.select([face, wood], [0, 2], 1)
+
+
+def _bottle_parts(L, C, h, x, y, z):
+    # the red dye, the tan cork and cord, the pale glass
+    liquid = C > 0.12
+    cork = (C > 0.03) & (h < 120) & ~liquid
+    return np.select([liquid, cork], [0, 2], 1)
+
+
 # id: (its parts, the rule, how many shades of its own colour each part keeps)
 PARTS = {
     "sword": (["blade", "fittings", "handle"], _sword_parts, [1, 1, 1]),
@@ -635,8 +953,13 @@ PARTS = {
     "wand": (["wood", "handle", "tip"], _wand_parts, [1, 1, 1]),
     "mace": (["blade", "fittings", "handle"], _mace_parts, [1, 1, 2]),
     "dagger": (["blade", "fittings", "handle"], _dagger_parts, [1, 1, 1]),
+    # the part the game recolours: the shirt's cloth (the rarity's colour),
+    # the shield's face (the rarity's), the bottle's liquid (the dye's)
+    "wearable_hanger": (["cloth", "wood", "fittings"], _hanger_parts, [1, 1, 1]),
+    "armour_shield": (["face", "fittings", "wood"], _shield_parts, [1, 1, 1]),
+    "dye_bottle": (["liquid", "glass", "cork"], _bottle_parts, [1, 1, 1]),
 }
-SHINY = {"blade", "fittings"}      # metal and crystal: the parts with a glint
+SHINY = {"blade", "fittings", "glass", "liquid"}  # metal, crystal and glass: the parts with a glint
 GLINT = 0.9                        # how square to the light a shiny pixel faces for its glint
 LIGHT_ABOVE, SHADOW_BELOW = 0.62, -0.05  # a face turned to the viewer stays mid; turned to the light, light
 SAME_TONE = 0.045                  # shades of a part closer than this (OKLab) are one
@@ -722,11 +1045,16 @@ def _material_map(PA, key, v, mats, length):
     return PA.despeckle(out, out >= 0).astype(np.int16)
 
 
-def _rotation(tilt, spin):
-    """Blender's Euler((0, tilt, spin), 'XYZ') as a matrix: Rz @ Ry."""
+def _rotation(tilt, spin, lie="y"):
+    """Blender's Euler((0, tilt, spin), 'XYZ') as a matrix: Rz @ Ry - or, for
+    an item that lies on its back, Euler((-tilt, 0, spin)): Rz @ Rx."""
     t, s = math.radians(tilt), math.radians(spin)
-    ry = np.array([[math.cos(t), 0, math.sin(t)], [0, 1, 0], [-math.sin(t), 0, math.cos(t)]])
     rz = np.array([[math.cos(s), -math.sin(s), 0], [math.sin(s), math.cos(s), 0], [0, 0, 1]])
+    if lie == "x":
+        t = -t
+        rx = np.array([[1, 0, 0], [0, math.cos(t), -math.sin(t)], [0, math.sin(t), math.cos(t)]])
+        return rz @ rx
+    ry = np.array([[math.cos(t), 0, math.sin(t)], [0, 1, 0], [-math.sin(t), 0, math.cos(t)]])
     return rz @ ry
 
 
@@ -735,7 +1063,7 @@ def _depth(meta, elev, pos):
     M = np.asarray(meta["cameras"][elev])
     out = np.empty(pos.shape[:3])
     for f, spin in enumerate(frame_angles(meta["frames"])):
-        world = pos[f] @ _rotation(meta["tilt"][elev], spin).T
+        world = pos[f] @ _rotation(meta["tilt"][elev], spin, meta.get("lie", "y")).T
         out[f] = -(world @ M[2, :3] + M[2, 3])
     return out
 
