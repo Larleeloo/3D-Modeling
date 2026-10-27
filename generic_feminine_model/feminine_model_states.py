@@ -14,7 +14,9 @@ A state is
             shield: the sword alone), "axe" (the two-handed battle axe), "bow",
             "crossbow", "staff" (the crystal staff), "wand", "mace" or "dagger"
             (the one-handed weapons); "free" - the hands are empty, nothing
-            carried is drawn (the emotes and the pick-ups)
+            carried is drawn (the emotes and the pick-ups); "all" - played
+            with whatever is in the hands, every carried item drawn in it
+            (the dash and the roll: the weapon held in the fist)
   speed     metres per second the game moves the character at while it plays
             (locomotion), else 0
   fallback  the state the game shows instead where a character has no sheet
@@ -170,6 +172,13 @@ TABLE = [
     ("dagger_crouch_attack", 24, False, "dagger", 0.0, "dagger_attack"),
     ("dagger_parry", 18, False, "dagger", 0.0, "parry"),
     ("dagger_block", 30, True, "dagger", 0.0, "dagger_idle"),
+    # --- the dodges (feminine_model_dodge.py), played in every stance with
+    # whatever is in her hands: the dash, a low burst forward with the arms swept
+    # back, and the combat roll, a dive into a shoulder roll and up again - its
+    # first DODGE_SHARED frames the dash's own, so the game can turn a dash into
+    # a roll while the dodge key is held without a jump in the picture
+    ("dash", 12, False, "all", 0.0, "sprint"),
+    ("roll", 22, False, "all", 0.0, "dash"),
 ]
 
 FIRST_SIX = [r[0] for r in TABLE[:6]]
@@ -178,17 +187,23 @@ NEW = [r[0] for r in TABLE[6:]]
 # state with a weapon in hand - all but the bow's and the crossbow's parries and
 # the axe's crouched sweep, whose first version was liked better, and the sword
 # alone's, which are the first version, and the staff's and the one-handed
-# weapons', made after them); their first versions are kept as
+# weapons' and the dodges', made after them); their first versions are kept as
 # Sprite_<State>_v1 (feminine_model_keep_v1.py)
 KEPT_FIRST = ("bow_parry", "crossbow_parry", "axe_crouch_attack")
 ONE_HANDED = ("wand", "mace", "dagger")
-REDONE = [r[0] for r in TABLE if r[3] not in ("free", "blade", "staff") + ONE_HANDED and r[0] not in KEPT_FIRST]
+REDONE = [r[0] for r in TABLE if r[3] not in ("free", "blade", "staff", "all") + ONE_HANDED
+          and r[0] not in KEPT_FIRST]
 # The crystal staff's states (feminine_model_staff.py, made after the rest: one version)
 STAFF = [r[0] for r in TABLE if r[3] == "staff"]
 # The one-handed weapons' states (feminine_model_one_handed.py, made after the staff's: one version)
 WAND = [r[0] for r in TABLE if r[3] == "wand"]
 MACE = [r[0] for r in TABLE if r[3] == "mace"]
 DAGGER = [r[0] for r in TABLE if r[3] == "dagger"]
+# The dodges (feminine_model_dodge.py, made after the one-handed weapons: one version)
+DODGE = [r[0] for r in TABLE if r[3] == "all"]
+# the frames the roll shares with the dash: the push-off (the game decides
+# dash or roll by then)
+DODGE_SHARED = 5
 # a stance's name for all its states (states=wand,mace on the command lines)
 STANCE_STATES = {st: [r[0] for r in TABLE if r[3] == st] for st in ("staff",) + ONE_HANDED}
 # The sword alone's states: the first version of these sword-stance states
@@ -241,10 +256,10 @@ def timeline():
 def items_for(stance):
     """The carried items a stance's states are rendered for (slot/item keys),
     None for the wardrobe's own (the sword stance's every carried item - the
-    sword alone's, every one but the shields)."""
+    sword alone's, every one but the shields; the dodges', every one)."""
     if stance == "free":
         return []
-    if stance in ("sword", "blade"):
+    if stance in ("sword", "blade", "all"):
         return None
     return [f"{slot}/{item}" for slot, item in STANCE_ITEMS[stance].items()]
 
@@ -253,12 +268,15 @@ def renders(key, state):
     """Whether item `key` (slot/item) is drawn in `state`: whatever is worn in
     every state; a carried item only in its stance's states - a stance's weapon
     in that stance's, the wardrobe's own (the sword, the shield) in the sword
-    stance's, and in the sword alone's but for the shields - and nothing
+    stance's, and in the sword alone's but for the shields - every carried
+    item in the dodges' (played with whatever is in the hands), and nothing
     carried in the free states'."""
     slot, item = key.split("/", 1)
     if slot not in ("carry_left", "carry_right"):
         return True
     stance = STATE[state]["stance"]
+    if stance == "all":
+        return True
     own = next((s for s, m in STANCE_ITEMS.items() if m.get(slot) == item), None)
     if own is None and stance == "blade":
         return not item.endswith("shield")

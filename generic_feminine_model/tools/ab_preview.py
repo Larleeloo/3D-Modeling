@@ -46,7 +46,8 @@ SA = S.SA
 BASE = {S.BODY, "Body_Caps", "Briefs", "Bralette", "AnkleBoots"}
 STANCE_OBJECTS = {"sword": ["Sword", "RoundShield"], "blade": ["Sword"], "axe": ["BattleAxe"],
                   "bow": ["Longbow", "BowString", "Arrow"], "crossbow": ["Crossbow", "Bolt"], "staff": ["CrystalStaff"],
-                  "wand": ["Wand"], "mace": ["Mace"], "dagger": ["Dagger"], "free": []}
+                  "wand": ["Wand"], "mace": ["Mace"], "dagger": ["Dagger"], "free": [],
+                  "all": ["Sword"]}
 
 
 def action_name(state, version):

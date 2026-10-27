@@ -79,7 +79,10 @@ ORDER = ["Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"]
 # ahead does, as strong as the state is fast (and a breeze when standing), with
 # a little turbulence so it flutters; any other state (the conversation clips)
 # stands, in the idle's breeze
-CAPE_WIND = {"idle": 0.3, "walk": 0.8, "run": 1.5, "sprint": 2.0, "jump": 1.0, "attack": 0.6}
+CAPE_WIND = {"idle": 0.3, "walk": 0.8, "run": 1.5, "sprint": 2.0, "jump": 1.0, "attack": 0.6,
+             # the dodges burst past a sprint; the same wind for both, so the
+             # roll's first frames (the dash's) are the dash's to the cloth too
+             "dash": 2.4, "roll": 2.4}
 CAPE_WIND_NOISE = 0.3
 
 

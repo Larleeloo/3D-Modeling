@@ -4,7 +4,7 @@ Blender characters for a video game.
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 119 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump, the magic crystal staff's ([step 18](#the-crystal-staff-step-18)) and a wand's, a mace's and a dagger's ([step 19](#the-wand-the-mace-and-the-dagger-step-19)) - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the seven weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
+| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 121 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the dash and the combat roll ([step 20](#the-dash-and-the-combat-roll-step-20)), the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump, the magic crystal staff's ([step 18](#the-crystal-staff-step-18)) and a wand's, a mace's and a dagger's ([step 19](#the-wand-the-mace-and-the-dagger-step-19)) - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the seven weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: an animated oak, three grass tufts blowing in the breeze and three rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 grass the ground is tiled with - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
@@ -86,6 +86,7 @@ only need what Blender ships with. In order:
 | 17 | `feminine_model_keep_v1.py`, `feminine_model_armed.py`, then steps 12 and 14 (`pin`) | edits that file (can be rerun; `states=axe_attack` re-authors only those): **the second version of every state with a weapon in hand** - the first six and the sword's, the axe's, the bow's and the crossbow's (all but the bow's and the crossbow's parries and the axe's crouched sweep), 47 states - re-authored after how people who are good with these weapons move; the first versions kept as `Sprite_<State>_v1` for A/B comparisons; the axe and the crossbow on bones of their own; then `feminine_model_blade.py`: the sword alone's 11 states (`blade_*`, no shield: the first version of the sword stance's moves) and the axe's crouched sweep back to its first version - see [The weapon moves, second version](#the-weapon-moves-second-version-step-17) |
 | 18 | `feminine_model_staff.py`, then steps 12 and 14 | edits that file (can be rerun; `states=staff_walk` re-authors only those): the magic crystal staff fitted to the right fist on its own bone and its 13 states - carried, used as a walking stick on the walk, a cast, a slam, a spin, a low sweep, a parry and a block - then their cloth and pixel art - see [The crystal staff](#the-crystal-staff-step-18) |
 | 19 | `feminine_model_one_handed.py`, then steps 12 and 14 | edits that file (can be rerun; `states=wand_attack` re-authors only those, `weapons=mace` builds only that one): three one-handed weapons modelled here - a 30 cm wooden wand, a 63 cm flanged mace and a 40 cm dagger - skinned to the right fist, and their 13 states each (39) - then their cloth, their pixel art and their pickup icons - see [The wand, the mace and the dagger](#the-wand-the-mace-and-the-dagger-step-19) |
+| 20 | `feminine_model_dodge.py`, then steps 12 and 14 | edits that file (can be rerun; `states=roll` re-authors only that): the dash and the combat roll, two states played in every stance with whatever is in her hands - then their cloth and pixel art - see [The dash and the combat roll](#the-dash-and-the-combat-roll-step-20) |
 
 [`generic_feminine_model/tools/`](generic_feminine_model/tools/) has the helpers for the long runs: a
 runner for the scripts, quick previews of states, the unattended, resumable cloth / passes / drawing
@@ -1021,6 +1022,37 @@ WORK=$HOME/pixel_work $T/restart.sh states=wand,mace,dagger   # the cloth, then 
 generic_masculine_model/restart.sh states=wand,mace,dagger    # his
 $T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend feminine_model_sprites /tmp/icons.log \
     /path/to/Larsons-Game/assets/sprites icon icons=wand,mace,dagger   # the pickup icons
+```
+
+### The dash and the combat roll (step 20)
+
+Two **dodges** for Larson's Game (`feminine_model_dodge.py`, and
+`masculine_model_dodge.py` on his rig), in a stance of their own, `all`:
+played in every stance, so each is rendered with **every carried item** - the
+sword and shield, the sword alone, the axe, the bow, the crossbow, the staff,
+the wand, the mace and the dagger, the weapon kept in the fist (the axe, the
+crossbow and the staff ride their bones, keyed from the right fist; the staff
+taken at its balance). Both play in place; the game moves her.
+
+| State (frames) | |
+|---|---|
+| `dash` (12) | she drops her weight and drives off the back foot - low and leant into it, the back leg straight behind, both arms swept back with the weapon trailing - glides, brakes on the back foot coming through and comes up ready (the game carries her ~3.5 m) |
+| `roll` (22) | the dash's first `DODGE_SHARED` (5) frames - the push-off - then a dive into a tucked forward roll, chin down, knees to the chest, the weapon held across in front of the shins in both hands, once over onto her feet in a crouch and up ready (~4.7 m) |
+
+The shared push-off is what lets the game decide late: the dodge key starts
+the dash at once, and if it is still held when the five frames are over the
+game switches to the roll at the same frame, with nothing in the picture
+jumping. The roll's turn is the whole posed body turned rigidly about its
+middle (the mean of points sampled off the body mesh) and set down so its
+lowest point touches the ground, so she rolls over the ground rather than
+through it. The cape blows back in both (`CAPE_WIND`).
+
+```bash
+T=generic_feminine_model/tools
+$T/run_in_blender.sh generic_feminine_model/generic_feminine_model.blend feminine_model_dodge /tmp/dodge.log \
+    $PWD/generic_feminine_model/generic_feminine_model.blend
+WORK=$HOME/pixel_work $T/restart.sh states=dash,roll          # the cloth, then the pixel art (69 items)
+generic_masculine_model/restart.sh states=dash,roll           # his
 ```
 
 ## The treasure chest (`items/ornate_treasure_chest/`)
