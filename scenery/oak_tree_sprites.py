@@ -112,6 +112,7 @@ FORK_Z = 1.45             # where the limbs leave the trunk (a third of the heig
 # five colours a material: outline, shadow, mid, light, highlight (all palette colours)
 LEAF_RAMP = ["#011c10", "#01412b", "#017647", "#3ba440", "#8edb7a"]
 BARK_RAMP = ["#231101", "#4e2507", "#64412b", "#80562f", "#98774a"]
+LEAF_BANDS = [0.30, 0.46, 0.62, 0.80]   # where the leaves' light value steps up a colour
 
 
 # ================================================================== geometry (numpy)
@@ -149,7 +150,7 @@ class Branch:
     drawn as, and where it hangs on its parent (for the wind)."""
 
     def __init__(self, pts, radii, part, parent=None, attach_u=0.0, seg=12, kind="limb",
-                 grooves=6, rmod=None):
+                 grooves=6, rmod=None, pattern="grooves"):
         self.pts = np.asarray(pts, np.float64)
         self.radii = np.asarray(radii, np.float64)
         self.part = part
@@ -159,6 +160,7 @@ class Branch:
         self.kind = kind
         self.grooves = grooves
         self.rmod = rmod
+        self.pattern = pattern              # the bark's "tex": "grooves" along the wood, or "birch"
         self.s = arclength(self.pts)
         self.length = self.s[-1]
 
@@ -210,10 +212,13 @@ def tube(br, rng_phase):
         ring = P[i] + r[:, None] * (np.cos(th)[:, None] * Ni + np.sin(th)[:, None] * Bi)
         verts.append(ring)
         s = br.s[i]
-        g = (th * br.grooves / (2 * math.pi) + 0.30 * math.sin(s * 2.3 + p1) + 0.12 * math.sin(s * 6.1 + p2)) % 1.0
-        ridge = 0.5 + 0.5 * np.cos(2 * math.pi * g)
-        crack = 0.85 + 0.15 * np.sin(s * 11.0 + th * 3 + p3)
-        tex.append(np.clip(ridge * crack, 0, 1))
+        if br.pattern == "birch":
+            tex.append(birch_marks(th, s, P[i][2], p1, p2, p3))
+        else:
+            g = (th * br.grooves / (2 * math.pi) + 0.30 * math.sin(s * 2.3 + p1) + 0.12 * math.sin(s * 6.1 + p2)) % 1.0
+            ridge = 0.5 + 0.5 * np.cos(2 * math.pi * g)
+            crack = 0.85 + 0.15 * np.sin(s * 11.0 + th * 3 + p3)
+            tex.append(np.clip(ridge * crack, 0, 1))
         u.append(np.full(seg, s / max(br.length, 1e-9)))
     verts = np.concatenate(verts)
     j = np.arange(seg)
@@ -222,6 +227,22 @@ def tube(br, rng_phase):
         a, b = i * seg, (i + 1) * seg
         faces.append(np.stack([a + j, a + (j + 1) % seg, b + (j + 1) % seg, b + j], axis=1))
     return verts, np.concatenate(faces), np.concatenate(tex), np.concatenate(u)
+
+
+def birch_marks(th, s, z, p1, p2, p3):
+    """A birch's bark "tex" round one ring: 1 the white bark, 0 a mark - short
+    dark dashes across the stem (the lenticels), a band of them every few
+    centimetres, each round part of the stem only; and towards the foot the
+    black, fissured bark that birches have there."""
+    band = (s / 0.16 + 0.35 * math.sin(s * 1.7 + p1)) % 1.0
+    k = math.floor(s / 0.16 + 0.35 * math.sin(s * 1.7 + p1))
+    centre = (k * 2.39996 + p2) % (2 * math.pi)                # each band's dash faces its own way
+    half = 0.9 + 0.6 * math.sin(k * 1.3 + p3)                  # and is its own length
+    dash = (band < 0.3) & (np.cos(th - centre) > 1 - half)
+    t = np.where(dash, 0.0, 1.0)
+    foot = max(0.0, min(1.0, (0.75 - z) / 0.6))                # the black foot, ragged upwards
+    fissure = 0.5 + 0.5 * np.sin(th * 5 + s * 9 + p1)
+    return np.where(fissure < foot * 1.1, 0.0, t)
 
 
 class Clump:
@@ -262,8 +283,18 @@ def cube_sphere(k):
 class Tree:
     """The whole tree, at rest, and its wind rig."""
 
-    def __init__(self, seed=SEED, sx=1.0, sz=1.0):
+    # the leaves: cards a square metre of clump radius, their length (m) and
+    # width over length; the hidden core's size in its clump; how much of the
+    # whole crown's round normal is blended into each clump's
+    LEAF_DENSITY = 980
+    LEAF_SIZE = (0.11, 0.15)
+    LEAF_ASPECT = (0.55, 0.75)
+    CORE = 0.80
+    OUTWARD = 0.28
+
+    def __init__(self, seed=SEED, sx=1.0, sz=1.0, top=TOP):
         rng = np.random.default_rng(seed)
+        self.top = top
         self.parts = [None]                     # part id -> dict(kind, name)
         self.branches = []
         self.clumps = []
@@ -435,7 +466,7 @@ class Tree:
                 return cl.r * (0.9 + (lw * np.clip(D @ lobes.T, 0, None) ** 3).sum(-1))
 
             sq = np.array([1.0, 1.0, cl.sq])
-            n = int(980 * cl.r ** 2)
+            n = int(self.LEAF_DENSITY * cl.r ** 2)
             D = unit(rng.normal(size=(n, 3)))
             rho = 1.0 - 0.32 * rng.uniform(0, 1, n) ** 2
             C = cl.c + (radius(D) * rho)[:, None] * D * sq
@@ -443,11 +474,11 @@ class Tree:
             nl = unit(D + rng.normal(0, 0.75, (n, 3)))
             e1 = unit(np.cross(nl, rng.normal(size=(n, 3))))
             e2 = np.cross(nl, e1)
-            L = rng.uniform(0.11, 0.15, n)[:, None] / 2
-            W = L * rng.uniform(0.55, 0.75, (n, 1))
+            L = rng.uniform(*self.LEAF_SIZE, n)[:, None] / 2
+            W = L * rng.uniform(*self.LEAF_ASPECT, (n, 1))
             quad = np.stack([C + e1 * L, C + e2 * W, C - e1 * L, C - e2 * W], axis=1)
             outw = unit(C - self.crown_centre)
-            sn = unit(0.72 * unit(grad + rng.normal(0, 0.16, (n, 3))) + 0.28 * outw)
+            sn = unit((1 - self.OUTWARD) * unit(grad + rng.normal(0, 0.16, (n, 3))) + self.OUTWARD * outw)
             lv.append(quad.reshape(-1, 3))
             lf.append(np.arange(n * 4).reshape(n, 4) + lbase)
             lp.append(np.full(n, cl.part))
@@ -462,8 +493,8 @@ class Tree:
             lbase += n * 4
             # the core: keeps the clump from being see-through
             Dc = sphv
-            Pc = cl.c + (radius(Dc) * 0.80)[:, None] * Dc * sq
-            snc = unit(0.72 * unit(Dc / sq) + 0.28 * unit(Pc - self.crown_centre))
+            Pc = cl.c + (radius(Dc) * self.CORE)[:, None] * Dc * sq
+            snc = unit((1 - self.OUTWARD) * unit(Dc / sq) + self.OUTWARD * unit(Pc - self.crown_centre))
             cv.append(Pc)
             cf.append(sphf + cbase)
             cp.append(np.full(len(sphf), cl.part))
@@ -508,7 +539,7 @@ class Tree:
 
         def rows(nv, bis, us, zs, clumps=None):
             Wm = np.zeros((nv, self.ncol), np.float32)
-            Wm[:, 0] = np.clip(zs / TOP, 0, None) ** 2
+            Wm[:, 0] = np.clip(zs / self.top, 0, None) ** 2
             for bi in np.unique(bis):
                 sel = np.nonzero(bis == bi)[0]
                 for u in np.unique(us[sel]):
@@ -585,15 +616,15 @@ class Tree:
         return bark, quad.reshape(-1, 3), cores, np.repeat(sn, 4, axis=0)
 
 
-def fitted_tree():
-    """The tree, its crown scaled so it stands TOP tall and CROWN_WIDTH across."""
+def fitted_tree(seed=SEED, top=TOP, width=CROWN_WIDTH):
+    """The tree, its crown scaled so it stands `top` tall and `width` across."""
     sx = sz = 1.0
     for _ in range(4):
-        tr = Tree(SEED, sx, sz)
-        x0, x1, top = tr.extents()
-        sx *= 1 + ((CROWN_WIDTH / (x1 - x0)) - 1) * 1.4
-        sz *= 1 + (((TOP - FORK_Z) / (top - FORK_Z)) - 1) * 1.25
-    return Tree(SEED, sx, sz)
+        tr = Tree(seed, sx, sz, top)
+        x0, x1, t = tr.extents()
+        sx *= 1 + ((width / (x1 - x0)) - 1) * 1.4
+        sz *= 1 + (((top - FORK_Z) / (t - FORK_Z)) - 1) * 1.25
+    return Tree(seed, sx, sz, top)
 
 
 # ================================================================== passes (Blender)
@@ -684,7 +715,11 @@ def fill_from_neighbours(arr, part, filled):
     return out
 
 
-def draw_frame(d, kinds, pal, ao_lo, ao_hi):
+def draw_frame(d, kinds, pal, ao_lo, ao_hi, leaf_ramp=LEAF_RAMP, bark_ramp=BARK_RAMP, leaf_bands=LEAF_BANDS,
+               marks=None):
+    """One frame of a tree from its passes. Another species passes its own
+    ramps (five colours each), the leaves' band edges, and - for a birch -
+    `marks`, the colour its bark's marks (tex 0) are drawn in."""
     part0 = d["part"].astype(np.int64)
     part = clean_cover(part0)
     filled = (part > 0) & (part0 == 0)
@@ -703,14 +738,14 @@ def draw_frame(d, kinds, pal, ao_lo, ao_hi):
     cov = part > 0
     h, w = part.shape
 
-    lr = pal.ramp(LEAF_RAMP)
-    br = pal.ramp(BARK_RAMP)
+    lr = pal.ramp(leaf_ramp)
+    br = pal.ramp(bark_ramp)
     d_l = normal @ common.LIGHT
     a_n = np.clip((ao - ao_lo) / max(ao_hi - ao_lo, 1e-6), 0, 1)
 
     # --- leaves: light and occlusion together, a little leafy noise from tex
     v = 0.50 * (0.5 + 0.5 * d_l) + 0.50 * a_n + 0.20 * (tex - 0.5)
-    lb = np.digitize(v, [0.30, 0.46, 0.62, 0.80])                # 0 deep .. 4 bright
+    lb = np.digitize(v, leaf_bands)                              # 0 deep .. 4 bright
     lb = np.where((lb == 4) & (tex < 0.55), 3, lb)
     rgb = np.zeros((h, w, 3))
     rgb[leaf] = lr[lb[leaf]]
@@ -729,9 +764,12 @@ def draw_frame(d, kinds, pal, ao_lo, ao_hi):
     bb = np.where(d_l < -0.08, 1, np.where(d_l < 0.42, 2, 3))   # 1 shadow, 2 mid, 3 light
     bb = np.where((bb == 3) & (d_l > 0.70) & (tex > 0.75), 4, bb)
     bb = np.where((shade > 0.45) | (a_n < 0.25), np.maximum(bb - 1, 1), bb)
-    groove = tex < 0.30
-    bb = np.where(groove, np.maximum(bb - 1, 1), bb)
+    if marks is None:
+        groove = tex < 0.30
+        bb = np.where(groove, np.maximum(bb - 1, 1), bb)
     rgb[bark] = br[bb[bark]]
+    if marks is not None:
+        rgb[bark & (tex < 0.5)] = pal.ramp([marks])[0]
 
     # --- line art
     outline = np.where(leaf[:, :, None], lr[0], br[0])
