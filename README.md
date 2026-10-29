@@ -1055,6 +1055,37 @@ WORK=$HOME/pixel_work $T/restart.sh states=dash,roll          # the cloth, then 
 generic_masculine_model/restart.sh states=dash,roll           # his
 ```
 
+### Aiming up and climbing (step 21)
+
+For the game's heights (its README's *Heights*): the ranged attacks again,
+**aimed up** 40° at a target well above her - a flier, a dummy on a ledge -
+and a **climb** (`feminine_model_aim_up.py`, `feminine_model_climb.py`, and
+`masculine_model_aim_up.py`, `masculine_model_climb.py` on his rig).
+
+| State (frames) | |
+|---|---|
+| `bow_draw_up` (24), `bow_fire_up` (18) | the draw, held at full draw, and the loose, aimed up |
+| `crossbow_fire_up` (30) | the shot, the stock at the shoulder, aimed up |
+| `staff_attack_up` (24), `wand_attack_up` (24) | the casts, the crystal thrust and the wand flicked up at the enemy |
+| `climb` (32, loops) | empty hands, on a rock face in front of her: hand over hand and foot over foot, played in place (the game carries her up at ~0.82 m/s and holds the frame while she hangs still) |
+
+Each aimed-up state is its level state's action frame for frame with the
+upper body leant back from the waist - the spine's three bones turned by
+their share of the angle - so the shoulders, the arms, the head and the
+weapon turn with it and the shot leaves 40° higher: an archer shooting
+uphill keeps the T of the shoulders and bends at the waist. The hips and the
+feet stay as they were. The game picks them when the target is 20° and more
+above her hands. The climb is built on the dodge's poser (both fists IK'd to
+holds that slide down the face) and the armed poser's legs.
+
+```bash
+T=generic_feminine_model/tools
+B=generic_feminine_model/generic_feminine_model.blend
+$T/run_in_blender.sh $B feminine_model_aim_up /tmp/aim.log $PWD/$B      # check: how high each shot points
+$T/run_in_blender.sh $B feminine_model_climb /tmp/climb.log $PWD/$B
+WORK=$HOME/pixel_work $T/restart.sh states=aim_up,climb                  # the cloth, then the pixel art
+```
+
 ## The treasure chest (`items/ornate_treasure_chest/`)
 
 An ornate treasure chest for Larson's Game, at the character's scale (1.1 m
@@ -1135,6 +1166,29 @@ The game reads them as an **object**: `assets/sprites/objects/ornate_chest/`
 with its layers `chest/`, `smoke_back/` and `smoke_front/` (see Larson's
 Game's `assets/sprites/README.md`, "Objects"). The drawing step is
 deterministic: run on the same cache it writes the same files.
+
+## The flying strike dummy (`items/flying_dummy/`)
+
+The game's training dummy (`items/attack_dummy/`) taken off its stake and
+given a pair of burlap wings stretched over willow spars and a tail of straw
+(`flying_dummy_sprites.py`, built in code like the dummy): the same
+straw-stuffed burlap body and head, the target painted on its chest. It is
+posed rather than rigged - the wings hinged at the shoulders - in a 16-frame
+`fly` (flapping, bobbing), an 8-frame `swoop` (diving, the wings swept back,
+fluttering), and its reactions struck on each side (front, back, left,
+right): `hit` (12, knocked away, the wings flung up), `fall` (12, tumbling
+over, the wings folding), `down` (1) and `rise` (18, righting itself and
+beating back up). Its passes are rendered from the game's 24 views and drawn
+in the 128-colour palette by the attack dummy's machinery, into the game's
+`assets/sprites/objects/flying_dummy/` (2.4 m frames aimed 0.5 m up, 24 fps).
+
+```bash
+/opt/bpy52/bin/python items/flying_dummy/flying_dummy_sprites.py passes /tmp/flier_cache   # ~3,000 passes
+python3 items/flying_dummy/flying_dummy_sprites.py draw /tmp/flier_cache \
+    ../Larsons-Game/assets/sprites/objects/flying_dummy preview=items/flying_dummy/flying_dummy_views.png
+```
+
+<img src="items/flying_dummy/flying_dummy_views.png" width="60%" alt="The flying dummy from the game's views: a burlap body with a red target on its chest, flapping burlap wings, a straw tail">
 
 ## Trees, grass and rocks (`scenery/`)
 
