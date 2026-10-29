@@ -33,14 +33,17 @@ helpers this uses):
   * the mail is cut out of the body's own surface and skinned like the skin
     under it, so it bends like cloth would: the shirt smoothed into an
     envelope that stays its distance off the skin, the leggings only pushed
-    out (an envelope webs between the legs); below the crotch each leg's mail
-    goes with its own leg, and where the thighs touch (his) a panel lofted
-    round the inside of each leg, just under the leggings, covers the skin
-    between them once the legs part;
+    out (an envelope webs between the legs) but smoothed over the middle
+    above the gusset (the cleft between the buttocks, the groin), and
+    deformed volume-preserving as the body is; below the crotch each leg's
+    mail goes with its own leg, and where the thighs touch (his) a panel
+    lofted round the inside of each leg, just under the leggings, covers the
+    skin between them once the legs part;
   * the plates are cut and smoothed the same way but weighted to the bones
     that carry them alone (the cuirass to the spine, a thigh plate to the
     thigh, a greave to the shin, the helmet to the head), the weights
-    smoothed, so they stay rigid shells;
+    smoothed, so they stay rigid shells; the cuirass stands further off
+    round the armholes, where the shoulders move under it;
   * the cuffs and the helmet are modelled round the limb or head they fit
     (sections of the forearm, the skull and ears, plus clearance);
   * every edge has a band of the trim material (brass on the steel and the
@@ -113,6 +116,8 @@ PAULDRON_OFF = 38.0
 CUISSE_OFF = 27.0
 POLEYN_OFF = 31.0
 GREAVE_OFF = 22.0
+CUIRASS_FLARE = 26.0       # the cuirass's sides round the armholes stand this much further off
+MAIL_LEGS_BRIDGE = 0.06    # half the width (standing units) of the middle the leggings bridge
 HELMET_OFF = 30.0          # over the skull (and its ears)
 TRIM_MM = 9.0              # width of the edge band
 
@@ -215,6 +220,43 @@ def smooth_weights(bm, Wt, iters=8, f=0.5):
     return Wt / np.maximum(Wt.sum(1, keepdims=True), 1e-9)
 
 
+def envelope_zone(fr, bm, off, zone, steps=30):
+    """Smooth part of a shell into an envelope, as W.smooth_envelope does the
+    whole of one: each vertex moves by its zone(v) (0..1) of the smoothing,
+    and none may end up nearer the skin than `off`. Bridges the hollows
+    (between the buttocks, the groin) that a shell pushed straight off the
+    skin dips into - where it dips, the skin either side comes out through
+    it as soon as the hips bend."""
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.normal_update()
+    # (the shell's winding is not known: outwards is away from the skin)
+    out = 0
+    for v in bm.verts[:200]:
+        loc, _n, _i, _d = fr.bvh.find_nearest(v.co)
+        if loc is not None:
+            out += 1 if (v.co - loc).dot(v.normal) > 0 else -1
+    flip = -1.0 if out < 0 else 1.0
+    zw = {v: zone(v) for v in bm.verts if not v.is_boundary}
+    zw = {v: w for v, w in zw.items() if w > 0.0}
+    for _ in range(steps):
+        new = {}
+        for v, w in zw.items():
+            nb = [e.other_vert(v).co for e in v.link_edges]
+            avg = sum(nb, Vector()) / len(nb)
+            new[v] = v.co.lerp(avg, 0.5 * w)
+        for v, p in new.items():
+            v.co = p
+        bm.normal_update()
+        for v in zw:
+            loc, _n, _i, _d = fr.bvh.find_nearest(v.co)
+            if loc is None:
+                continue
+            n = v.normal * flip
+            h = (v.co - loc).dot(n)
+            if h < off:
+                v.co = v.co + n * (off - h)
+
+
 def edge_band(bm, width, index=1, only=None):
     """Faces within `width` of the piece's open edges take material `index`
     (the trim) - `only` picks which boundary vertices count."""
@@ -259,7 +301,7 @@ class Parts:
         bpy.data.meshes.remove(me)
         self.W.append(Wt)
 
-    def build(self, coll, mats, thickness_mm, rim=True):
+    def build(self, coll, mats, thickness_mm, rim=True, preserve_volume=False):
         me = bpy.data.meshes.new(self.name)
         self.bm.to_mesh(me)
         self.bm.free()
@@ -267,7 +309,8 @@ class Parts:
             me.materials.append(m)
         W.shade_smooth(me)
         Wt = np.vstack(self.W)
-        ob = W.new_object(self.fr, self.name, me, coll, W=Wt, names=self.fr.wnames, preserve_volume=False)
+        ob = W.new_object(self.fr, self.name, me, coll, W=Wt, names=self.fr.wnames,
+                          preserve_volume=preserve_volume)
         sol = ob.modifiers.new("Thickness", 'SOLIDIFY')
         sol.thickness = thickness_mm * MM
         sol.offset = 1.0
@@ -364,6 +407,17 @@ def build_chainmail_pants(fr, coll, mats, lm):
               and min(v.co.x for v in f.verts) < 0.0 < max(v.co.x for v in f.verts)]
     bmesh.ops.delete(bm, geom=bridge, context='FACES')
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    # from the gusset up, the middle (the cleft between the buttocks, the
+    # crotch and the groin) is smoothed over like cloth would lie on it, not
+    # dipped into: crouched, the skin either side of a dip came out through it
+    z_bridge = fr.arm_pt(Vector((0, 0, gusset))).z
+
+    def zone(v):
+        up = min(max((v.co.z - z_bridge) / (0.012 * U), 0.0), 1.0)
+        mid = min(max(1.0 - abs(v.co.x) / (MAIL_LEGS_BRIDGE * U), 0.0), 1.0)
+        return up * min(1.0, 2.0 * mid)
+
+    envelope_zone(fr, bm, MAIL_LEGS_OFF * MM, zone)
     waist = fr.arm_pt(Vector((0, 0, top - 0.016))).z
     for f in bm.faces:
         if f.calc_center_median().z > waist:
@@ -388,8 +442,10 @@ def build_chainmail_pants(fr, coll, mats, lm):
             Wt[i] = fr.W[own[k]]
         Wt[np.ix_(rows, other)] = 0.0
     Wt = restricted_rows(fr, Wt, "mixamorig:Hips")
-    # the gusset goes a little with the hips, the rest evenly with the thighs
-    # (as the skin under it does: more with the hips and the skin pokes out)
+    # the front of the gusset goes a little with the hips, the rest evenly
+    # with the thighs (as the skin under it does: more with the hips and the
+    # skin pokes out); its back goes with the skin under it, the buttocks
+    # (with the thighs, the thighs drag it into them as the hips bend)
     T = np.zeros(len(fr.wnames))
     for bone, w in (("Hips", 0.2), ("LeftUpLeg", 0.4), ("RightUpLeg", 0.4)):
         T[fr.wnames.index(f"mixamorig:{bone}")] = w
@@ -397,7 +453,8 @@ def build_chainmail_pants(fr, coll, mats, lm):
     # step would stretch the faces across it once the legs part)
     rise = np.clip((P[:, 2] - (z_gusset - 0.030 * U)) / (0.030 * U), 0.0, 1.0)
     fall = np.clip(1.0 - (P[:, 2] - crotch) / (0.020 * U), 0.0, 1.0)
-    f = np.clip(1.0 - np.abs(P[:, 0]) / (0.030 * U), 0.0, 1.0) * rise * fall
+    front = np.clip(0.5 - (P[:, 1] - bone_pt(fr, "mixamorig:Hips").y) / (0.030 * U), 0.0, 1.0)
+    f = np.clip(1.0 - np.abs(P[:, 0]) / (0.030 * U), 0.0, 1.0) * rise * fall * front
     Wt = (1 - f)[:, None] * Wt + f[:, None] * T
     p = Parts(fr, "ChainmailPants")
     p.add(bm, Wt)
@@ -428,7 +485,9 @@ def build_chainmail_pants(fr, coll, mats, lm):
             tk = lo.t_of(knee)
             Wt = blend_weights(fr, bm_points(pb), lo.t_of, [(tk - 0.05, up), (tk + 0.05, shin)])
             p.add(pb, smooth_weights(pb, Wt, 4))
-    return p.build(coll, [mats["mail"], mats["mail_leather"]], 2.0)
+    # deformed as the body is (volume preserving): the plain blend bends a
+    # crouch's hips thinner than the skin under them, which then shows through
+    return p.build(coll, [mats["mail"], mats["mail_leather"]], 2.0, preserve_volume=True)
 
 
 # ================================================================== the plates
@@ -481,7 +540,7 @@ class Loft:
     plate and stands its distance off the skin."""
 
     def __init__(self, fr, a, b, ts, angles, off, allow, front=Vector((0, -1, 0)), limit=None,
-                 band=None, smooth=2, closed=False, centre="hull"):
+                 band=None, smooth=2, closed=False, centre="hull", fill=False):
         self.fr = fr
         self.a, self.b = a.copy(), b.copy()
         self.L = (b - a).length
@@ -504,6 +563,18 @@ class Loft:
         C = np.zeros((len(self.ts), 2))
         for k, tk in enumerate(self.ts):
             sel = np.abs(t - tk) < band
+            if fill:
+                # a slice must have skin all round the axis: where the scan's
+                # faces are long (his upper back) a thin one catches the front
+                # alone, its hull loses the back, and the plate sinks into the
+                # skin there in a band - so widen it until it has
+                bk = band
+                for _ in range(6):
+                    if sel.sum() >= 4 and len(np.unique(np.floor(
+                            (np.arctan2(pv[sel], pu[sel]) + math.pi) / (math.pi / 2)).astype(int) % 4)) == 4:
+                        break
+                    bk *= 1.5
+                    sel = np.abs(t - tk) < bk
             if sel.sum() < 4:
                 continue
             Q = np.column_stack([pu[sel], pv[sel]])
@@ -553,7 +624,9 @@ class Loft:
             for j in range(J if self.closed else J - 1):
                 jj = (j + 1) % J
                 q = [V[k][j], V[k][jj], V[k + 1][jj], V[k + 1][j]]
-                if keep is not None and not keep(sum((x.co for x in q), Vector()) / 4):
+                # (kept or not where it would be without the extra)
+                if keep is not None and not keep(sum((self.point(a, b) for a, b in
+                                                      ((k, j), (k, jj), (k + 1, jj), (k + 1, j))), Vector()) / 4):
                     continue
                 bm.faces.new(q)
         loose = [v for v in bm.verts if not v.link_faces]
@@ -636,7 +709,7 @@ def build_chestplate(fr, coll, mats, lm, metal, name):
 
     lo = Loft(fr, a, b, lin(0.0, 1.0, 30), ring(72), CUIRASS_OFF,
               lambda d: d.startswith(TORSO), limit=lambda q: abs(q.x) < sh_x - 0.010 * U,
-              smooth=3, closed=True)
+              smooth=3, closed=True, fill=True)
 
     def keep(c):
         s = fr.std(c)
@@ -652,7 +725,15 @@ def build_chestplate(fr, coll, mats, lm, metal, name):
                 return False
         return True
 
-    bm = lo.bmesh(keep=keep)
+    def flare(k, j):
+        # round the armholes the back of the shoulders and the sides under
+        # the arms move out as the arms move: the plate stands further off
+        # there (the sides fully, straight back a little less)
+        h = W.smoothstep(z_pit - 0.08, z_pit - 0.01, std_z(fr, lo.a + lo.axis * (lo.ts[k] * lo.L)))
+        ang = lo.angles[j]
+        return CUIRASS_FLARE * MM * h * min(1.0, math.sin(ang) ** 2 + 0.8 * max(0.0, -math.cos(ang)))
+
+    bm = lo.bmesh(keep=keep, extra=flare)
     # a ridge down the breastplate
     for v in bm.verts:
         if v.co.y < 0 and not v.is_boundary:
