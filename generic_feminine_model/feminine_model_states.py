@@ -179,7 +179,24 @@ TABLE = [
     # a roll while the dodge key is held without a jump in the picture
     ("dash", 12, False, "all", 0.0, "sprint"),
     ("roll", 22, False, "all", 0.0, "dash"),
+    # --- aiming up (feminine_model_aim_up.py): the ranged attacks again, the
+    # shot leaving AIM_UP_DEGREES higher - each its source state's frames with
+    # the upper body leant back from the waist (the T of the shoulders and the
+    # arms kept, as an archer shoots uphill); the game plays one for a target
+    # well above her
+    ("bow_draw_up", 24, False, "bow", 0.0, "bow_draw"),
+    ("bow_fire_up", 18, False, "bow", 0.0, "bow_fire"),
+    ("crossbow_fire_up", 30, False, "crossbow", 0.0, "crossbow_fire"),
+    ("staff_attack_up", 24, False, "staff", 0.0, "staff_attack"),
+    ("wand_attack_up", 24, False, "wand", 0.0, "wand_attack"),
+    # --- climbing (feminine_model_climb.py), empty hands: hand over hand and
+    # foot over foot up a rock face, in place - the game carries her up it
+    ("climb", 32, True, "free", 0.0, "idle"),
 ]
+
+# the aim-up states and the state each is made from (feminine_model_aim_up.py)
+AIM_UP = {r[0]: r[5] for r in TABLE if r[0].endswith("_up")}
+AIM_UP_DEGREES = 40.0
 
 FIRST_SIX = [r[0] for r in TABLE[:6]]
 NEW = [r[0] for r in TABLE[6:]]
@@ -192,11 +209,11 @@ NEW = [r[0] for r in TABLE[6:]]
 KEPT_FIRST = ("bow_parry", "crossbow_parry", "axe_crouch_attack")
 ONE_HANDED = ("wand", "mace", "dagger")
 REDONE = [r[0] for r in TABLE if r[3] not in ("free", "blade", "staff", "all") + ONE_HANDED
-          and r[0] not in KEPT_FIRST]
+          and r[0] not in KEPT_FIRST and r[0] not in AIM_UP]
 # The crystal staff's states (feminine_model_staff.py, made after the rest: one version)
-STAFF = [r[0] for r in TABLE if r[3] == "staff"]
+STAFF = [r[0] for r in TABLE if r[3] == "staff" and r[0] not in AIM_UP]
 # The one-handed weapons' states (feminine_model_one_handed.py, made after the staff's: one version)
-WAND = [r[0] for r in TABLE if r[3] == "wand"]
+WAND = [r[0] for r in TABLE if r[3] == "wand" and r[0] not in AIM_UP]
 MACE = [r[0] for r in TABLE if r[3] == "mace"]
 DAGGER = [r[0] for r in TABLE if r[3] == "dagger"]
 # The dodges (feminine_model_dodge.py, made after the one-handed weapons: one version)
@@ -205,7 +222,8 @@ DODGE = [r[0] for r in TABLE if r[3] == "all"]
 # dash or roll by then)
 DODGE_SHARED = 5
 # a stance's name for all its states (states=wand,mace on the command lines)
-STANCE_STATES = {st: [r[0] for r in TABLE if r[3] == st] for st in ("staff",) + ONE_HANDED}
+STANCE_STATES = {st: [r[0] for r in TABLE if r[3] == st and r[0] not in AIM_UP] for st in ("staff",) + ONE_HANDED}
+STANCE_STATES["aim_up"] = list(AIM_UP)
 # The sword alone's states: the first version of these sword-stance states
 BLADE = {r[0]: r[0][len("blade_"):] for r in TABLE if r[3] == "blade"}
 STATE = {r[0]: dict(frames=r[1], loops=r[2], stance=r[3], speed=r[4], fallback=r[5]) for r in TABLE}
