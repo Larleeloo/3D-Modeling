@@ -1086,6 +1086,35 @@ $T/run_in_blender.sh $B feminine_model_climb /tmp/climb.log $PWD/$B
 WORK=$HOME/pixel_work $T/restart.sh states=aim_up,climb                  # the cloth, then the pixel art
 ```
 
+### Stepping up and down over a ledge (step 22)
+
+The top of a climb (`feminine_model_ledge.py`, and `masculine_model_ledge.py`
+on his rig), both with empty hands:
+
+| State (frames) | |
+|---|---|
+| `ledge_up` (36) | stepping up over the lip: from hanging by both hands on it she pulls herself up until her chest is over it, puts her hands down flat further in and presses up, swings her right foot up onto the top beside her right hand, stands up on it as the hands let go, and brings the left foot up beside it |
+| `ledge_down` (36) | stepping down over it, `ledge_up` the other way round: standing at the lip with her back to the drop, she sinks onto her right leg as the left goes down onto the face, puts her hands on the top, takes the right foot down and lowers herself until she hangs by her hands |
+
+Both play in place, and the game carries her along `PATH` - where the
+ground under her middle is at each key frame, out from the lip and up from
+the top: 1.6 m up and 0.65 m in, from hanging 0.3 m out from the rock to
+standing 0.35 m behind the lip. `PATH` follows her hips, so she stays in the
+sprite's frame, and Larson's Game keeps the same keys (`Player.LEDGE_PATH`)
+and the same monotone cubic between them, so what is fixed in the world
+stays fixed on screen: a hand on the lip, a foot on the top. The hands and
+the feet are keyed where they are in the world (on the lip, on a hold on the
+face, on the top) or, swinging, where they are on her, moved between their
+keys in the world, and each frame put where that is from her; the rest is
+the dodge's poser (both fists IK'd) and the armed poser's legs.
+`ledge_down` is posed from `ledge_up`'s frames in reverse order, but its
+cloth, hair and springs are simulated forwards like any state's.
+
+```bash
+$T/run_in_blender.sh $B feminine_model_ledge /tmp/ledge.log $PWD/$B
+WORK=$HOME/pixel_work $T/restart.sh states=ledge_up,ledge_down          # the cloth, then the pixel art
+```
+
 ## The treasure chest (`items/ornate_treasure_chest/`)
 
 An ornate treasure chest for Larson's Game, at the character's scale (1.1 m

@@ -192,6 +192,12 @@ TABLE = [
     # --- climbing (feminine_model_climb.py), empty hands: hand over hand and
     # foot over foot up a rock face, in place - the game carries her up it
     ("climb", 32, True, "free", 0.0, "idle"),
+    # --- the top of a climb (feminine_model_ledge.py), empty hands: stepping up
+    # over the lip from hanging by the hands, and stepping down over it to hang
+    # by them (the same move the other way round) - in place, the game carrying
+    # her along the move's PATH
+    ("ledge_up", 36, False, "free", 0.0, "climb"),
+    ("ledge_down", 36, False, "free", 0.0, "climb"),
 ]
 
 # the aim-up states and the state each is made from (feminine_model_aim_up.py)
