@@ -9,6 +9,13 @@ game as one card facing the camera rather than a cross (see "facing" below).
     mossy_rock   a smaller rock with a cushion of moss       1.0 m wide, 0.7 m tall
                  over its top
     stones       four stones lying together                  1.4 m wide altogether
+    standing_stone   a tall slab of blue-grey slate set     0.8 m wide, 1.5 m tall
+                 upright, moss on its shoulders
+    sandstone_rock   a flat-topped block of warm ochre      1.5 m wide, 0.85 m tall
+                 sandstone, its layers running across it,
+                 a broken-off piece beside it
+    flat_rock    a low, wide slab of grey granite with      1.7 m wide, 0.42 m tall
+                 moss over its top and a pebble at its foot
 
 Two steps, like the chest's sprites, so the look can be changed without
 rendering again:
@@ -26,7 +33,8 @@ The model. Each stone starts as a finely divided icosphere, made lumpy by a
 few long, low waves over its surface and stretched to the stone's size; then
 it is cut by a dozen planes from random directions (none from below), each
 flattening the cap beyond it - so it has the broad flat faces of broken stone
-that read as clean planes of colour at this size. It is sunk a fifth of its
+that read as clean planes of colour at this size (and a block with a `top`
+has its top sliced off flat, tilted a few degrees). It is sunk a fifth of its
 height into the ground (the part below is flattened onto it), so its foot is
 a flat line on the frame's bottom edge. Its shading normals are smooth over
 the lumps but break at the edges of the faces (any two faces more than 30
@@ -40,8 +48,12 @@ frame), reduced by the majority of each 2 x 2 block; ambient occlusion with
 32 samples, 0.35 m.
 
 Drawing, in the chest's and the characters' style:
-    stone    four bands of a warm grey from the light (normal . light, from
-             the upper left like the sprites') and the ambient occlusion
+    stone    four bands of the rock's colour (a warm grey unless it has its
+             own `ramp`) from the light (normal . light, from the upper left
+             like the sprites') and the ambient occlusion
+    strata   on the sandstone: its layers, a darker line every few pixels
+             across the stone, wavering a little (the frame is a side view, so
+             a pixel's row is its height)
     pits     a scatter of tiny dark pits, each with a lit pixel on its upper
              left, so the stone has grain
     moss     on the faces turned up (the texture value raggedy-edging it):
@@ -99,6 +111,18 @@ ROCKS = {
         seed=29, cuts=9, lumps=0.09, moss=0.80, lichen=3, cracks=0, radius=0.6, shadow=0.9,
         stones=[(-0.36, 0.12, 0.66, 0.56, 0.46), (0.33, 0.06, 0.52, 0.46, 0.35),
                 (0.02, -0.30, 0.38, 0.32, 0.22), (0.58, -0.22, 0.26, 0.24, 0.15)]),
+    "standing_stone": dict(
+        seed=41, cuts=10, lumps=0.05, moss=0.55, lichen=6, cracks=1, radius=0.4, shadow=0.7,
+        ramp=["#324661", "#5f6977", "#909094", "#b8c0c5"], inner="#324661",
+        stones=[(0.0, 0.0, 0.8, 0.52, 2.0)]),
+    "sandstone_rock": dict(
+        seed=53, cuts=8, lumps=0.05, moss=None, lichen=2, cracks=0, radius=0.6, shadow=0.95, top=0.8,
+        ramp=["#884d2d", "#b98043", "#d6925a", "#e0be8f"], inner="#884d2d", strata=(0.15, "#92592a"),
+        stones=[(-0.12, 0.0, 1.5, 1.1, 0.85), (0.66, -0.28, 0.5, 0.42, 0.36)]),
+    "flat_rock": dict(
+        seed=67, cuts=9, lumps=0.06, moss=0.45, lichen=4, cracks=0, radius=0.65, shadow=1.0, top=0.85,
+        ramp=["#3e3631", "#5d5d62", "#909094", "#c2c4cd"], inner="#3e3631",
+        stones=[(0.0, 0.0, 1.7, 1.3, 0.42), (-0.78, -0.42, 0.28, 0.24, 0.14)]),
 }
 
 
@@ -140,9 +164,10 @@ def waves(rng, p, count, wavelength, amp=1.0):
     return amp * out / math.sqrt(count)
 
 
-def stone(rng, x, y, wx, wy, h, cuts, lumps):
+def stone(rng, x, y, wx, wy, h, cuts, lumps, top=None):
     """One stone: vertices and triangles (welded), its foot sunk into the
-    ground and flattened there."""
+    ground and flattened there - and with `top` (a fraction of its height),
+    its top sliced off flat at that height, tilted a few degrees."""
     v, f = icosphere(4)
     v = v * (1 + waves(rng, v, 4, 2.2, lumps))[:, None]
     c = h / (2 * (1 - SINK))                         # the half-height before sinking
@@ -154,6 +179,13 @@ def stone(rng, x, y, wx, wy, h, cuts, lumps):
         d = np.array([math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)])
         q = (v - centre) @ d
         o = q.max() * rng.uniform(0.74, 0.90)
+        over = q > o
+        v[over] -= (q[over] - o)[:, None] * d
+    if top is not None:
+        tilt = math.radians(rng.uniform(-4, 4))
+        d = np.array([math.sin(tilt), 0.0, math.cos(tilt)])
+        q = (v - np.array([x, y, 0.0])) @ d
+        o = top * v[:, 2].max()
         over = q > o
         v[over] -= (q[over] - o)[:, None] * d
     v[:, 2] = np.maximum(v[:, 2], 0.0)
@@ -193,7 +225,7 @@ def build_rock(cfg):
     V, F, P, T, N = [], [], [], [], []
     off = 0
     for i, (x, y, wx, wy, h) in enumerate(cfg["stones"]):
-        v, f = stone(rng, x, y, wx, wy, h, cfg["cuts"], cfg["lumps"])
+        v, f = stone(rng, x, y, wx, wy, h, cfg["cuts"], cfg["lumps"], cfg.get("top") if i == 0 else None)
         tex = 0.5 + 0.5 * np.tanh(1.4 * waves(rng, v, 6, 0.32))
         verts, faces, nrm = corner_normals(v, f)
         V.append(verts)
@@ -259,7 +291,7 @@ def draw_rock(pal, r, cfg):
     ao = r["ao"]
     tex = r["tex"]
     h, w = part.shape
-    stone = pal.ramp(STONE)
+    stone = pal.ramp(cfg.get("ramp", STONE))
 
     # stone: bands from the light and the occlusion
     d = n @ sc.LIGHT
@@ -270,6 +302,17 @@ def draw_rock(pal, r, cfg):
     key = np.zeros(part.shape, np.int64)                  # each pixel's band, after the clean-up
     for i, col in enumerate(stone):
         key[np.all(rgb == col, axis=-1)] = i
+
+    # strata: the sandstone's layers, a darker line across the stone every
+    # `period` metres of height (a pixel's row is its height), wavering
+    if cfg.get("strata"):
+        period, colour = cfg["strata"]
+        ys, xs = np.mgrid[0:h, 0:w]
+        z = (h - 0.5 - ys) * WORLD / RES + 0.025 * np.sin(xs * 0.21 + 1.3) + 0.012 * np.sin(xs * 0.57)
+        layer = (z / period) % 1.0
+        line = covered & ~sc.silhouette(covered) & (layer < WORLD / RES / period * 1.05)
+        rgb[line] = pal.ramp([colour])[0]
+        key[line] = 0
 
     inner = interior(covered, 2)
     # pits: a dark pixel, on the darker bands its upper-left neighbour a step lighter
@@ -347,7 +390,7 @@ def draw_rock(pal, r, cfg):
 
     # lines: the silhouette, and the front edge of a stone standing before another
     front = sc.depth_edges(part, depth, 0.10) & ~sc.silhouette(covered)
-    rgb[front] = pal.ramp([INNER])[0]
+    rgb[front] = pal.ramp([cfg.get("inner", INNER)])[0]
     rgb[sc.silhouette(covered)] = pal.ramp([OUTLINE])[0]
     return sc.to_rgba(rgb, covered)
 
@@ -371,9 +414,10 @@ def draw(cache, assets, preview=None):
         shots[name] = fr
     if preview:
         os.makedirs(preview, exist_ok=True)
-        # the three side by side, the empty sky above them cropped off
-        frames = [shots[nm][RES // 2:] for nm in ROCKS]
-        sc.preview_strip(np.array(frames), os.path.join(preview, "rocks.png"), scale=3,
+        # side by side, the empty sky above them cropped off (the standing
+        # stone is the tallest, at 1.5 m: 80 of the frame's 128 pixels)
+        frames = [shots[nm][RES // 3:] for nm in ROCKS]
+        sc.preview_strip(np.array(frames), os.path.join(preview, "rocks.png"), scale=2,
                          background=(59, 164, 64))
 
 

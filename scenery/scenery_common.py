@@ -122,19 +122,22 @@ def hexrgb(h):
 
 class SideCamera:
     """Orthographic, level, looking along +y; the frame `world` metres
-    across, the ground on its bottom edge."""
+    across (and `height` up: `world` unless given, for a frame taller than
+    it is wide - render_setup's res_y to match), the ground on its bottom
+    edge."""
 
-    def __init__(self, sc, world):
+    def __init__(self, sc, world, height=None):
         import bpy
         self.world = world
+        height = world if height is None else height
         cd = bpy.data.cameras.new("SceneryCam")
         cd.type = 'ORTHO'
-        cd.ortho_scale = world
+        cd.ortho_scale = max(world, height)       # (Blender fits it to the longer side)
         cd.clip_start = 0.01
         cd.clip_end = 60.0
         self.cam = bpy.data.objects.new("SceneryCam", cd)
         sc.collection.objects.link(self.cam)
-        self.cam.location = (0.0, -25.0, world / 2)
+        self.cam.location = (0.0, -25.0, height / 2)
         self.cam.rotation_euler = (math.radians(90), 0.0, 0.0)
         sc.camera = self.cam
 
@@ -271,7 +274,7 @@ def pass_materials(ao_distance=0.5):
     return emit("SceneryIds", ids), emit("SceneryNormals", normals), emit("SceneryAO", ao)
 
 
-def render_setup(sc, res, threads=0):
+def render_setup(sc, res, threads=0, res_y=None):
     r = sc.render
     r.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
@@ -284,7 +287,8 @@ def render_setup(sc, res, threads=0):
     if threads:
         r.threads_mode = 'FIXED'
         r.threads = threads
-    r.resolution_x = r.resolution_y = res
+    r.resolution_x = res
+    r.resolution_y = res if res_y is None else res_y
     r.resolution_percentage = 100
     r.film_transparent = True
     r.use_persistent_data = True

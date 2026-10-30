@@ -7,7 +7,7 @@ Blender characters for a video game.
 | [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 121 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the dash and the combat roll ([step 20](#the-dash-and-the-combat-roll-step-20)), the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump, the magic crystal staff's ([step 18](#the-crystal-staff-step-18)) and a wand's, a mace's and a dagger's ([step 19](#the-wand-the-mace-and-the-dagger-step-19)) - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the seven weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
-| [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: an animated oak, three grass tufts blowing in the breeze and three rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 grass the ground is tiled with - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
+| [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: four animated trees (an oak, a pine, a birch, an autumn tree), three grass tufts blowing in the breeze and six rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 ground tiles (grass, dirt, forest floor, gravel, flower meadow) - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
@@ -1055,6 +1055,37 @@ WORK=$HOME/pixel_work $T/restart.sh states=dash,roll          # the cloth, then 
 generic_masculine_model/restart.sh states=dash,roll           # his
 ```
 
+### Aiming up and climbing (step 21)
+
+For the game's heights (its README's *Heights*): the ranged attacks again,
+**aimed up** 40° at a target well above her - a flier, a dummy on a ledge -
+and a **climb** (`feminine_model_aim_up.py`, `feminine_model_climb.py`, and
+`masculine_model_aim_up.py`, `masculine_model_climb.py` on his rig).
+
+| State (frames) | |
+|---|---|
+| `bow_draw_up` (24), `bow_fire_up` (18) | the draw, held at full draw, and the loose, aimed up |
+| `crossbow_fire_up` (30) | the shot, the stock at the shoulder, aimed up |
+| `staff_attack_up` (24), `wand_attack_up` (24) | the casts, the crystal thrust and the wand flicked up at the enemy |
+| `climb` (32, loops) | empty hands, on a rock face in front of her: hand over hand and foot over foot, played in place (the game carries her up at ~0.82 m/s and holds the frame while she hangs still) |
+
+Each aimed-up state is its level state's action frame for frame with the
+upper body leant back from the waist - the spine's three bones turned by
+their share of the angle - so the shoulders, the arms, the head and the
+weapon turn with it and the shot leaves 40° higher: an archer shooting
+uphill keeps the T of the shoulders and bends at the waist. The hips and the
+feet stay as they were. The game picks them when the target is 20° and more
+above her hands. The climb is built on the dodge's poser (both fists IK'd to
+holds that slide down the face) and the armed poser's legs.
+
+```bash
+T=generic_feminine_model/tools
+B=generic_feminine_model/generic_feminine_model.blend
+$T/run_in_blender.sh $B feminine_model_aim_up /tmp/aim.log $PWD/$B      # check: how high each shot points
+$T/run_in_blender.sh $B feminine_model_climb /tmp/climb.log $PWD/$B
+WORK=$HOME/pixel_work $T/restart.sh states=aim_up,climb                  # the cloth, then the pixel art
+```
+
 ## The treasure chest (`items/ornate_treasure_chest/`)
 
 An ornate treasure chest for Larson's Game, at the character's scale (1.1 m
@@ -1136,6 +1167,29 @@ with its layers `chest/`, `smoke_back/` and `smoke_front/` (see Larson's
 Game's `assets/sprites/README.md`, "Objects"). The drawing step is
 deterministic: run on the same cache it writes the same files.
 
+## The flying strike dummy (`items/flying_dummy/`)
+
+The game's training dummy (`items/attack_dummy/`) taken off its stake and
+given a pair of burlap wings stretched over willow spars and a tail of straw
+(`flying_dummy_sprites.py`, built in code like the dummy): the same
+straw-stuffed burlap body and head, the target painted on its chest. It is
+posed rather than rigged - the wings hinged at the shoulders - in a 16-frame
+`fly` (flapping, bobbing), an 8-frame `swoop` (diving, the wings swept back,
+fluttering), and its reactions struck on each side (front, back, left,
+right): `hit` (12, knocked away, the wings flung up), `fall` (12, tumbling
+over, the wings folding), `down` (1) and `rise` (18, righting itself and
+beating back up). Its passes are rendered from the game's 24 views and drawn
+in the 128-colour palette by the attack dummy's machinery, into the game's
+`assets/sprites/objects/flying_dummy/` (2.4 m frames aimed 0.5 m up, 24 fps).
+
+```bash
+/opt/bpy52/bin/python items/flying_dummy/flying_dummy_sprites.py passes /tmp/flier_cache   # ~3,000 passes
+python3 items/flying_dummy/flying_dummy_sprites.py draw /tmp/flier_cache \
+    ../Larsons-Game/assets/sprites/objects/flying_dummy preview=items/flying_dummy/flying_dummy_views.png
+```
+
+<img src="items/flying_dummy/flying_dummy_views.png" width="60%" alt="The flying dummy from the game's views: a burlap body with a red target on its chest, flapping burlap wings, a straw tail">
+
 ## Trees, grass and rocks (`scenery/`)
 
 The scenery of Larson's Game, drawn the way Minecraft draws its flowers and
@@ -1150,14 +1204,27 @@ the characters and the chest.
 | Sprite | Frames | What it is |
 |---|---|---|
 | `oak_tree` | 48 of 128 x 128, 12 fps | a broadleaf oak about 4.4 m tall: a grooved trunk with a root flare and roots, four limbs forking into branches and twigs, a lumpy crown of leaf clumps; it sways in the wind and its leaves flutter. Drawn at twice the characters' pixel size (3.75 cm a pixel), so it stands well over them |
+| `pine_tree` | 48 of 128 x 160, 12 fps | a Scots pine about 5.7 m tall: whorls of level branches shortening to the top, each with flat pads of needles - dark blue-green tiers lit on their upper sides |
+| `birch_tree` | 48 of 128 x 160, 12 fps | a silver birch about 5.3 m tall: two slender white stems with dark lenticel dashes and a black foot, an airy oval crown of small yellow-green leaves |
+| `autumn_tree` | 48 of 128 x 128, 12 fps | a broadleaf in autumn colour, 4.0 m tall: the oak's model from another seed, orange and gold |
 | `grass_tuft_a`, `_b`, `_c` | 24 of 32 x 32, 12 fps | a short dense tuft, a tall wispy one, one with three seed heads - blowing in the breeze |
 | `boulder`, `mossy_rock`, `stones` | 1 of 128 x 128 | a cracked boulder with lichen, a rock under a cushion of moss, four stones lying together |
+| `standing_stone`, `sandstone_rock`, `flat_rock` | 1 of 128 x 128 | a tall blue-grey slate set upright, a flat-topped ochre sandstone block with its layers showing, a low granite slab under moss |
 | `ground/grass.png` | 512 x 512 | the grass the floor is tiled with, 9.6 m a tile (the characters' pixel size), seamless |
+| `ground/dirt.png`, `forest_floor.png`, `gravel.png`, `meadow.png` | 512 x 512 | the same size and scale: a trodden earth path; fallen leaves, needles, twigs and moss; packed stones; the grass thick with flowers. The game lays them over the grass on its paths, under its groves, round its rock beds and in open patches |
 
 ![The oak's wind loop](scenery/previews/oak_tree.gif)
 ![The three tufts in the breeze](scenery/previews/grass_tufts.gif)
 
+![The four trees: oak, pine, birch, autumn](scenery/previews/trees.png)
+
+![The pine's wind loop](scenery/previews/pine_tree.gif)
+![The birch's wind loop](scenery/previews/birch_tree.gif)
+![The autumn tree's wind loop](scenery/previews/autumn_tree.gif)
+
 ![The rocks](scenery/previews/rocks.png)
+
+![The ground tiles: grass, dirt, forest floor, gravel, meadow](scenery/previews/ground_textures.png)
 
 ![The ground seen from the game's camera, with a 1.7 m pole](scenery/previews/grass_ground_45.png)
 
@@ -1169,9 +1236,17 @@ built by the scripts, so there are no `.blend` files), sharing
 /opt/bpy52/bin/python scenery/oak_tree_sprites.py passes /tmp/oak_cache        # Blender's Python module (pip install bpy)
 /opt/bpy52/bin/python scenery/oak_tree_sprites.py draw /tmp/oak_cache \
     /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
-# the same for grass_tuft_sprites.py and rock_sprites.py
+# the same for grass_tuft_sprites.py and rock_sprites.py; tree_species.py does the pine, the birch
+# and the autumn tree, a folder of cache each (only=pine_tree,... for some of them)
 python3 scenery/grass_ground.py /path/to/Larsons-Game/assets/scenery [seed=7] [preview=scenery/previews]
+python3 scenery/ground_textures.py /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
 ```
+
+`tree_species.py` builds its trees on `oak_tree_sprites.py`'s: the same leaf
+clumps round hidden cores, the same wind rig and the same drawing, each
+species growing its own skeleton (the pine's whorls of needle pads, the
+birch's two stems and hanging clumps) and drawn with its own colours. All
+three trees render in about three minutes on four CPU cores.
 
 1. **Passes** (Blender): the model is built from numpy geometry and rendered
    from an orthographic camera looking level along +y, the frame's bottom
@@ -1190,8 +1265,9 @@ python3 scenery/grass_ground.py /path/to/Larsons-Game/assets/scenery [seed=7] [p
    player cannot walk into, the ground shadow's radius). Each script's
    docstring describes its model and look in detail.
 
-`grass_ground.py` needs no Blender: it paints the ground with numpy, every
-part of it wrapping round the edges so the tile has no seam. The game reads
+`grass_ground.py` and `ground_textures.py` need no Blender: they paint the
+ground with numpy, every part of it wrapping round the edges so the tile has
+no seam. The game reads
 all of it from `assets/scenery/` (see Larson's Game's
 `assets/scenery/README.md`).
 
