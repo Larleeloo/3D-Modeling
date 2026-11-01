@@ -9,6 +9,7 @@ Blender characters for a video game.
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: four animated trees (an oak, a pine, a birch, an autumn tree), three grass tufts blowing in the breeze and six rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 ground tiles (grass, dirt, forest floor, gravel, flower meadow) - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
 | [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy). |
+| [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, and the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part - see [Buildings](#buildings-buildings). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
@@ -1423,6 +1424,56 @@ Notes for changing one:
 - The cache keeps a frame while the creature's `res`, `scale` and parts are
   the same, but not its meshes: after changing a mesh, delete
   `<cache>/<name>` before running `passes`.
+
+## Buildings (`buildings/`)
+
+Twelve buildings for the game, each built in code from `buildings/kit.py`
+(walls, gables, roofs - gabled, hipped, conical, pyramid -, doors, windows,
+shutters, battlements, arrow slits, chimneys, a mill's sails and wheel) in
+`buildings/buildings.py`: the **cottage**, the **town house** (timber
+framed), the **log cabin**, the **windmill** and the **watermill**, and the
+castle's pieces - the **keep**, a length of **castle wall**, the
+**gatehouse**, the **round tower**, the **square tower**, the **turret** and
+the **spire**. They are made 1.25 times bigger than modelled (`SCALE`), so a
+door is well over the character's head, as buildings are in games.
+
+![The cottage from every direction](buildings/previews/cottage.png)
+
+They are rendered from the game's 24 views (8 directions x 3 camera heights)
+at the scenery's pixel, 3.75 cm, but **not in colour**. Each pixel of a view
+keeps which **part** it shows (walls, side walls, roof, trim, door, shutters,
+windows, foundation, chimney, ...), how it is **shaded** (an outline, an inner
+line, shadow, mid or light: lit from the upper left and in front), **where on
+the part** it is (its texel, so a pattern lies on it square to the face) and
+**how deep** it is. The game then colours every part with any of the 128
+colours (six shades of the palette each) and lays any of the 20 patterns of
+`buildings/textures.py` over it - brick, stone blocks, fieldstone, cobbles,
+flagstones, plaster, clapboard, logs, timber, boards, floorboards, thatch,
+slate, clay tiles, shingles, window panes, metal, woven reeds, checker,
+smooth - and sorts it against the player pixel by pixel. The previews here
+are each building as it comes.
+
+```bash
+/opt/bpy52/bin/python buildings/buildings.py passes /tmp/bld_cache [only=cottage,keep] [views=middle_s] [threads=4]
+python buildings/buildings.py draw /tmp/bld_cache /path/to/Larsons-Game/assets/buildings [preview=buildings/previews]
+python buildings/textures.py /path/to/Larsons-Game/assets/buildings/textures [preview=buildings/previews/textures.png]
+```
+
+`passes` renders each view's part ids, depth, normals, texture places and
+light in Blender (twice the size, reduced) into the cache; `draw` works out
+the line art and the shading, writes each view as RGBA (R part x 16 + shade,
+G and B the texel, A the depth) beside a `profile.json` (its parts and their
+colours and patterns as it comes, its views' sizes and ground points, its
+footprint, its door, its turning part) and the preview. A mill's sails or
+wheel are a strip of 8 frames beside each view.
+
+To add a building: a `Building` subclass with `@register`, its parts
+(`self.part(key, label, colour, pattern, glow=...)`, at most 15), its meshes
+added to them, its `footprint` (`["box", cx, cy, w, d]` / `["circle", cx, cy,
+r]`, what is solid) and its `door`; then `passes`, `draw`, and it is in the
+game's palette.
+
+![The patterns](buildings/previews/textures.png)
 
 ## The turning items (`items/item_spin_sprites.py`)
 

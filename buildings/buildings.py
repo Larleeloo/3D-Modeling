@@ -1,0 +1,1241 @@
+"""
+The buildings of Larson's Game - cottages, a two-storey house, a log cabin,
+a windmill and a watermill, and the castle's pieces (wall, gatehouse, keep,
+round and square towers, a turret, a spire) - modelled here in code from the
+building kit (kit.py) and rendered in Blender from the game's 24 views (8
+directions x 3 camera heights), at the scenery's pixel (3.75 cm).
+
+A building is not drawn in colours here. Each of its parts - its walls, its
+side walls, its roof, the trim, the door, the shutters, the windows, the
+foundation, the chimney, ... - is left for the game to colour and pattern:
+every pixel of a view keeps WHICH PART it shows, how it is SHADED (light,
+mid, shadow, or a line), WHERE ON THE PART it is (its texture coordinates, so
+the game lays brick, plaster, thatch or any of buildings/textures.py's
+patterns over it) and HOW DEEP it is (so the game sorts it pixel by pixel
+against the player walking round it). Any part takes any colour and any
+pattern, as walls do in the Sims, without rendering again.
+
+    /opt/bpy52/bin/python buildings/buildings.py passes CACHE [only=cottage,keep] [views=middle_s] [threads=4]
+    python buildings/buildings.py draw CACHE /path/to/Larsons-Game/assets/buildings [preview=buildings/previews]
+
+Each building is written to assets/buildings/<key>/:
+
+    profile.json            its parts (name, default colour, default pattern), its views' sizes and
+                            where its ground point is in them, its footprint (what is solid), its door,
+                            whether it has an inside, its turning part (a mill's sails, its wheel)
+    <elev>_<dir>.png        a view: RGBA, R = part * 16 + shade (1 outline, 2 inner line,
+                            3 shadow, 4 mid, 5 light), G and B = the texel it shows (u, v), A = its
+                            depth (1 - 255 over profile "depth"; 0: nothing there)
+    <elev>_<dir>_anim.png   the turning part's frames side by side, the same way
+
+The building faces -y (its front, its door, towards the "s" view's camera),
++z up, its ground on z = 0, its middle at x = y = 0.
+"""
+
+import json
+import math
+import os
+import sys
+from collections import OrderedDict
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import kit                                                    # noqa: E402
+from kit import Mesh, T, Rz, Rx, Ry, box, cbox                # noqa: E402
+
+PIXEL = 4.8 / 128              # metres a pixel: the scenery's (a tree's 4.8 m frame is 128 pixels)
+TEXEL = PIXEL                  # a pattern's texel: a pixel, seen square on
+SCALE = 1.25                   # every building made this much bigger than it is modelled: a door well over her
+                               # head (she stands about 1.95 m in her sprites), as buildings are in games
+SUPER = 2                      # rendered at twice the size and reduced
+ELEVATIONS = {"side": 0.0, "middle": 45.0, "top": 90.0}
+DIRECTIONS = {"s": 0, "se": 45, "e": 90, "ne": 135, "n": 180, "nw": -135, "w": -90, "sw": -45}
+# the light, in the camera's space (x right, y up, z into the picture): from the upper left and in front
+LIGHT = np.array([-0.52, 0.62, -0.58])
+LIGHT = LIGHT / np.linalg.norm(LIGHT)
+UV_OFFSET = 4096.0             # added to the texture coordinates as they are rendered, to keep them positive
+
+SHADE_OUTLINE, SHADE_INNER, SHADE_SHADOW, SHADE_MID, SHADE_LIGHT = 1, 2, 3, 4, 5
+
+
+class Part:
+    def __init__(self, label, colour, texture, glow=False, cyl=None):
+        self.label = label
+        self.colour = colour
+        self.texture = texture
+        self.glow = glow              # lit from inside at night (windows)
+        self.cyl = cyl                # (cx, cy, r): its pattern wraps round an upright axis
+
+
+class Building:
+    key = "?"
+    label = "?"
+    interior = True
+    anim_frames = 0                   # the turning part's frames (0: none)
+    anim_degrees = 90.0               # how far it turns over them (then it looks as it began)
+    anim_speed = 30.0                 # degrees a second it turns, in the game
+
+    def __init__(self):
+        self.parts = OrderedDict()
+        self.meshes = OrderedDict()
+        self.anim = OrderedDict()     # the turning parts' meshes, at rest
+        self.anim_pivot = None        # (point, axis) it turns about
+        self.footprint = []           # ["box", cx, cy, w, d] / ["circle", cx, cy, r]
+        self.door = None              # [x, y]: where she stands to go in
+        self.build()
+        self.scale(SCALE)
+
+    def scale(self, s):
+        """Make it all `s` times bigger, about its middle on the ground (its patterns' texels stay pixels)."""
+        S = np.diag([s, s, s, 1.0])
+        self.meshes = OrderedDict((k, m.moved(S)) for k, m in self.meshes.items())
+        self.anim = OrderedDict((k, m.moved(S)) for k, m in self.anim.items())
+        if self.anim_pivot is not None:
+            self.anim_pivot = (tuple(float(c) * s for c in self.anim_pivot[0]), self.anim_pivot[1])
+        self.footprint = [[f[0]] + [round(float(v) * s, 3) for v in f[1:]] for f in self.footprint]
+        if self.door is not None:
+            self.door = [round(float(v) * s, 3) for v in self.door]
+        for p in self.parts.values():
+            if p.cyl is not None:
+                p.cyl = tuple(float(c) * s for c in p.cyl)
+
+    def part(self, key, label, colour, texture, **kw):
+        self.parts[key] = Part(label, colour, texture, **kw)
+        self.meshes.setdefault(key, Mesh())
+
+    def add(self, key, mesh, M=None):
+        self.meshes[key].add(mesh, M)
+
+    def add_anim(self, key, mesh, M=None):
+        self.anim.setdefault(key, Mesh()).add(mesh, M)
+
+    def build(self):
+        raise NotImplementedError
+
+    def anim_matrix(self, frame):
+        """The turning parts' transform at `frame`."""
+        p, axis = self.anim_pivot
+        a = self.anim_degrees * frame / self.anim_frames
+        R = {"x": Rx, "y": Ry, "z": Rz}[axis](a)
+        return T(*p) @ R @ T(*(-np.asarray(p)))
+
+    def all_meshes(self, frame=None):
+        out = OrderedDict((k, m) for k, m in self.meshes.items() if not m.empty())
+        for k, m in self.anim.items():
+            out[k] = m if frame is None else m.moved(self.anim_matrix(frame))
+        return out
+
+    def part_index(self, key):
+        return list(self.parts).index(key) + 1
+
+
+# ------------------------------------------------------------------ shared pieces
+
+def house_block(b, W, D, eave, pitch, wall_t=0.3, over=0.4, gable_over=0.35, roof_thick=0.16,
+                walls="walls", sides="side_walls", plinth=0.35):
+    """Four walls with gables on the left and right, a roof over them and a plinth under."""
+    b.add("foundation", box(-W / 2 - 0.08, W / 2 + 0.08, -D / 2 - 0.08, D / 2 + 0.08, -0.6, plinth))
+    roof, zr = kit.gable_roof(W, D, eave, pitch, over=over, gable_over=gable_over, thick=roof_thick)
+    b.add("roof", roof)
+    b.add(walls, box(-W / 2 + wall_t, W / 2 - wall_t, -D / 2, -D / 2 + wall_t, 0, eave, skip=("bottom",)))
+    b.add(walls, box(-W / 2 + wall_t, W / 2 - wall_t, D / 2 - wall_t, D / 2, 0, eave, skip=("bottom",)))
+    b.add(sides, kit.gable_wall(W / 2, D, eave, zr, wall_t, +1))
+    b.add(sides, kit.gable_wall(W / 2, D, eave, zr, wall_t, -1))
+    # the ceiling under the roof, so nothing shows through from above
+    b.add(walls, box(-W / 2 + wall_t, W / 2 - wall_t, -D / 2 + wall_t, D / 2 - wall_t, eave - 0.1, eave,
+                     skip=("bottom",)))
+    return zr
+
+
+def corner_boards(b, W, D, z0, z1, part="trim", w=0.16, out=0.04):
+    """A post on each corner, standing `out` proud of both walls."""
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            xa, xb = sorted((sx * (W / 2 + out), sx * (W / 2 + out - w)))
+            ya, yb = sorted((sy * (D / 2 + out), sy * (D / 2 + out - w)))
+            b.add(part, box(xa, xb, ya, yb, z0, z1))
+
+
+def fit_window(b, side, W, D, along, sill=0.95, w=0.8, h=1.0, shutters=True, cross=True):
+    glass, frame, sh = kit.window(w, h, sill, shutters=shutters, cross=cross)
+    b.add("windows", kit.on_wall(glass, side, W, D, along))
+    b.add("trim", kit.on_wall(frame, side, W, D, along))
+    if shutters:
+        b.add("shutters", kit.on_wall(sh, side, W, D, along))
+
+
+def fit_door(b, side, W, D, along, w=1.0, h=2.05, arched=False, step=True, z=0.0):
+    d, fr = kit.door(w, h, arched=arched)
+    M = T(0, 0, z)
+    b.add("door", kit.on_wall(d.moved(M), side, W, D, along))
+    b.add("trim", kit.on_wall(fr.moved(M), side, W, D, along))
+    if step:
+        s = box(-w / 2 - 0.25, w / 2 + 0.25, -0.55, 0.0, -0.3, z + 0.16)
+        b.add("foundation", kit.on_wall(s, side, W, D, along))
+
+
+def fit_slit(b, side, W, D, along, z0=2.0, h=1.0, part_dark="slits", part_dress="trim"):
+    dark, dress = kit.slit(h=h, z0=z0)
+    b.add(part_dark, kit.on_wall(dark, side, W, D, along))
+    b.add(part_dress, kit.on_wall(dress, side, W, D, along))
+
+
+def on_circle(mesh, cx, cy, r, deg):
+    """A fitting built in a wall's frame put on a round wall of radius r, facing out at `deg` (0: +x)."""
+    a = math.radians(deg)
+    return mesh.moved(T(cx + r * math.cos(a), cy + r * math.sin(a), 0) @ Rz(deg + 90))
+
+
+def chimney(b, x, y, z0, z1, s=0.7, part="chimney"):
+    b.add(part, box(x - s / 2, x + s / 2, y - s / 2, y + s / 2, z0, z1))
+    b.add(part, box(x - s / 2 - 0.08, x + s / 2 + 0.08, y - s / 2 - 0.08, y + s / 2 + 0.08, z1, z1 + 0.16))
+
+
+def battlements_round(b, W, D, z, part="battlements", depth=0.45, parapet=0.55, merlon=0.7):
+    """Merlons on all four edges of a W x D top."""
+    for side, L in (("front", W), ("back", W), ("right", D), ("left", D)):
+        m = kit.straight_battlements(-L / 2, L / 2, 0.0, z, depth=depth, parapet=parapet, merlon=merlon)
+        b.add(part, kit.on_wall(m, side, W, D))
+    # the walkway behind them
+    b.add(part, box(-W / 2 + depth, W / 2 - depth, -D / 2 + depth, D / 2 - depth, z - 0.05, z + 0.02,
+                    skip=("bottom",)))
+
+
+def string_course(b, W, D, z, h=0.22, out=0.07, part="trim"):
+    b.add(part, box(-W / 2 - out, W / 2 + out, -D / 2 - out, D / 2 + out, z, z + h))
+
+
+# ------------------------------------------------------------------ the buildings
+
+BUILDINGS = OrderedDict()
+
+
+def register(cls):
+    BUILDINGS[cls.key] = cls
+    return cls
+
+
+@register
+class Cottage(Building):
+    key, label = "cottage", "Cottage"
+
+    def build(self):
+        W, D, E = 7.0, 5.4, 3.0
+        self.part("walls", "Front and back walls", "#d8c8a0", "plaster")
+        self.part("side_walls", "Side walls", "#d8c8a0", "plaster")
+        self.part("roof", "Roof", "#c8a048", "thatch")
+        self.part("trim", "Trim", "#5a3a22", "timber")
+        self.part("door", "Door", "#7a4a2a", "boards")
+        self.part("shutters", "Shutters", "#4e6e3a", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.part("foundation", "Foundation", "#8a867e", "fieldstone")
+        self.part("chimney", "Chimney", "#8a8276", "fieldstone")
+        zr = house_block(self, W, D, E, 50, over=0.45, gable_over=0.35, roof_thick=0.3)
+        corner_boards(self, W, D, 0.35, E)
+        fit_door(self, "front", W, D, -1.3)
+        fit_window(self, "front", W, D, 1.3)
+        fit_window(self, "back", W, D, -1.6)
+        fit_window(self, "back", W, D, 1.6)
+        fit_window(self, "right", W, D, 0)
+        fit_window(self, "left", W, D, 0)
+        chimney(self, W / 2 - 0.75, 0.7, 2.0, zr + 0.9)
+        self.footprint = [["box", 0, 0, W, D]]
+        self.door = [-1.3, -D / 2 - 0.8]
+
+
+@register
+class House(Building):
+    key, label = "house", "Town house"
+
+    def build(self):
+        W, D, E = 8.0, 6.0, 5.4
+        self.part("walls", "Front and back walls", "#e4dac4", "plaster")
+        self.part("side_walls", "Side walls", "#e4dac4", "plaster")
+        self.part("beams", "Beams", "#4a3020", "timber")
+        self.part("roof", "Roof", "#a84a30", "clay_tiles")
+        self.part("trim", "Trim", "#4a3020", "timber")
+        self.part("door", "Door", "#6a3c22", "boards")
+        self.part("shutters", "Shutters", "#3c5c8a", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.part("foundation", "Foundation", "#8e8a82", "stone_blocks")
+        self.part("chimney", "Chimney", "#9a4a36", "brick")
+        zr = house_block(self, W, D, E, 42, over=0.45, gable_over=0.4, roof_thick=0.16)
+        # the timber frame on every face: sills, the floor's beam, the top plate, posts and braces
+        for side, L in (("front", W), ("back", W), ("right", D), ("left", D)):
+            fr = Mesh()
+            for z in (0.45, 2.75, E - 0.12):
+                fr.add(kit.beam((-L / 2, z), (L / 2, z)))
+            n = 5 if L > 7 else 4
+            xs = [-L / 2 + 0.08 + i * (L - 0.16) / (n - 1) for i in range(n)]
+            for x in xs:
+                fr.add(kit.beam((x, 0.45), (x, E - 0.12)))
+            # braces in the end panels of each storey
+            fr.add(kit.beam((xs[0], 0.45), (xs[1], 2.75), size=0.12))
+            fr.add(kit.beam((xs[-1], 0.45), (xs[-2], 2.75), size=0.12))
+            fr.add(kit.beam((xs[0], 2.75), (xs[1], E - 0.12), size=0.12))
+            fr.add(kit.beam((xs[-1], 2.75), (xs[-2], E - 0.12), size=0.12))
+            self.add("beams", kit.on_wall(fr, side, W, D))
+        # the gables' king posts
+        for side in ("right", "left"):
+            g = Mesh()
+            g.add(kit.beam((0, E), (0, zr - 0.3)))
+            g.add(kit.beam((-D / 4, E), (0, zr - 0.6), size=0.12))
+            g.add(kit.beam((D / 4, E), (0, zr - 0.6), size=0.12))
+            self.add("beams", kit.on_wall(g, side, W, D))
+        fit_door(self, "front", W, D, 0.0, h=2.1)
+        for x in (-2.4, 2.4):
+            fit_window(self, "front", W, D, x)
+            fit_window(self, "back", W, D, x)
+        for x in (-2.4, 0.0, 2.4):
+            fit_window(self, "front", W, D, x, sill=3.3)
+            fit_window(self, "back", W, D, x, sill=3.3)
+        for side in ("right", "left"):
+            fit_window(self, side, W, D, 0.0)
+            fit_window(self, side, W, D, 0.0, sill=3.3)
+        chimney(self, -W / 2 + 0.8, 0.9, 4.0, zr + 1.0, s=0.75)
+        self.footprint = [["box", 0, 0, W, D]]
+        self.door = [0.0, -D / 2 - 0.8]
+
+
+@register
+class Cabin(Building):
+    key, label = "cabin", "Log cabin"
+
+    def build(self):
+        W, D, E = 6.0, 4.8, 2.5
+        self.part("walls", "Front and back walls", "#8a5a34", "logs")
+        self.part("side_walls", "Side walls", "#8a5a34", "logs")
+        self.part("roof", "Roof", "#6a5444", "shingles")
+        self.part("porch", "Porch", "#7a5a3a", "floorboards")
+        self.part("trim", "Trim", "#4e3420", "timber")
+        self.part("door", "Door", "#5e3a22", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.part("foundation", "Foundation", "#7e7a74", "fieldstone")
+        self.part("chimney", "Chimney", "#867c70", "fieldstone")
+        zr = house_block(self, W, D, E, 32, over=0.5, gable_over=0.45, roof_thick=0.16, plinth=0.25)
+        # the logs' ends crossing at the corners: the front and back walls' logs and the side walls' by turns
+        for k in range(8):
+            z = 0.25 + k * 0.3
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    x, y = sx * W / 2, sy * D / 2
+                    if k % 2 == 0:
+                        xa, xb = sorted((x - sx * 0.15, x + sx * 0.32))
+                        self.add("walls", box(xa, xb, y - 0.14, y + 0.14, z, z + 0.26))
+                    else:
+                        ya, yb = sorted((y - sy * 0.15, y + sy * 0.32))
+                        self.add("side_walls", box(x - 0.14, x + 0.14, ya, yb, z, z + 0.26))
+        # the porch: a deck, posts, a roof of its own
+        self.add("porch", box(-W / 2 + 0.2, W / 2 - 0.2, -D / 2 - 1.9, -D / 2, -0.3, 0.32))
+        for x in (-W / 2 + 0.4, 0.0, W / 2 - 0.4):
+            self.add("trim", box(x - 0.1, x + 0.1, -D / 2 - 1.8, -D / 2 - 1.6, 0.32, 2.2))
+        self.add("trim", box(-W / 2 + 0.2, W / 2 - 0.2, -D / 2 - 1.85, -D / 2 - 1.55, 2.05, 2.25))
+        pr = kit.extrude([(-D / 2 - 2.15, 2.12), (-D / 2, 2.55), (-D / 2, 2.68), (-D / 2 - 2.15, 2.25)],
+                         (0, 1, 0), (0, 0, 1), (0, 0, 0), -W / 2 + 0.05, W / 2 - 0.05)
+        self.add("roof", pr)
+        fit_door(self, "front", W, D, -0.9, step=False)
+        fit_window(self, "front", W, D, 1.4, shutters=False)
+        fit_window(self, "back", W, D, 0.0, shutters=False)
+        fit_window(self, "left", W, D, 0.0, shutters=False)
+        # a stone chimney up the right gable, outside
+        x0 = W / 2 + 0.32
+        self.add("chimney", box(x0, x0 + 0.9, -0.6, 0.6, -0.3, 1.6))
+        self.add("chimney", kit.extrude([(-0.6, 1.6), (0.6, 1.6), (0.35, 2.1), (-0.35, 2.1)], (0, 1, 0), (0, 0, 1),
+                                        (0, 0, 0), x0, x0 + 0.9))
+        self.add("chimney", box(x0 + 0.1, x0 + 0.8, -0.35, 0.35, 2.1, zr + 0.7))
+        self.footprint = [["box", 0, 0, W, D], ["box", W / 2 + 0.77, 0, 0.9, 1.2]]
+        self.door = [-0.9, -D / 2 - 1.2]
+
+
+@register
+class Windmill(Building):
+    key, label = "windmill", "Windmill"
+    anim_frames, anim_degrees, anim_speed = 8, 90.0, 40.0
+
+    def build(self):
+        H, r0, r1 = 8.6, 2.6, 1.95
+        seg, ph = 8, math.pi / 8
+        ap = math.cos(math.pi / seg)
+        self.part("walls", "Tower", "#e2d8c0", "plaster", cyl=(0, 0, 2.3))
+        self.part("roof", "Cap", "#5a4a40", "shingles", cyl=(0, 0, 2.0))
+        self.part("trim", "Trim", "#4e3420", "timber")
+        self.part("door", "Door", "#6a3c22", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.part("foundation", "Foundation", "#8a867e", "fieldstone")
+        self.part("sail_frame", "Sail frames", "#6a4a2e", "timber")
+        self.part("sails", "Sails", "#e8e0cc", "woven")
+        self.add("foundation", kit.cylinder(0, 0, r0 + 0.2, r0 + 0.12, -0.6, 0.45, seg, phase=ph))
+        self.add("walls", kit.cylinder(0, 0, r0, r1, 0.0, H, seg, bottom=False, phase=ph))
+        self.add("trim", kit.cylinder(0, 0, r1 + 0.12, r1 + 0.12, H - 0.25, H, seg, phase=ph))
+        self.add("roof", kit.cone(0, 0, r1 + 0.32, H, 2.1, seg * 2))
+        self.add("trim", kit.cylinder(0, 0, 0.1, 0.1, H + 2.0, H + 2.6, 6))
+        # door and windows on the front face, leaning back with the taper
+        tilt = math.degrees(math.atan((r0 - r1) * ap / H))
+
+        def front(m, z):
+            y = -(r0 + (r1 - r0) * z / H) * ap
+            return m.moved(T(0, y, z) @ Rx(-tilt) @ T(0, 0, -z))
+
+        d, fr = kit.door(1.0, 2.1, arched=True)
+        self.add("door", front(d, 1.0))
+        self.add("trim", front(fr, 1.0))
+        for z in (3.6, 6.2):
+            g, f, _ = kit.window(0.6, 0.8, z, shutters=False)
+            self.add("windows", front(g, z + 0.4))
+            self.add("trim", front(f, z + 0.4))
+        for deg in (90, 180, 0):
+            g, f, _ = kit.window(0.6, 0.8, 4.9, shutters=False)
+            a = math.radians(deg)
+            rr = (r0 + (r1 - r0) * 5.3 / H) * ap
+            M = T(rr * math.cos(a), rr * math.sin(a), 0) @ Rz(deg + 90)
+            self.add("windows", g.moved(M))
+            self.add("trim", f.moved(M))
+        # the windshaft out of the cap, and the four sails on it
+        hub = np.array([0.0, -2.45, H + 0.75])
+        self.add("trim", kit.cylinder(0, 0, 0.2, 0.2, 0, 1.4, 8).moved(T(*hub) @ Rx(-90) @ T(0, 0, -0.3)))
+        for k in range(4):
+            arm = Mesh()
+            arm.add(box(-0.09, 0.09, -0.09, 0.09, 0.25, 5.2))                 # the stock, up from the hub
+            cloth = box(0.12, 1.25, -0.03, 0.03, 1.1, 5.0)
+            bars = Mesh()
+            for z in np.arange(1.1, 5.01, 0.48):
+                bars.add(box(0.09, 1.3, -0.07, -0.03, z - 0.04, z + 0.04))
+            bars.add(box(1.22, 1.3, -0.07, -0.03, 1.1, 5.0))
+            M = T(*hub) @ T(0, -0.25, 0) @ Ry(90 * k + 12)
+            self.add_anim("sail_frame", arm, M)
+            self.add_anim("sail_frame", bars, M)
+            self.add_anim("sails", cloth, M)
+        self.add_anim("sail_frame", kit.cylinder(0, 0, 0.32, 0.32, 0, 0.35, 8).moved(T(*hub) @ T(0, -0.1, 0) @ Rx(90)))
+        self.anim_pivot = (hub, "y")
+        self.footprint = [["circle", 0, 0, r0 + 0.1]]
+        self.door = [0.0, -r0 - 0.9]
+
+
+@register
+class Watermill(Building):
+    key, label = "watermill", "Watermill"
+    anim_frames, anim_degrees, anim_speed = 8, 30.0, 24.0
+
+    def build(self):
+        W, D, E = 7.0, 5.6, 4.4
+        self.part("walls", "Front and back walls", "#e0d4bc", "plaster")
+        self.part("side_walls", "Side walls", "#e0d4bc", "plaster")
+        self.part("lower_walls", "Stone base", "#8e8880", "fieldstone")
+        self.part("roof", "Roof", "#5e4c40", "shingles")
+        self.part("trim", "Trim", "#4e3420", "timber")
+        self.part("door", "Door", "#6a3c22", "boards")
+        self.part("shutters", "Shutters", "#7a3a2a", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.part("foundation", "Foundation", "#7e7a74", "stone_blocks")
+        self.part("wheel", "Water wheel", "#6e4c30", "timber")
+        zr = house_block(self, W, D, E, 40, over=0.45, gable_over=0.4)
+        self.add("lower_walls", box(-W / 2 - 0.05, W / 2 + 0.05, -D / 2 - 0.05, D / 2 + 0.05, -0.3, 2.0))
+        corner_boards(self, W, D, 2.0, E)
+        fit_door(self, "front", W, D, -1.6)
+        fit_window(self, "front", W, D, 1.4, sill=1.0)
+        fit_window(self, "front", W, D, -1.6, sill=2.75, h=0.9)
+        fit_window(self, "front", W, D, 1.4, sill=2.75, h=0.9)
+        fit_window(self, "back", W, D, 0.0, sill=2.75, h=0.9)
+        fit_window(self, "left", W, D, 0.0, sill=2.75, h=0.9)
+        # the axle out of the right wall, and the wheel on it
+        c = np.array([W / 2 + 1.05, 0.0, 1.55])
+        self.add("trim", kit.cylinder(0, 0, 0.16, 0.16, 0, 1.6, 8).moved(T(W / 2 - 0.1, 0, c[2]) @ Ry(90)))
+        R, half = 2.15, 0.42
+        wheel = Mesh()
+        n = 24
+        for side in (-half, half):
+            for i in range(n):
+                a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+                for rr0, rr1 in ((R - 0.16, R),):
+                    p = [(rr0 * math.cos(a0), rr0 * math.sin(a0)), (rr0 * math.cos(a1), rr0 * math.sin(a1)),
+                         (rr1 * math.cos(a1), rr1 * math.sin(a1)), (rr1 * math.cos(a0), rr1 * math.sin(a0))]
+                    wheel.add(kit.extrude(p[::-1], (0, 1, 0), (0, 0, 1), (0, 0, 0), side - 0.05, side + 0.05))
+            for i in range(12):
+                a = 360.0 * i / 12
+                wheel.add(box(side - 0.05, side + 0.05, -0.06, 0.06, 0.25, R - 0.1).moved(Rx(a)))
+        for i in range(12):
+            a = 360.0 * i / 12 + 15
+            wheel.add(box(-half - 0.05, half + 0.05, -0.03, 0.03, R - 0.62, R + 0.12).moved(Rx(a)))
+        wheel.add(kit.cylinder(0, 0, 0.32, 0.32, -half - 0.08, half + 0.08, 10).moved(Ry(90)))
+        self.add_anim("wheel", wheel, T(*c))
+        self.anim_pivot = (c, "x")
+        self.footprint = [["box", 0, 0, W, D], ["box", c[0], 0, 1.0, 2 * R]]
+        self.door = [-1.6, -D / 2 - 0.8]
+
+
+class CastlePiece(Building):
+    def stone_parts(self, walls_label="Walls"):
+        self.part("walls", walls_label, "#9c978c", "stone_blocks")
+        self.part("battlements", "Battlements", "#a8a398", "stone_blocks")
+        self.part("trim", "Stone trim", "#bcb5a6", "smooth")
+        self.part("foundation", "Plinth", "#86827a", "fieldstone")
+        self.part("slits", "Arrow slits", "#1e1e26", "smooth")
+
+
+@register
+class CastleWall(CastlePiece):
+    key, label = "castle_wall", "Castle wall"
+    interior = False
+
+    def build(self):
+        L, D, H = 6.0, 1.8, 5.6
+        self.stone_parts()
+        self.add("foundation", box(-L / 2, L / 2, -D / 2 - 0.15, D / 2 + 0.15, -0.6, 0.7))
+        self.add("walls", box(-L / 2, L / 2, -D / 2, D / 2, 0.0, H, skip=("bottom",)))
+        b = kit.straight_battlements(-L / 2, L / 2, -D / 2, H, depth=0.45, parapet=0.6, merlon=0.75)
+        self.add("battlements", b)
+        self.add("battlements", box(-L / 2, L / 2, D / 2 - 0.3, D / 2, H, H + 0.7, skip=("bottom",)))
+        self.add("trim", box(-L / 2, L / 2, -D / 2 - 0.06, -D / 2, H - 0.3, H - 0.08))
+        for x in (-1.5, 1.5):
+            fit_slit(self, "front", L, D, x, z0=2.6, h=1.2)
+        self.footprint = [["box", 0, 0, L, D + 0.3]]
+
+
+@register
+class Gatehouse(CastlePiece):
+    key, label = "gatehouse", "Gatehouse"
+
+    def build(self):
+        W, D, H = 6.0, 4.6, 7.6
+        gw, spring = 3.0, 2.5
+        self.stone_parts()
+        self.part("portcullis", "Portcullis", "#3a3a42", "metal")
+        self.part("door", "Door", "#5e3a22", "boards")
+        self.add("foundation", box(-W / 2 - 0.15, -gw / 2, -D / 2 - 0.15, D / 2 + 0.15, -0.6, 0.6))
+        self.add("foundation", box(gw / 2, W / 2 + 0.15, -D / 2 - 0.15, D / 2 + 0.15, -0.6, 0.6))
+        self.add("walls", kit.arch_wall(W, D, H, gw, spring))
+        battlements_round(self, W, D, H)
+        string_course(self, W, D, H - 0.32)
+        # the arch's dressing, and the portcullis half raised in it
+        r = gw / 2
+        n = 12
+        for i in range(n):
+            a0, a1 = math.pi * i / n, math.pi * (i + 1) / n
+            q = [(-r * math.cos(a0), spring + r * math.sin(a0)), (-r * math.cos(a1), spring + r * math.sin(a1)),
+                 (-(r + 0.3) * math.cos(a1), spring + (r + 0.3) * math.sin(a1)),
+                 (-(r + 0.3) * math.cos(a0), spring + (r + 0.3) * math.sin(a0))]
+            self.add("trim", kit.extrude(q, (1, 0, 0), (0, 0, 1), (0, 0, 0), D / 2, D / 2 + 0.06))
+        bottom = spring + 0.35
+        for x in np.arange(-r + 0.2, r - 0.1, 0.32):
+            top = spring + math.sqrt(max(0.0, r * r - x * x)) - 0.02
+            if top > bottom:
+                self.add("portcullis", box(x - 0.04, x + 0.04, -D / 2 + 0.55, -D / 2 + 0.65, bottom - 0.2, top))
+        for z in np.arange(bottom, spring + r, 0.36):
+            half = math.sqrt(max(0.0, r * r - (z - spring) ** 2)) if z > spring else r
+            self.add("portcullis", box(-half + 0.02, half - 0.02, -D / 2 + 0.53, -D / 2 + 0.67, z - 0.04, z + 0.04))
+        for x in (-1.85, 1.85):
+            fit_slit(self, "front", W, D, x, z0=4.4, h=1.2)
+            fit_slit(self, "back", W, D, x, z0=4.4, h=1.2)
+        for side in ("right", "left"):
+            fit_slit(self, side, W, D, 0.0, z0=4.4, h=1.2)
+        # a small door in the inner face of the gateway's right pier
+        d, fr = kit.door(0.9, 1.9, arched=True)
+        M = T(r, 0.6, 0) @ Rz(-90)
+        self.add("door", d.moved(M))
+        self.add("trim", fr.moved(M))
+        self.footprint = [["box", -(W / 2 + r) / 2, 0, W / 2 - r, D], ["box", (W / 2 + r) / 2, 0, W / 2 - r, D]]
+        self.door = [r - 0.7, 0.6]
+
+
+@register
+class RoundTower(CastlePiece):
+    key, label = "round_tower", "Round tower"
+
+    def build(self):
+        R, H, seg = 2.4, 9.2, 20
+        self.stone_parts("Walls")
+        self.parts["walls"].cyl = (0, 0, R)
+        self.parts["battlements"].cyl = (0, 0, R + 0.25)
+        self.part("door", "Door", "#5e3a22", "boards")
+        self.add("foundation", kit.cylinder(0, 0, R + 0.32, R + 0.06, -0.6, 1.0, seg))
+        self.add("walls", kit.cylinder(0, 0, R, R, 0, H, seg, bottom=False))
+        self.add("trim", kit.cylinder(0, 0, R, R + 0.28, H - 0.5, H, seg))
+        self.add("battlements", kit.ring_battlements(0, 0, R + 0.28, H, depth=0.45, n=10))
+        for deg, z in ((-90 + 50, 3.0), (-90 - 50, 3.0), (0, 5.6), (180, 5.6), (90, 3.6), (-90, 6.2)):
+            dark, dress = kit.slit(h=1.1, z0=z)
+            self.add("slits", on_circle(dark, 0, 0, R, deg))
+            self.add("trim", on_circle(dress, 0, 0, R, deg))
+        d, fr = kit.door(1.0, 2.0, arched=True)
+        self.add("door", on_circle(d, 0, 0, R, -90))
+        self.add("trim", on_circle(fr, 0, 0, R, -90))
+        self.footprint = [["circle", 0, 0, R + 0.1]]
+        self.door = [0.0, -R - 0.8]
+
+
+@register
+class SquareTower(CastlePiece):
+    key, label = "square_tower", "Square tower"
+
+    def build(self):
+        W, H = 4.6, 10.0
+        self.stone_parts()
+        self.part("roof", "Roof", "#4a5068", "slate")
+        self.part("door", "Door", "#5e3a22", "boards")
+        self.add("foundation", box(-W / 2 - 0.2, W / 2 + 0.2, -W / 2 - 0.2, W / 2 + 0.2, -0.6, 0.8))
+        self.add("walls", box(-W / 2, W / 2, -W / 2, W / 2, 0, H, skip=("bottom",)))
+        string_course(self, W, W, 4.6)
+        string_course(self, W, W, H - 0.3)
+        battlements_round(self, W + 0.14, W + 0.14, H)
+        self.add("roof", kit.pyramid(-W / 2 + 0.5, W / 2 - 0.5, -W / 2 + 0.5, W / 2 - 0.5, H, 3.2))
+        for side in ("front", "back", "right", "left"):
+            fit_slit(self, side, W, W, 0.0, z0=6.4, h=1.3)
+            if side != "front":
+                fit_slit(self, side, W, W, 0.0, z0=2.4, h=1.2)
+        fit_door(self, "front", W, W, 0.0, arched=True, h=1.9)
+        self.footprint = [["box", 0, 0, W, W]]
+        self.door = [0.0, -W / 2 - 0.8]
+
+
+@register
+class Turret(CastlePiece):
+    key, label = "turret", "Turret"
+
+    def build(self):
+        R, H, seg = 1.45, 7.6, 16
+        self.stone_parts()
+        self.parts["walls"].cyl = (0, 0, R)
+        del self.parts["battlements"]
+        del self.meshes["battlements"]
+        self.part("roof", "Roof", "#4a5068", "slate", cyl=(0, 0, R + 0.4))
+        self.part("door", "Door", "#5e3a22", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.add("foundation", kit.cylinder(0, 0, R + 0.28, R + 0.06, -0.6, 0.9, seg))
+        self.add("walls", kit.cylinder(0, 0, R, R, 0, H, seg, bottom=False))
+        self.add("trim", kit.cylinder(0, 0, R, R + 0.3, H - 0.6, H, seg))
+        self.add("roof", kit.cone(0, 0, R + 0.5, H, 3.8, seg))
+        self.add("trim", kit.cylinder(0, 0, 0.06, 0.06, H + 3.6, H + 4.4, 6))
+        for deg, z in ((-90, 4.4), (0, 2.8), (180, 2.8), (90, 5.2)):
+            dark, dress = kit.slit(h=1.0, z0=z)
+            self.add("slits", on_circle(dark, 0, 0, R, deg))
+            self.add("trim", on_circle(dress, 0, 0, R, deg))
+        g, f, _ = kit.window(0.5, 0.75, H - 1.7, shutters=False, cross=False)
+        for deg in (-90 + 60, -90 - 60):
+            self.add("windows", on_circle(g, 0, 0, R, deg))
+            self.add("trim", on_circle(f, 0, 0, R, deg))
+        d, fr = kit.door(0.9, 1.9, arched=True)
+        self.add("door", on_circle(d, 0, 0, R, -90))
+        self.add("trim", on_circle(fr, 0, 0, R, -90))
+        self.footprint = [["circle", 0, 0, R + 0.1]]
+        self.door = [0.0, -R - 0.8]
+
+
+@register
+class Spire(CastlePiece):
+    key, label = "spire", "Spire"
+
+    def build(self):
+        R, H, seg, ph = 1.8, 6.4, 8, math.pi / 8
+        ap = math.cos(math.pi / seg)
+        self.stone_parts()
+        self.parts["walls"].cyl = (0, 0, R)
+        del self.parts["battlements"]
+        del self.meshes["battlements"]
+        del self.parts["slits"]
+        del self.meshes["slits"]
+        self.part("roof", "Spire", "#4a5068", "slate", cyl=(0, 0, R))
+        self.part("door", "Door", "#5e3a22", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.part("finial", "Finial", "#c8a040", "smooth")
+        self.add("foundation", kit.cylinder(0, 0, R + 0.25, R + 0.08, -0.6, 0.8, seg, phase=ph))
+        self.add("walls", kit.cylinder(0, 0, R, R, 0, H, seg, bottom=False, phase=ph))
+        self.add("trim", kit.cylinder(0, 0, R + 0.12, R + 0.12, H - 0.3, H, seg, phase=ph))
+        self.add("trim", kit.cylinder(0, 0, R + 0.08, R + 0.08, 3.0, 3.2, seg, phase=ph))
+        self.add("roof", kit.cone(0, 0, R + 0.32, H, 8.8, seg, phase=ph))
+        self.add("finial", kit.cylinder(0, 0, 0.05, 0.05, H + 8.5, H + 9.4, 6))
+        self.add("finial", kit.cone(0, 0, 0.16, H + 9.15, 0.5, 6))
+        self.add("finial", kit.cylinder(0, 0, 0.16, 0.0, H + 9.0, H + 9.15, 6))
+        for k in range(seg):
+            deg = -90 + 45 * k
+            g, f, _ = kit.window(0.55, 1.3, 3.7, shutters=False, cross=False)
+            if k % 2 == 0:
+                M = T(R * ap * math.cos(math.radians(deg)), R * ap * math.sin(math.radians(deg)), 0) @ Rz(deg + 90)
+                self.add("windows", g.moved(M))
+                self.add("trim", f.moved(M))
+        d, fr = kit.door(0.9, 2.0, arched=True)
+        M = T(0, -R * ap, 0)
+        self.add("door", d.moved(M))
+        self.add("trim", fr.moved(M))
+        self.footprint = [["circle", 0, 0, R + 0.1]]
+        self.door = [0.0, -R - 0.8]
+
+
+@register
+class Keep(CastlePiece):
+    key, label = "keep", "Keep"
+
+    def build(self):
+        W, H = 10.0, 13.0
+        self.stone_parts()
+        self.part("roof", "Turret roofs", "#4a5068", "slate")
+        self.part("door", "Door", "#5e3a22", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.add("foundation", box(-W / 2 - 0.25, W / 2 + 0.25, -W / 2 - 0.25, W / 2 + 0.25, -0.6, 1.0))
+        self.add("walls", box(-W / 2, W / 2, -W / 2, W / 2, 0, H, skip=("bottom",)))
+        string_course(self, W, W, 4.4)
+        string_course(self, W, W, 8.8)
+        string_course(self, W, W, H - 0.32)
+        battlements_round(self, W + 0.14, W + 0.14, H)
+        # a turret on each corner, corbelled out, roofed
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                cx, cy = sx * W / 2, sy * W / 2
+                self.add("trim", kit.cylinder(cx, cy, 0.15, 1.05, 9.6, 10.8, 12))
+                self.add("walls", kit.cylinder(cx, cy, 1.05, 1.05, 10.8, H + 1.2, 12, bottom=False))
+                self.add("roof", kit.cone(cx, cy, 1.35, H + 1.2, 2.6, 12))
+                g, f, _ = kit.window(0.35, 0.6, 11.8, shutters=False, cross=False)
+                deg = math.degrees(math.atan2(sy, sx))
+                self.add("windows", on_circle(g, cx, cy, 1.05, deg))
+                self.add("trim", on_circle(f, cx, cy, 1.05, deg))
+        for side in ("front", "back", "right", "left"):
+            for x in (-2.4, 2.4):
+                g, f, _ = kit.window(0.7, 1.4, 5.6, shutters=False)
+                self.add("windows", kit.on_wall(g, side, W, W, x))
+                self.add("trim", kit.on_wall(f, side, W, W, x))
+                g, f, _ = kit.window(0.7, 1.3, 10.0, shutters=False)
+                self.add("windows", kit.on_wall(g, side, W, W, x))
+                self.add("trim", kit.on_wall(f, side, W, W, x))
+            if side != "front":
+                fit_slit(self, side, W, W, 0.0, z0=1.8, h=1.3)
+        fit_door(self, "front", W, W, 0.0, w=1.4, h=2.6, arched=True)
+        for k in range(3):
+            self.add("foundation", box(-1.5, 1.5, -W / 2 - 1.4 + k * 0.42, -W / 2, -0.3, 0.17 * (k + 1)))
+        self.footprint = [["box", 0, 0, W, W]]
+        self.door = [0.0, -W / 2 - 1.9]
+
+
+# ------------------------------------------------------------------ passes (Blender)
+
+def view_basis(elev, direction):
+    """The camera's right, up and forward (world, unit) for a view, as the character's sprite camera."""
+    e = math.radians(ELEVATIONS[elev])
+    a = -math.radians(DIRECTIONS[direction])
+    M = Rz(math.degrees(a)) @ Rx(-math.degrees(e)) @ Rx(90)
+    right, up, back = M[:3, 0], M[:3, 1], M[:3, 2]
+    return right, up, -back
+
+
+def framing(b):
+    """Each elevation's frame: its half width and its top and bottom (metres, in the picture) round
+    the ground point, for every direction and every frame of the turning part; and the depth's reach."""
+    pts = [np.array(m.v) for m in b.all_meshes().values()]
+    if b.anim:
+        for f in range(b.anim_frames):
+            pts += [np.array(m.v) for m in b.all_meshes(f).values()]
+    P = np.vstack(pts)
+    out = {}
+    for elev in ELEVATIONS:
+        hx, y0, y1 = 0.0, 1e9, -1e9
+        for d in DIRECTIONS:
+            right, up, fwd = view_basis(elev, d)
+            x = P @ right
+            y = P @ up
+            hx = max(hx, np.abs(x).max())
+            y0, y1 = min(y0, y.min()), max(y1, y.max())
+        pad = 3 * PIXEL
+        w = 2 * int(math.ceil((hx + pad) / PIXEL))
+        top, bottom = y1 + pad, y0 - pad
+        h = int(math.ceil((top - bottom) / PIXEL))
+        h += h % 2
+        out[elev] = {"width": w, "height": h, "top": top}
+    reach = float(np.linalg.norm(P, axis=1).max()) + 0.1
+    return out, reach
+
+
+def _matrix(M):
+    from mathutils import Matrix
+    return Matrix([list(r) for r in M])
+
+
+def _materials():
+    import bpy
+
+    def emit(name, build):
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True  # noqa (still needed in 5.x)
+        nt = m.node_tree
+        for n in list(nt.nodes):
+            nt.nodes.remove(n)
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        em = nt.nodes.new("ShaderNodeEmission")
+        nt.links.new(em.outputs[0], out.inputs["Surface"])
+        nt.links.new(build(nt), em.inputs["Color"])
+        return m
+
+    def ids(nt):
+        info = nt.nodes.new("ShaderNodeObjectInfo")
+        cam = nt.nodes.new("ShaderNodeCameraData")
+        comb = nt.nodes.new("ShaderNodeCombineXYZ")
+        nt.links.new(info.outputs["Object Index"], comb.inputs[0])
+        nt.links.new(cam.outputs["View Z Depth"], comb.inputs[1])
+        return comb.outputs[0]
+
+    def normals(nt):
+        geo = nt.nodes.new("ShaderNodeNewGeometry")
+        vt = nt.nodes.new("ShaderNodeVectorTransform")
+        vt.vector_type = 'NORMAL'
+        vt.convert_from = 'WORLD'
+        vt.convert_to = 'CAMERA'
+        nt.links.new(geo.outputs["Normal"], vt.inputs[0])
+        return vt.outputs[0]
+
+    def uvs(nt):
+        uv = nt.nodes.new("ShaderNodeUVMap")
+        uv.uv_map = "UVMap"
+        return uv.outputs[0]
+
+    lit = bpy.data.materials.new("BuildingLit")
+    lit.use_nodes = True
+    nt = lit.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    df = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    df.inputs["Color"].default_value = (1, 1, 1, 1)
+    nt.links.new(df.outputs[0], out.inputs["Surface"])
+    return emit("BuildingIds", ids), emit("BuildingNormals", normals), emit("BuildingUVs", uvs), lit
+
+
+def face_uvs(part, verts, face):
+    """Each corner's texture coordinates (metres): along the face and up it; round the axis for a round part."""
+    P = np.array([verts[i] for i in face])
+    n = np.cross(P[1] - P[0], P[2] - P[0])
+    if len(P) > 3:
+        n = np.zeros(3)
+        for i in range(len(P)):
+            n += np.cross(P[i], P[(i + 1) % len(P)])
+    ln = np.linalg.norm(n)
+    n = n / ln if ln > 1e-12 else np.array([0, 0, 1.0])
+    if abs(n[2]) > 0.97:
+        return [(p[0], p[1]) for p in P]
+    t = np.array([-n[1], n[0], 0.0])
+    t /= np.linalg.norm(t)
+    s = np.cross(n, t)
+    if s[2] < 0:
+        s, t = -s, -t
+    if part.cyl is not None:
+        cx, cy, r = part.cyl
+        c = P.mean(axis=0)
+        a0 = math.atan2(c[1] - cy, c[0] - cx) + math.pi / 2     # the seam at the back
+        out = []
+        for p in P:
+            a = math.atan2(p[1] - cy, p[0] - cx) + math.pi / 2
+            while a - a0 > math.pi:
+                a -= 2 * math.pi
+            while a - a0 < -math.pi:
+                a += 2 * math.pi
+            out.append((a * r, float(p @ s)))
+        return out
+    return [(float(p @ t), float(p @ s)) for p in P]
+
+
+def passes(b, cache, threads=0, views=None):
+    import bpy
+    import bmesh  # noqa: F401
+    from mathutils import Matrix
+    sys.path.insert(0, os.path.join(HERE, "..", "items", "attack_dummy"))
+    import attack_dummy_sprites as AD
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    keys = list(b.parts)
+    frame, reach = framing(b)
+    out_dir = os.path.join(cache, b.key)
+    os.makedirs(out_dir, exist_ok=True)
+
+    def make_objects(meshes):
+        objs = []
+        for key, m in meshes.items():
+            me = bpy.data.meshes.new(key)
+            me.from_pydata([tuple(map(float, v)) for v in m.v], [], [tuple(f) for f in m.f])
+            me.update()
+            uvl = me.uv_layers.new(name="UVMap")
+            part = b.parts[key]
+            for poly in me.polygons:
+                poly.use_smooth = False
+                uv = face_uvs(part, m.v, m.f[poly.index])
+                for k, li in enumerate(poly.loop_indices):
+                    uvl.data[li].uv = (uv[k][0] + UV_OFFSET, uv[k][1] + UV_OFFSET)
+            ob = bpy.data.objects.new(key, me)
+            ob.pass_index = keys.index(key) + 1
+            sc.collection.objects.link(ob)
+            objs.append(ob)
+        return objs
+
+    body = make_objects(OrderedDict((k, m) for k, m in b.meshes.items() if not m.empty()))
+    anim = make_objects(b.anim) if b.anim else []
+
+    cd = bpy.data.cameras.new("Cam")
+    cd.type = 'ORTHO'
+    cd.clip_start = 0.01
+    cd.clip_end = 400.0
+    cam = bpy.data.objects.new("Cam", cd)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    sun_d = bpy.data.lights.new("Sun", 'SUN')
+    sun_d.energy = math.pi
+    sun_d.angle = 0.0
+    sun = bpy.data.objects.new("Sun", sun_d)
+    sc.collection.objects.link(sun)
+    world = bpy.data.worlds.new("World")
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs[1].default_value = 0.0
+    sc.world = world
+
+    AD.render_setup(sc, threads)
+    mat_ids, mat_normals, mat_uvs, mat_lit = _materials()
+    vl = bpy.context.view_layer
+    tmp = os.path.join(out_dir, f"_render_{os.getpid()}.exr")
+    dist = reach + 5.0
+
+    stamp = {"version": 3, "frame": frame, "parts": keys, "verts": int(sum(len(m.v) for m in b.all_meshes().values())),
+             "anim": b.anim_frames}
+    meta_path = os.path.join(out_dir, "stamp.json")
+    if os.path.exists(meta_path):
+        with open(meta_path) as fh:
+            if json.load(fh) != json.loads(json.dumps(stamp)):
+                for f in os.listdir(out_dir):
+                    if f.endswith(".npz"):
+                        os.remove(os.path.join(out_dir, f))
+    with open(meta_path, "w") as fh:
+        json.dump(stamp, fh)
+
+    def render_all(objs_on, out):
+        for ob in body + anim:
+            ob.hide_render = ob not in objs_on
+        vl.material_override = mat_ids
+        a = AD.render_to_array(tmp)
+        vl.material_override = mat_normals
+        n = AD.render_to_array(tmp)
+        vl.material_override = mat_uvs
+        u = AD.render_to_array(tmp)
+        vl.material_override = mat_lit
+        sun.hide_render = False
+        l = AD.render_to_array(tmp)
+        sun.hide_render = True
+        ids, depth, normal, uv, lit = reduce(np.rint(a[:, :, 0]).astype(np.int64), a[:, :, 1], n[:, :, :3],
+                                             u[:, :, :2] - UV_OFFSET, l[:, :, 0], a[:, :, 3])
+        np.savez_compressed(out, ids=ids, depth=(depth - dist).astype(np.float32), normal=normal, uv=uv, lit=lit)
+
+    sun.hide_render = True
+    for elev in ELEVATIONS:
+        fr = frame[elev]
+        sc.render.resolution_x = fr["width"] * SUPER
+        sc.render.resolution_y = fr["height"] * SUPER
+        cd.ortho_scale = max(fr["width"], fr["height"]) * PIXEL
+        for direction in DIRECTIONS:
+            view = f"{elev}_{direction}"
+            if views and view not in views:
+                continue
+            right, up, fwd = view_basis(elev, direction)
+            ymid = fr["top"] - fr["height"] * PIXEL / 2
+            target = up * ymid
+            e = math.radians(ELEVATIONS[elev])
+            a = -math.radians(DIRECTIONS[direction])
+            R = Rz(math.degrees(a)) @ Rx(-math.degrees(e)) @ Rx(90)
+            M = T(*(target - fwd * dist)) @ R
+            cam.matrix_world = _matrix(M)
+            # the light, from the camera's upper left and in front of it
+            Lw = right * LIGHT[0] + up * LIGHT[1] + fwd * LIGHT[2]
+            Lw = Lw / np.linalg.norm(Lw)
+            z = Lw
+            xx = np.cross([0, 0, 1.0], z)
+            if np.linalg.norm(xx) < 1e-6:
+                xx = np.array([1.0, 0, 0])
+            xx /= np.linalg.norm(xx)
+            yy = np.cross(z, xx)
+            S = np.eye(4)
+            S[:3, 0], S[:3, 1], S[:3, 2] = xx, yy, z
+            sun.matrix_world = _matrix(S)
+            out = os.path.join(out_dir, f"{view}.npz")
+            if not os.path.exists(out):
+                render_all(body, out)
+            for f in range(b.anim_frames):
+                out = os.path.join(out_dir, f"{view}_anim{f:02d}.npz")
+                if os.path.exists(out):
+                    continue
+                for (key, m), ob in zip(b.anim.items(), anim):
+                    ob.matrix_world = _matrix(b.anim_matrix(f))
+                render_all(anim, out)
+            print(f"[{b.key}] {view}", flush=True)
+
+
+def reduce(ids, depth, normal, uv, lit, alpha):
+    """SUPER x SUPER blocks to one pixel: the part most of the block shows (the nearer on a tie), the
+    nearest such sample's depth, texture place and light, the mean of their normals."""
+    h, w = ids.shape
+    n = SUPER * SUPER
+
+    def blk(a):
+        return a.reshape(h // SUPER, SUPER, w // SUPER, SUPER, *a.shape[2:]).swapaxes(1, 2) \
+            .reshape(h // SUPER, w // SUPER, n, *a.shape[2:])
+
+    I, Dp, N, U, L, A = blk(ids), blk(depth), blk(normal), blk(uv), blk(lit), blk(alpha)
+    cov = A > 0.5
+    I = np.where(cov, I, 0)
+    out_id = np.zeros((h // SUPER, w // SUPER), np.int64)
+    out_d = np.full(out_id.shape, np.inf)
+    count = np.zeros(out_id.shape, np.int64)
+    for k in range(n):
+        cand = I[:, :, k]
+        votes = (I == cand[:, :, None]).sum(axis=2)
+        dk = np.where(cov[:, :, k], Dp[:, :, k], np.inf)
+        better = (cand > 0) & ((votes > count) | ((votes == count) & (dk < out_d)))
+        out_id = np.where(better, cand, out_id)
+        count = np.where(better, votes, count)
+        out_d = np.where(better, dk, out_d)
+    keep = (cov.sum(axis=2) * 2 >= n) & (out_id > 0)
+    best_d = np.full(out_id.shape, np.inf)
+    out_uv = np.zeros(out_id.shape + (2,))
+    out_l = np.zeros(out_id.shape)
+    out_n = np.zeros(out_id.shape + (3,))
+    for k in range(n):
+        same = (I[:, :, k] == out_id) & keep
+        out_n += np.where(same[:, :, None], N[:, :, k], 0)
+        nearer = same & (Dp[:, :, k] < best_d)
+        best_d = np.where(nearer, Dp[:, :, k], best_d)
+        out_uv = np.where(nearer[:, :, None], U[:, :, k], out_uv)
+        out_l = np.where(nearer, L[:, :, k], out_l)
+    ln = np.linalg.norm(out_n, axis=2, keepdims=True)
+    out_n = np.where(ln > 1e-6, out_n / np.maximum(ln, 1e-6), 0)
+    return (np.where(keep, out_id, 0).astype(np.uint8), np.where(keep, best_d, np.inf).astype(np.float32),
+            out_n.astype(np.float32), out_uv.astype(np.float32), out_l.astype(np.float32))
+
+
+# ------------------------------------------------------------------ draw (numpy, Pillow)
+
+LIT_LIGHT, LIT_MID = 0.6, 0.2
+
+
+def shade_view(ids, depth, normal, lit):
+    """Each pixel's shade: its band of light, or a line - round the outside, and where one surface
+    stands in front of another, meets another part, or turns a corner."""
+    on = ids > 0
+    shade = np.where(lit > LIT_LIGHT, SHADE_LIGHT, np.where(lit > LIT_MID, SHADE_MID, SHADE_SHADOW))
+    shade = np.where(on, shade, 0).astype(np.uint8)
+    H, W = ids.shape
+    pad_on = np.pad(on, 1)
+    outline = on & ~(pad_on[:-2, 1:-1] & pad_on[2:, 1:-1] & pad_on[1:-1, :-2] & pad_on[1:-1, 2:])
+    inner = np.zeros_like(on)
+    D = np.where(on, depth, np.inf)
+    for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+        q_ids = np.roll(ids, (-dy, -dx), axis=(0, 1))
+        q_d = np.roll(D, (-dy, -dx), axis=(0, 1))
+        q_n = np.roll(normal, (-dy, -dx), axis=(0, 1))
+        q_l = np.roll(lit, (-dy, -dx), axis=(0, 1))
+        q_on = q_ids > 0
+        both = on & q_on
+        nearer = D < q_d - 0.02
+        jump = both & (q_d - D > 0.35)
+        other_part = both & (q_ids != ids) & nearer
+        crease = both & (q_ids == ids) & ((normal * q_n).sum(axis=2) < 0.6) & (lit < q_l - 0.05)
+        inner |= jump | other_part | crease
+    shade = np.where(inner & on, SHADE_INNER, shade)
+    shade = np.where(outline, SHADE_OUTLINE, shade)
+    return shade
+
+
+def encode(ids, depth, normal, uv, lit, reach):
+    shade = shade_view(ids, depth, normal, lit)
+    on = ids > 0
+    u = np.floor(uv[:, :, 0] / TEXEL).astype(np.int64) % 256
+    v = np.floor(-uv[:, :, 1] / TEXEL).astype(np.int64) % 256
+    d = np.clip(np.rint((np.where(on, depth, 0) + reach) / (2 * reach) * 254), 0, 254).astype(np.int64) + 1
+    rgba = np.zeros(ids.shape + (4,), np.uint8)
+    rgba[:, :, 0] = np.where(on, (ids.astype(np.int64) << 4) | shade, 0)
+    rgba[:, :, 1] = np.where(on, u, 0)
+    rgba[:, :, 2] = np.where(on, v, 0)
+    rgba[:, :, 3] = np.where(on, d, 0)
+    return rgba
+
+
+def draw(b, cache, out_root, preview=None, views=None):
+    from PIL import Image
+    frame, reach = framing(b)
+    src = os.path.join(cache, b.key)
+    out_dir = os.path.join(out_root, b.key)
+    os.makedirs(out_dir, exist_ok=True)
+    shots = {}
+    for elev in ELEVATIONS:
+        for direction in DIRECTIONS:
+            view = f"{elev}_{direction}"
+            if views and view not in views:
+                continue
+            p = os.path.join(src, f"{view}.npz")
+            if not os.path.exists(p):
+                continue
+            z = np.load(p)
+            img = encode(z["ids"], z["depth"], z["normal"], z["uv"], z["lit"], reach)
+            Image.fromarray(img, "RGBA").save(os.path.join(out_dir, f"{view}.png"), optimize=True)
+            shots[view] = img
+            if b.anim_frames:
+                frames = []
+                for f in range(b.anim_frames):
+                    z = np.load(os.path.join(src, f"{view}_anim{f:02d}.npz"))
+                    frames.append(encode(z["ids"], z["depth"], z["normal"], z["uv"], z["lit"], reach))
+                strip = np.concatenate(frames, axis=1)
+                Image.fromarray(strip, "RGBA").save(os.path.join(out_dir, f"{view}_anim.png"), optimize=True)
+                shots[view + "_anim"] = frames[0]
+    profile = {
+        "key": b.key, "label": b.label, "pixel": PIXEL, "texel": TEXEL,
+        "elevations": {e: {"width": f["width"], "height": f["height"],
+                           "anchorX": f["width"] / 2, "anchorY": f["top"] / PIXEL,
+                           "angle": ELEVATIONS[e]} for e, f in frame.items()},
+        "depth": {"min": -reach, "step": 2 * reach / 254},
+        "parts": [{"key": k, "label": p.label, "colour": p.colour, "texture": p.texture, "glow": p.glow}
+                  for k, p in b.parts.items()],
+        "footprint": b.footprint, "door": b.door, "interior": b.interior,
+        "anim": None if not b.anim_frames else {"frames": b.anim_frames, "degrees": b.anim_degrees,
+                                                "speed": b.anim_speed},
+    }
+    with open(os.path.join(out_dir, "profile.json"), "w") as fh:
+        json.dump(profile, fh, indent=1)
+    if preview:
+        os.makedirs(preview, exist_ok=True)
+        contact_sheet(b, shots, os.path.join(preview, f"{b.key}.png"))
+    return shots
+
+
+# --- the game's look, for the previews (the game's own code: Larsons-Game building/BuildingLook)
+
+def _palette():
+    path = os.path.join(HERE, "..", "generic_feminine_model", "pixel_palette.json")
+    with open(path) as fh:
+        p = json.load(fh)
+    def rgb(c):
+        return tuple(int(c[k:k + 2], 16) for k in (1, 3, 5)) if isinstance(c, str) else tuple(c[:3])
+    fills = [rgb(c) for c in p["fills"]]
+    lines = [rgb(c) for c in p["lines"]]
+    return fills, lines
+
+
+def _lin(c):
+    c = c / 255.0
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def oklab(rgb):
+    r, g, b = _lin(np.asarray(rgb, float))
+    l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
+    m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
+    s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b
+    l, m, s = np.cbrt(l), np.cbrt(m), np.cbrt(s)
+    return np.array([0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                     1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                     0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s])
+
+
+RAMP_L = [-0.36, -0.22, -0.11, 0.0, 0.08, 0.15]       # line, deep, shadow, mid, light, highlight
+RAMP_B = [-0.015, -0.012, -0.006, 0.0, 0.006, 0.01]  # shadows a touch bluer, lights a touch warmer
+RAMP_GAP = 0.025                                      # each step at least this much darker or lighter
+
+
+def ramp(hexcolour, fills, lines):
+    """Six palette colours for a part of colour `hexcolour`, dark to light: the line, deep shadow,
+    shadow, its own colour, light and highlight - each the palette's nearest to a step of lightness
+    from it, every step darker (or lighter) than the one before it, so no two are the same."""
+    base = oklab(tuple(int(hexcolour[k:k + 2], 16) for k in (1, 3, 5)))
+    F = np.array([oklab(c) for c in fills])
+    Ls = np.array([oklab(c) for c in lines])
+
+    def nearest(lab, src, ok):
+        d = (src[:, 0] - lab[0]) ** 2 + 2.0 * ((src[:, 1] - lab[1]) ** 2 + (src[:, 2] - lab[2]) ** 2)
+        d = np.where(ok, d, np.inf)
+        return None if not np.isfinite(d).any() else int(np.argmin(d))
+
+    def target(i):
+        lab = base + np.array([RAMP_L[i], 0, RAMP_B[i]])
+        lab[0] = min(0.97, max(0.1, lab[0]))
+        return lab
+
+    out = [None] * 6
+    labs = [None] * 6
+    m = nearest(target(3), F, np.ones(len(F), bool))
+    out[3], labs[3] = fills[m], F[m]
+    for i in (2, 1):
+        k = nearest(target(i), F, F[:, 0] < labs[i + 1][0] - RAMP_GAP)
+        out[i], labs[i] = (fills[k], F[k]) if k is not None else (out[i + 1], labs[i + 1])
+    k = nearest(target(0), Ls, Ls[:, 0] < labs[1][0] - RAMP_GAP)
+    if k is None:
+        k = nearest(target(0), Ls, np.ones(len(Ls), bool))
+    out[0], labs[0] = lines[k], Ls[k]
+    for i in (4, 5):
+        k = nearest(target(i), F, F[:, 0] > labs[i - 1][0] + RAMP_GAP)
+        out[i], labs[i] = (fills[k], F[k]) if k is not None else (out[i - 1], labs[i - 1])
+    return out
+
+
+def colour_view(b, img, textures):
+    fills, lines = _palette()
+    ramps = [ramp(p.colour, fills, lines) for p in b.parts.values()]
+    texs = [textures[p.texture] for p in b.parts.values()]
+    H, W = img.shape[:2]
+    out = np.zeros((H, W, 4), np.uint8)
+    part = img[:, :, 0] >> 4
+    shade = img[:, :, 0] & 15
+    for k in range(len(ramps)):
+        sel = part == k + 1
+        if not sel.any():
+            continue
+        tone = texs[k][img[:, :, 2][sel] % 64, img[:, :, 1][sel] % 64]
+        s = shade[sel]
+        base = np.select([s == SHADE_SHADOW, s == SHADE_MID, s == SHADE_LIGHT], [2, 3, 4], 0)
+        idx = np.clip(base + np.array([-2, -1, 0, 1])[tone], 1, 5)
+        idx = np.where(s == SHADE_OUTLINE, 0, np.where(s == SHADE_INNER, 1, idx))
+        cols = np.array(ramps[k], np.uint8)[idx]
+        out[sel, :3] = cols
+        out[sel, 3] = 255
+    return out
+
+
+def load_textures():
+    import importlib
+    tx = importlib.import_module("textures")
+    return tx.build()
+
+
+def contact_sheet(b, shots, path, scale=2, background=(92, 120, 64)):
+    from PIL import Image
+    textures = load_textures()
+    rows = []
+    for elev in ELEVATIONS:
+        row = [shots.get(f"{elev}_{d}") for d in DIRECTIONS]
+        row = [r for r in row if r is not None]
+        if row:
+            rows.append(row)
+    if not rows:
+        return
+    cw = max(r.shape[1] for row in rows for r in row)
+    rh = [max(r.shape[0] for r in row) for row in rows]
+    cols = max(len(row) for row in rows)
+    img = Image.new("RGB", (cols * cw * scale, sum(rh) * scale), background)
+    y = 0
+    for row, h in zip(rows, rh):
+        for i, s in enumerate(row):
+            c = Image.fromarray(colour_view(b, s, textures), "RGBA")
+            c = c.resize((c.width * scale, c.height * scale), Image.NEAREST)
+            img.paste(c, (i * cw * scale + (cw - s.shape[1]) * scale // 2, y * scale + (h - s.shape[0]) * scale), c)
+        y += h
+    img.save(path)
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return
+    step = argv[0]
+    opts = dict(a.split("=", 1) for a in argv[2:] if "=" in a)
+    only = opts.get("only", "").split(",") if opts.get("only") else list(BUILDINGS)
+    views = opts.get("views", "").split(",") if opts.get("views") else None
+    for key in only:
+        b = BUILDINGS[key]()
+        if step == "passes":
+            passes(b, argv[1], int(opts.get("threads", 0)), views)
+        elif step == "draw":
+            draw(b, argv[1], argv[2], opts.get("preview"), views)
+            print(f"[{b.key}] drawn", flush=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
