@@ -76,6 +76,10 @@ class Building:
     anim_frames = 0                   # the turning part's frames (0: none)
     anim_degrees = 90.0               # how far it turns over them (then it looks as it began)
     anim_speed = 30.0                 # degrees a second it turns, in the game
+    pixel = PIXEL                     # metres a pixel of its views (and a texel of its patterns)
+    scale = SCALE                     # how much bigger than modelled it is made
+    jump = 0.35                       # a step in depth this big (metres) is drawn as a line
+    group = "building"                # where the editor files it: "building", or "furniture" (inside)
 
     def __init__(self):
         self.parts = OrderedDict()
@@ -85,9 +89,9 @@ class Building:
         self.footprint = []           # ["box", cx, cy, w, d] / ["circle", cx, cy, r]
         self.door = None              # [x, y]: where she stands to go in
         self.build()
-        self.scale(SCALE)
+        self.rescale(self.scale)
 
-    def scale(self, s):
+    def rescale(self, s):
         """Make it all `s` times bigger, about its middle on the ground (its patterns' texels stay pixels)."""
         S = np.diag([s, s, s, 1.0])
         self.meshes = OrderedDict((k, m.moved(S)) for k, m in self.meshes.items())
@@ -705,6 +709,255 @@ class Keep(CastlePiece):
         self.door = [0.0, -W / 2 - 1.9]
 
 
+# ------------------------------------------------------------------ the furniture (the buildings' insides)
+
+class Furniture(Building):
+    """A piece of furniture: drawn at the character's finer pixel, about life size, filed under Inside."""
+    interior = False
+    pixel = PIXEL / 2
+    scale = 1.1
+    jump = 0.08
+    group = "furniture"
+
+
+def legs(xs, ys, z1, size=0.07, z0=0.0):
+    m = Mesh()
+    for x in xs:
+        for y in ys:
+            m.add(cbox(x, y, (z0 + z1) / 2, size, size, z1 - z0))
+    return m
+
+
+@register
+class Bed(Furniture):
+    key, label = "bed", "Bed"
+
+    def build(self):
+        self.part("frame", "Frame", "#7a5030", "boards")
+        self.part("blanket", "Blanket", "#a83a3a", "woven")
+        self.part("sheet", "Sheet and pillow", "#e8e0d0", "smooth")
+        W, L = 1.05, 2.05
+        self.add("frame", legs((-W / 2 + 0.04, W / 2 - 0.04), (-L / 2 + 0.04,), 0.6))
+        self.add("frame", legs((-W / 2 + 0.04, W / 2 - 0.04), (L / 2 - 0.04,), 1.05))
+        self.add("frame", box(-W / 2, W / 2, -L / 2, L / 2, 0.22, 0.32))                 # the rails
+        self.add("frame", box(-W / 2 + 0.04, W / 2 - 0.04, L / 2 - 0.07, L / 2 - 0.01, 0.32, 0.98))  # headboard
+        self.add("frame", box(-W / 2 + 0.04, W / 2 - 0.04, -L / 2 + 0.01, -L / 2 + 0.07, 0.32, 0.56))  # foot
+        self.add("sheet", box(-W / 2 + 0.05, W / 2 - 0.05, -L / 2 + 0.08, L / 2 - 0.08, 0.32, 0.5))
+        self.add("sheet", box(-W / 2 + 0.12, W / 2 - 0.12, L / 2 - 0.48, L / 2 - 0.12, 0.5, 0.62))   # pillow
+        self.add("blanket", box(-W / 2 + 0.02, W / 2 - 0.02, -L / 2 + 0.08, L / 2 - 0.62, 0.36, 0.55))
+        self.add("blanket", box(-W / 2 + 0.02, W / 2 - 0.02, L / 2 - 0.68, L / 2 - 0.58, 0.36, 0.58))  # turned down
+        self.footprint = [["box", 0, 0, W + 0.05, L + 0.05]]
+
+
+@register
+class Table(Furniture):
+    key, label = "table", "Table"
+
+    def build(self):
+        self.part("top", "Top", "#8a5a34", "boards")
+        self.part("legs", "Legs", "#6a4026", "timber")
+        W, D, H = 1.6, 0.9, 0.76
+        self.add("top", box(-W / 2, W / 2, -D / 2, D / 2, H - 0.06, H))
+        self.add("legs", legs((-W / 2 + 0.1, W / 2 - 0.1), (-D / 2 + 0.1, D / 2 - 0.1), H - 0.06, 0.08))
+        self.add("legs", box(-W / 2 + 0.12, W / 2 - 0.12, -0.03, 0.03, 0.14, 0.2))          # the stretcher
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class Chair(Furniture):
+    key, label = "chair", "Chair"
+
+    def build(self):
+        self.part("wood", "Wood", "#7a4c2c", "timber")
+        self.part("seat", "Seat", "#9a6a3a", "boards")
+        S, H = 0.46, 0.46
+        self.add("wood", legs((-S / 2 + 0.035, S / 2 - 0.035), (-S / 2 + 0.035,), H - 0.04, 0.05))
+        self.add("wood", legs((-S / 2 + 0.035, S / 2 - 0.035), (S / 2 - 0.035,), 1.0, 0.05))
+        self.add("seat", box(-S / 2, S / 2, -S / 2, S / 2, H - 0.05, H))
+        for z in (0.62, 0.78, 0.94):
+            self.add("wood", box(-S / 2 + 0.03, S / 2 - 0.03, S / 2 - 0.05, S / 2 - 0.02, z - 0.04, z + 0.02))
+        self.footprint = [["box", 0, 0, S, S]]
+
+
+@register
+class Bench(Furniture):
+    key, label = "bench", "Bench"
+
+    def build(self):
+        self.part("wood", "Wood", "#8a5a34", "boards")
+        W, D, H = 1.5, 0.36, 0.46
+        self.add("wood", box(-W / 2, W / 2, -D / 2, D / 2, H - 0.06, H))
+        for x in (-W / 2 + 0.16, W / 2 - 0.16):
+            self.add("wood", box(x - 0.04, x + 0.04, -D / 2 + 0.03, D / 2 - 0.03, 0, H - 0.06))
+        self.add("wood", box(-W / 2 + 0.2, W / 2 - 0.2, -0.03, 0.03, 0.12, 0.18))
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class Stool(Furniture):
+    key, label = "stool", "Stool"
+
+    def build(self):
+        self.part("wood", "Wood", "#8a5a34", "boards")
+        self.add("wood", kit.cylinder(0, 0, 0.19, 0.19, 0.46, 0.52, seg=12))
+        for k in range(3):
+            a = math.radians(90 + 120 * k)
+            x, y = 0.12 * math.cos(a), 0.12 * math.sin(a)
+            self.add("wood", cbox(x, y, 0.23, 0.05, 0.05, 0.46))
+        self.footprint = [["circle", 0, 0, 0.2]]
+
+
+@register
+class Bookshelf(Furniture):
+    key, label = "bookshelf", "Bookshelf"
+
+    def build(self):
+        self.part("wood", "Wood", "#6a4026", "boards")
+        self.part("books", "Books", "#8a3a3a", "smooth")
+        self.part("books2", "More books", "#3a5a7a", "smooth")
+        W, D, H, t = 1.0, 0.36, 2.0, 0.04
+        self.add("wood", box(-W / 2, -W / 2 + t, -D / 2, D / 2, 0, H))
+        self.add("wood", box(W / 2 - t, W / 2, -D / 2, D / 2, 0, H))
+        self.add("wood", box(-W / 2, W / 2, D / 2 - t, D / 2, 0, H))                       # the back
+        shelves = [0.06, 0.5, 0.95, 1.4, H - t]
+        for z in shelves:
+            self.add("wood", box(-W / 2 + t, W / 2 - t, -D / 2, D / 2 - t, z - t, z))
+        rnd = np.random.RandomState(7)
+        for i, z in enumerate(shelves[:-1]):
+            x = -W / 2 + t + 0.02
+            while x < W / 2 - t - 0.06:
+                w = rnd.uniform(0.04, 0.08)
+                h = rnd.uniform(0.26, 0.38)
+                if rnd.rand() < 0.12:           # a gap
+                    x += w * 1.5
+                    continue
+                part = "books" if rnd.rand() < 0.55 else "books2"
+                self.add(part, box(x, min(x + w, W / 2 - t - 0.01), -D / 2 + 0.05, D / 2 - t - 0.02, z, z + h))
+                x += w + 0.004
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class Cupboard(Furniture):
+    key, label = "cupboard", "Cupboard"
+
+    def build(self):
+        self.part("wood", "Wood", "#7a4c2c", "boards")
+        self.part("fronts", "Doors and drawers", "#8a5a34", "timber")
+        self.part("knobs", "Knobs", "#c8a050", "metal")
+        W, D, H = 1.2, 0.5, 1.0
+        self.add("wood", box(-W / 2, W / 2, -D / 2 + 0.02, D / 2, 0.08, H))
+        self.add("wood", box(-W / 2 - 0.03, W / 2 + 0.03, -D / 2 - 0.01, D / 2 + 0.02, H, H + 0.04))  # the top
+        self.add("wood", legs((-W / 2 + 0.05, W / 2 - 0.05), (-D / 2 + 0.07, D / 2 - 0.05), 0.08, 0.06))
+        # two drawers over two doors
+        for x0, x1 in ((-W / 2 + 0.04, -0.01), (0.01, W / 2 - 0.04)):
+            self.add("fronts", box(x0, x1, -D / 2, -D / 2 + 0.02, H - 0.22, H - 0.04))
+            self.add("fronts", box(x0, x1, -D / 2, -D / 2 + 0.02, 0.12, H - 0.26))
+            xm = (x0 + x1) / 2
+            self.add("knobs", cbox(xm, -D / 2 - 0.015, H - 0.13, 0.04, 0.03, 0.04))
+            self.add("knobs", cbox(x1 - 0.06 if x0 < 0 else x0 + 0.06, -D / 2 - 0.015, 0.5, 0.03, 0.03, 0.06))
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class Wardrobe(Furniture):
+    key, label = "wardrobe", "Wardrobe"
+
+    def build(self):
+        self.part("wood", "Wood", "#6a4026", "boards")
+        self.part("fronts", "Doors", "#7a4c2c", "timber")
+        self.part("knobs", "Knobs", "#c8a050", "metal")
+        W, D, H = 1.1, 0.6, 2.0
+        self.add("wood", box(-W / 2, W / 2, -D / 2 + 0.02, D / 2, 0.08, H))
+        self.add("wood", box(-W / 2 - 0.04, W / 2 + 0.04, -D / 2 - 0.02, D / 2 + 0.03, H, H + 0.08))
+        self.add("wood", box(-W / 2, W / 2, -D / 2 - 0.01, D / 2, 0.0, 0.1))
+        for x0, x1 in ((-W / 2 + 0.04, -0.01), (0.01, W / 2 - 0.04)):
+            self.add("fronts", box(x0, x1, -D / 2, -D / 2 + 0.02, 0.14, H - 0.06))
+            self.add("fronts", box(x0 + 0.06, x1 - 0.06, -D / 2 - 0.01, -D / 2, 0.24, 0.9))   # the panels
+            self.add("fronts", box(x0 + 0.06, x1 - 0.06, -D / 2 - 0.01, -D / 2, 1.04, H - 0.18))
+            self.add("knobs", cbox(-0.05 if x0 < 0 else 0.05, -D / 2 - 0.02, 1.0, 0.03, 0.03, 0.08))
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class Barrel(Furniture):
+    key, label = "barrel", "Barrel"
+
+    def build(self):
+        self.part("staves", "Staves", "#8a5a30", "boards", cyl=(0, 0, 0.32))
+        self.part("hoops", "Hoops", "#5a5a60", "metal", cyl=(0, 0, 0.34))
+        r0, r1, H = 0.27, 0.32, 0.86
+        self.add("staves", kit.cylinder(0, 0, r0, r1, 0, H / 2, seg=14, top=False))
+        self.add("staves", kit.cylinder(0, 0, r1, r0, H / 2, H, seg=14, bottom=False))
+        for z, r in ((0.1, 0.285), (0.3, 0.315), (H - 0.3, 0.315), (H - 0.1, 0.285)):
+            self.add("hoops", kit.cylinder(0, 0, r + 0.012, r + 0.012, z - 0.025, z + 0.025, seg=14))
+        self.footprint = [["circle", 0, 0, 0.32]]
+
+
+@register
+class Crate(Furniture):
+    key, label = "crate", "Crate"
+
+    def build(self):
+        self.part("wood", "Wood", "#a07040", "boards")
+        self.part("frame", "Frame", "#7a5030", "timber")
+        S = 0.64
+        self.add("wood", box(-S / 2 + 0.02, S / 2 - 0.02, -S / 2 + 0.02, S / 2 - 0.02, 0, S - 0.02))
+        e = 0.06
+        for (x0, x1, y0, y1) in ((-S / 2, -S / 2 + e, -S / 2, S / 2), (S / 2 - e, S / 2, -S / 2, S / 2)):
+            for z0, z1 in ((0, e), (S - e, S)):
+                self.add("frame", box(x0, x1, y0, y1, z0, z1))
+        for (y0, y1) in ((-S / 2, -S / 2 + e), (S / 2 - e, S / 2)):
+            for z0, z1 in ((0, e), (S - e, S)):
+                self.add("frame", box(-S / 2 + e, S / 2 - e, y0, y1, z0, z1))
+        for x in (-S / 2 + e / 2, S / 2 - e / 2):
+            for y in (-S / 2 + e / 2, S / 2 - e / 2):
+                self.add("frame", cbox(x, y, S / 2, e, e, S - 2 * e))
+        self.footprint = [["box", 0, 0, S, S]]
+
+
+@register
+class Fireplace(Furniture):
+    key, label = "fireplace", "Fireplace"
+
+    def build(self):
+        self.part("stone", "Stone", "#8a8276", "fieldstone")
+        self.part("mantel", "Mantel", "#6a4026", "timber")
+        self.part("logs", "Logs", "#5a3a22", "logs")
+        self.part("fire", "Fire", "#f0a030", "smooth", glow="always")
+        W, D, H = 1.7, 0.7, 1.15
+        ow, oh = 0.9, 0.75
+        # the hearth's sides and its lintel, round the opening; its back; the chimney breast over it
+        self.add("stone", box(-W / 2, -ow / 2, -D / 2, D / 2, 0, H))
+        self.add("stone", box(ow / 2, W / 2, -D / 2, D / 2, 0, H))
+        self.add("stone", box(-ow / 2, ow / 2, -D / 2, D / 2, oh, H))
+        self.add("stone", box(-ow / 2, ow / 2, D / 2 - 0.15, D / 2, 0, oh))
+        self.add("stone", box(-W / 2 - 0.05, W / 2 + 0.05, -D / 2 - 0.2, D / 2, 0, 0.08))      # the hearthstone
+        self.add("stone", box(-W / 2 + 0.2, W / 2 - 0.2, -D / 2 + 0.15, D / 2, H + 0.08, 2.7))
+        self.add("mantel", box(-W / 2 - 0.08, W / 2 + 0.08, -D / 2 - 0.1, D / 2, H, H + 0.08))
+        for a in (-20, 20):
+            self.add("logs", kit.cylinder(0, 0, 0.06, 0.06, -0.3, 0.3, seg=8).moved(
+                T(0, 0.02, 0.14) @ Rz(a) @ Ry(90)))
+        for x, h, r in ((-0.14, 0.42, 0.1), (0.0, 0.55, 0.13), (0.15, 0.38, 0.09)):
+            self.add("fire", kit.cone(x, 0.0, r, 0.16, h, seg=8))
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class Counter(Furniture):
+    key, label = "counter", "Counter"
+
+    def build(self):
+        self.part("body", "Body", "#7a4c2c", "boards")
+        self.part("top", "Top", "#a07040", "timber")
+        W, D, H = 2.0, 0.6, 1.0
+        self.add("body", box(-W / 2, W / 2, -D / 2, D / 2, 0, H - 0.05))
+        self.add("top", box(-W / 2 - 0.04, W / 2 + 0.04, -D / 2 - 0.05, D / 2 + 0.02, H - 0.05, H))
+        for x in (-W / 3, 0, W / 3):
+            self.add("top", box(x - 0.02, x + 0.02, -D / 2 - 0.01, -D / 2, 0.05, H - 0.08))
+        self.footprint = [["box", 0, 0, W, D]]
+
+
 # ------------------------------------------------------------------ passes (Blender)
 
 def view_basis(elev, direction):
@@ -733,10 +986,10 @@ def framing(b):
             y = P @ up
             hx = max(hx, np.abs(x).max())
             y0, y1 = min(y0, y.min()), max(y1, y.max())
-        pad = 3 * PIXEL
-        w = 2 * int(math.ceil((hx + pad) / PIXEL))
+        pad = 3 * b.pixel
+        w = 2 * int(math.ceil((hx + pad) / b.pixel))
         top, bottom = y1 + pad, y0 - pad
-        h = int(math.ceil((top - bottom) / PIXEL))
+        h = int(math.ceil((top - bottom) / b.pixel))
         h += h % 2
         out[elev] = {"width": w, "height": h, "top": top}
     reach = float(np.linalg.norm(P, axis=1).max()) + 0.1
@@ -923,13 +1176,13 @@ def passes(b, cache, threads=0, views=None):
         fr = frame[elev]
         sc.render.resolution_x = fr["width"] * SUPER
         sc.render.resolution_y = fr["height"] * SUPER
-        cd.ortho_scale = max(fr["width"], fr["height"]) * PIXEL
+        cd.ortho_scale = max(fr["width"], fr["height"]) * b.pixel
         for direction in DIRECTIONS:
             view = f"{elev}_{direction}"
             if views and view not in views:
                 continue
             right, up, fwd = view_basis(elev, direction)
-            ymid = fr["top"] - fr["height"] * PIXEL / 2
+            ymid = fr["top"] - fr["height"] * b.pixel / 2
             target = up * ymid
             e = math.radians(ELEVATIONS[elev])
             a = -math.radians(DIRECTIONS[direction])
@@ -1008,7 +1261,7 @@ def reduce(ids, depth, normal, uv, lit, alpha):
 LIT_LIGHT, LIT_MID = 0.6, 0.2
 
 
-def shade_view(ids, depth, normal, lit):
+def shade_view(ids, depth, normal, lit, jump_at=0.35):
     """Each pixel's shade: its band of light, or a line - round the outside, and where one surface
     stands in front of another, meets another part, or turns a corner."""
     on = ids > 0
@@ -1027,7 +1280,7 @@ def shade_view(ids, depth, normal, lit):
         q_on = q_ids > 0
         both = on & q_on
         nearer = D < q_d - 0.02
-        jump = both & (q_d - D > 0.35)
+        jump = both & (q_d - D > jump_at)
         other_part = both & (q_ids != ids) & nearer
         crease = both & (q_ids == ids) & ((normal * q_n).sum(axis=2) < 0.6) & (lit < q_l - 0.05)
         inner |= jump | other_part | crease
@@ -1036,11 +1289,11 @@ def shade_view(ids, depth, normal, lit):
     return shade
 
 
-def encode(ids, depth, normal, uv, lit, reach):
-    shade = shade_view(ids, depth, normal, lit)
+def encode(ids, depth, normal, uv, lit, reach, texel=TEXEL, jump_at=0.35):
+    shade = shade_view(ids, depth, normal, lit, jump_at)
     on = ids > 0
-    u = np.floor(uv[:, :, 0] / TEXEL).astype(np.int64) % 256
-    v = np.floor(-uv[:, :, 1] / TEXEL).astype(np.int64) % 256
+    u = np.floor(uv[:, :, 0] / texel).astype(np.int64) % 256
+    v = np.floor(-uv[:, :, 1] / texel).astype(np.int64) % 256
     d = np.clip(np.rint((np.where(on, depth, 0) + reach) / (2 * reach) * 254), 0, 254).astype(np.int64) + 1
     rgba = np.zeros(ids.shape + (4,), np.uint8)
     rgba[:, :, 0] = np.where(on, (ids.astype(np.int64) << 4) | shade, 0)
@@ -1066,21 +1319,22 @@ def draw(b, cache, out_root, preview=None, views=None):
             if not os.path.exists(p):
                 continue
             z = np.load(p)
-            img = encode(z["ids"], z["depth"], z["normal"], z["uv"], z["lit"], reach)
+            img = encode(z["ids"], z["depth"], z["normal"], z["uv"], z["lit"], reach, b.pixel, b.jump)
             Image.fromarray(img, "RGBA").save(os.path.join(out_dir, f"{view}.png"), optimize=True)
             shots[view] = img
             if b.anim_frames:
                 frames = []
                 for f in range(b.anim_frames):
                     z = np.load(os.path.join(src, f"{view}_anim{f:02d}.npz"))
-                    frames.append(encode(z["ids"], z["depth"], z["normal"], z["uv"], z["lit"], reach))
+                    frames.append(encode(z["ids"], z["depth"], z["normal"], z["uv"], z["lit"], reach, b.pixel,
+                                         b.jump))
                 strip = np.concatenate(frames, axis=1)
                 Image.fromarray(strip, "RGBA").save(os.path.join(out_dir, f"{view}_anim.png"), optimize=True)
                 shots[view + "_anim"] = frames[0]
     profile = {
-        "key": b.key, "label": b.label, "pixel": PIXEL, "texel": TEXEL,
+        "key": b.key, "label": b.label, "group": b.group, "pixel": b.pixel, "texel": b.pixel,
         "elevations": {e: {"width": f["width"], "height": f["height"],
-                           "anchorX": f["width"] / 2, "anchorY": f["top"] / PIXEL,
+                           "anchorX": f["width"] / 2, "anchorY": f["top"] / b.pixel,
                            "angle": ELEVATIONS[e]} for e, f in frame.items()},
         "depth": {"min": -reach, "step": 2 * reach / 254},
         "parts": [{"key": k, "label": p.label, "colour": p.colour, "texture": p.texture, "glow": p.glow}
