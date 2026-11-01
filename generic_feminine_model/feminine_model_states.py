@@ -198,7 +198,18 @@ TABLE = [
     # her along the move's PATH
     ("ledge_up", 36, False, "free", 0.0, "climb"),
     ("ledge_down", 36, False, "free", 0.0, "climb"),
+    # --- riding (feminine_model_ride.py), empty hands on the reins: sitting the
+    # saddled horse (creatures/animals.py's horse_saddled) at a stand and a
+    # walk - one walk stride long, the hips going with it - and up off the seat,
+    # leant forward over its neck at a gallop - one stride long. In place: the
+    # game draws her over the horse, at its seat (ride.json), and moves them
+    # both. She is cut against the horse (MOUNTED: its mesh a holdout), and
+    # her clothes fall over it
+    ("ride", 24, True, "free", 0.0, "crouch_idle"),
+    ("ride_run", 18, True, "free", 0.0, "ride"),
 ]
+# the states played on the horse: rendered with it as a holdout, baked with it as a collider
+MOUNTED = ("ride", "ride_run")
 
 # the aim-up states and the state each is made from (feminine_model_aim_up.py)
 AIM_UP = {r[0]: r[5] for r in TABLE if r[0].endswith("_up")}

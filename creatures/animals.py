@@ -28,6 +28,7 @@ Every animal faces -y (its front towards the "s" view's camera), +z up, its
 feet on z = 0; the game moves it about and turns it.
 """
 
+import json
 import math
 import os
 import sys
@@ -391,6 +392,202 @@ class Horse(Quadruped):
              "hoof": HOOF, "nose": ["#171618", "#231c18", "#41362f", "#64412b", "#884d2d"], "eye": EYES}
     MATS = dict(Quadruped.MATS, nose="nose")
     shiny = {"eye", "coat"}
+
+
+# ================================================================== the saddled horse
+
+LEATHER = ["#120c08", "#2a1609", "#46260f", "#6a3c18", "#8f5a2a"]
+BLANKET = ["#231101", "#5a1414", "#8c1c1c", "#b83a2a", "#d8644a"]
+STRAP = ["#120c08", "#1c120a", "#2e1c0e", "#46260f", "#6a3c18"]
+IRON = ["#171618", "#41362f", "#64585a", "#9a9590", "#d8d4cf"]
+
+
+class SaddledHorse(Horse):
+    """The horse with its tack on, for riding: a saddle (a red pad under it,
+    a dipped leather seat rising to the pommel and the cantle, the flaps
+    down its sides), the girth round its belly, the stirrups hanging on their
+    leathers, a bridle on its head and the reins from the bit back to the
+    pommel. The game swaps the horse's sheets for these when it is saddled.
+
+    Its rider is drawn by the game over it, from the character's own sheets
+    (the ride states, generic_*_model/*_ride.py), sitting at SEAT - where
+    on the saddle that is frame by frame is in ride.json (`mount`, below)."""
+    name = "horse_saddled"
+    # the seat's lowest point (body frame: x side, y back, z up from the barrel's middle) is worked
+    # out from the barrel: SEAT_Y along it, on the leather
+    SEAT_Y = -0.08
+    SEAT_LIFT = 0.035
+    STIRRUP = (0.32, -0.14, -0.30)       # the stirrup's tread (x out, y back, z up from the body's middle)
+    BIT = (0.075, -0.40, -0.07)          # the bit's rings on the head (x out, y back, z up)
+    ramps = dict(Horse.ramps, leather=LEATHER, blanket=BLANKET, strap=STRAP, iron=IRON)
+    shiny = Horse.shiny | {"iron", "leather"}
+    # what the rider is cut against and the cloth falls on (mount.npz): the horse and the saddle,
+    # not the thin tack - the reins, the leathers and the stirrups, the bridle's straps
+    THIN = ("rein", "leather_", "stirrup_", "noseband", "cheek_", "crown", "bit_")
+
+    # --- the barrel's surface, for laying the tack on it
+
+    def _shapes(self):
+        bw, bl, bh = self.BODY
+        return [((0, 0, 0), (bw, bl, bh)),
+                ((0, -bl * 0.55, -bh * 0.02), (bw * 0.97, bl * 0.45, bh * 0.97)),
+                ((0, bl * 0.55, bh * 0.06), (bw * 0.98, bl * 0.42, bh * 0.92)),
+                ((0, 0.0, -bh * 0.35), (bw * 0.85, bl * 0.7, bh * 0.6))]
+
+    def surface(self, y, a):
+        """How far from the body's axis at y its skin is, going out at angle a
+        (radians from straight up, + to +x): the barrel, the chest, the rump and
+        the belly, whichever reaches furthest."""
+        o = np.array([0.0, y, 0.0])
+        d = np.array([math.sin(a), 0.0, math.cos(a)])
+        best = 0.0
+        for c, r in self._shapes():
+            c, r = np.asarray(c, float), np.asarray(r, float)
+            oc, dd = (o - c) / r, d / r
+            A, B, C = dd @ dd, 2 * oc @ dd, oc @ oc - 1
+            disc = B * B - 4 * A * C
+            if disc < 0:
+                continue
+            best = max(best, (-B + math.sqrt(disc)) / (2 * A))
+        return best
+
+    def on(self, y, a, lift):
+        t = self.surface(y, a) + lift
+        return np.array([math.sin(a) * t, y, math.cos(a) * t])
+
+    def drape(self, y0, y1, a0, a1, inner, outer, nu=9, nv=11):
+        """A slab laid over the skin between y0..y1 and angles a0..a1 (degrees):
+        its underside `inner` off the skin, its top outer(y, a) - a number or
+        a function of where (u, v 0..1)."""
+        ys = np.linspace(y0, y1, nu)
+        an = np.radians(np.linspace(a0, a1, nv))
+        top = outer if callable(outer) else (lambda u, v, k=outer: k)
+        verts = []
+        for side, lift in (("in", None), ("out", None)):
+            for i, y in enumerate(ys):
+                for j, a in enumerate(an):
+                    k = inner if side == "in" else top(i / (nu - 1), j / (nv - 1))
+                    verts.append(self.on(y, a, k))
+        n = nu * nv
+        faces = []
+        idx = lambda s, i, j: s * n + i * nv + j
+        for i in range(nu - 1):
+            for j in range(nv - 1):
+                faces.append((idx(1, i, j), idx(1, i + 1, j), idx(1, i + 1, j + 1), idx(1, i, j + 1)))
+                faces.append((idx(0, i, j), idx(0, i, j + 1), idx(0, i + 1, j + 1), idx(0, i + 1, j)))
+        for i in range(nu - 1):                         # the two long edges
+            for j in (0, nv - 1):
+                faces.append((idx(0, i, j), idx(0, i + 1, j), idx(1, i + 1, j), idx(1, i, j)))
+        for j in range(nv - 1):                         # the front and the back
+            for i in (0, nu - 1):
+                faces.append((idx(0, i, j), idx(1, i, j), idx(1, i, j + 1), idx(0, i, j + 1)))
+        return np.array(verts), faces
+
+    def seat(self):
+        """The seat's lowest point on the leather (body frame)."""
+        return self.on(self.SEAT_Y, 0.0, self.SEAT_LIFT)
+
+    # --- the model
+
+    def build(self, sk):
+        parts = super().build(sk)
+        for j in ("rein_l1", "rein_l2", "rein_r1", "rein_r2"):
+            sk.add(j, None, (0, 0, 0))
+        y0, y1 = -0.30, 0.10
+
+        def seat_top(u, v):
+            # dipped in the middle, up at the pommel (front) and the cantle (back), most at the middle line
+            mid = math.cos(math.pi * (v - 0.5)) ** 2
+            front = max(0.0, 1 - u / 0.22) ** 2
+            back = max(0.0, (u - 0.72) / 0.28) ** 2
+            return 0.035 + mid * (0.07 * front + 0.10 * back)
+        parts += [
+            Part("pad", "blanket", "body", self.drape(-0.37, 0.17, -66, 66, 0.002, 0.016)),
+            Part("seat", "leather", "body", self.drape(y0, y1, -50, 50, 0.012, seat_top, nu=13, nv=13)),
+            Part("flap_a", "leather", "body", self.drape(-0.22, 0.0, 46, 86, 0.016, 0.03, nu=6, nv=7)),
+            Part("flap_b", "leather", "body", self.drape(-0.22, 0.0, -86, -46, 0.016, 0.03, nu=6, nv=7)),
+        ]
+        # the girth: round the belly, under the flaps
+        ring = [self.on(-0.16, math.radians(a), 0.008) for a in np.linspace(62, 298, 17)]
+        parts.append(Part("girth", "strap", "body", tube(ring, 0.016, seg=6, cap=True)))
+        # the stirrups on their leathers, hanging from under the flaps' middle
+        sx, sy, sz = self.STIRRUP
+        for s, side in ((1, "a"), (-1, "b")):
+            top = self.on(-0.11, s * math.radians(80), 0.03)
+            foot = np.array([s * sx, sy, sz + 0.085])
+            parts.append(Part(f"leather_{side}", "strap", "body", tube([top, (top + foot) / 2, foot], 0.011, seg=6)))
+            loop = [[s * sx, sy + 0.05 * math.cos(t), sz + 0.045 + 0.045 * math.sin(t)]
+                    for t in np.linspace(0, 2 * math.pi, 13)]
+            parts.append(Part(f"stirrup_{side}", "iron", "body", tube(loop, 0.011, seg=6, cap=False)))
+        # the bridle: the noseband round the muzzle, the cheek straps, the crown over the poll, the bit
+        hx, hy, hz = self.HEAD
+        nb = [[0.088 * math.cos(t), -0.27, -0.035 + 0.108 * math.sin(t)] for t in np.linspace(0, 2 * math.pi, 15)]
+        parts.append(Part("noseband", "strap", "head", tube(nb, 0.012, seg=6, cap=False)))
+        for s, side in ((1, "a"), (-1, "b")):
+            parts.append(Part(f"cheek_{side}", "strap", "head",
+                              tube([[s * 0.088, -0.27, -0.01], [s * 0.1, -0.1, 0.06], [s * 0.1, 0.05, 0.1]], 0.011, seg=6)))
+            bx, by, bz = self.BIT
+            parts.append(Part(f"bit_{side}", "iron", "head", ellipsoid((s * bx, by, bz), (0.012, 0.02, 0.02), 6, 5)))
+        crown = [[0.1 * math.cos(t), 0.05, 0.1 + 0.035 * math.sin(t)] for t in np.linspace(0, math.pi, 7)]
+        parts.append(Part("crown", "strap", "head", tube(crown, 0.011, seg=6)))
+        for j in ("rein_l1", "rein_l2", "rein_r1", "rein_r2"):
+            parts.append(Part(j, "strap", j, unit_tube(0.01, 0.01, 6)))
+        return parts
+
+    def frame(self, **kw):
+        out = super().frame(**kw)
+        # the reins: from the bit back to the pommel, sagging between
+        H, B = out["head"], out["body"]
+        bx, by, bz = self.BIT
+        for s, side in ((1, "l"), (-1, "r")):
+            bit = apply(H, (s * bx, by - 0.01, bz))
+            pommel = apply(B, self.on(-0.27, s * math.radians(14), 0.09))
+            mid = (bit + pommel) / 2 + np.array([0.0, 0.0, -0.09])
+            out[f"rein_{side}1"] = between(bit, mid)
+            out[f"rein_{side}2"] = between(mid, pommel)
+        return out
+
+    # --- for the rider
+
+    def seat_track(self):
+        """Where the seat is, frame by frame of every state: (y back, z up) in
+        the horse's own metres, its feet on z = 0."""
+        sk = cs.Skeleton()
+        self.build(sk)
+        seat = self.seat()
+        out = {}
+        for state, n in self.states.items():
+            W = [sk.solve(self.pose(state, f)) for f in range(n)]
+            out[state] = [[round(float(c), 4) for c in apply(w["body"], seat)[1:]] for w in W]
+        return out
+
+    def mount(self, path):
+        """The horse and its saddle standing still (idle, its first frame) as
+        one mesh - metres, its front to -y, its feet on z = 0 - with the seat
+        and the stirrups: what a rider's sprites are cut against and what
+        their clothes fall on (generic_*_model/*_ride.py)."""
+        sk = cs.Skeleton()
+        parts = self.build(sk)
+        W = sk.solve(self.pose("idle", 0))
+        verts, tris = [], []
+        base = 0
+        for p in parts:
+            if p.name.startswith(self.THIN):
+                continue
+            v = np.asarray(p.verts, float)
+            M = W[p.joint]
+            v = (M[:3, :3] @ v.T).T + M[:3, 3]
+            verts.append(v)
+            for f in p.faces:
+                for k in range(1, len(f) - 1):
+                    tris.append((base + f[0], base + f[k], base + f[k + 1]))
+            base += len(v)
+        B = W["body"]
+        sx, sy, sz = self.STIRRUP
+        np.savez_compressed(path, verts=np.concatenate(verts).astype(np.float32), tris=np.array(tris, np.int32),
+                            seat=apply(B, self.seat()).astype(np.float32),
+                            stirrups=np.array([apply(B, (s * sx, sy, sz)) for s in (1, -1)], np.float32))
+        return path
 
 
 class Cow(Quadruped):
@@ -1190,9 +1387,33 @@ class Iguana(Creature):
         return self.frame(sway=12 * math.sin(w), step=step)
 
 
-CREATURES = [Horse(), Cow(), Bear(), Sheep(), Pig(), Dog(), Fox(), Cat(), Rabbit(), Squirrel(),
+CREATURES = [Horse(), SaddledHorse(), Cow(), Bear(), Sheep(), Pig(), Dog(), Fox(), Cat(), Rabbit(), Squirrel(),
              Duck(), Goose(), Swan(), Butterfly(), Bee(), Iguana()]
+
+def write_mount(out_npz, game_objects=None):
+    """`mount`: the saddled horse as the riders' holdout (mount.npz) and, for
+    the game, where its seat is frame by frame (ride.json in its sheets'
+    folder)."""
+    h = SaddledHorse()
+    os.makedirs(os.path.dirname(os.path.abspath(out_npz)), exist_ok=True)
+    h.mount(out_npz)
+    d = np.load(out_npz)
+    info = {"seat": [round(float(c), 4) for c in d["seat"]],
+            "stirrups": [[round(float(c), 4) for c in s] for s in d["stirrups"]],
+            "track": h.seat_track()}
+    print(f"[mount] {out_npz}: {len(d['verts'])} vertices, seat {info['seat']}", flush=True)
+    if game_objects:
+        path = os.path.join(game_objects, h.name, "ride.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            json.dump(info, fh, indent=1)
+        print(f"[mount] {path}", flush=True)
+    return info
+
 
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    if argv and argv[0] == "mount":
+        write_mount(argv[1], argv[2] if len(argv) > 2 else None)
+        sys.exit(0)
     sys.exit(cs.main(argv, CREATURES, __doc__))
