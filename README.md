@@ -9,7 +9,7 @@ Blender characters for a video game.
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: four animated trees (an oak, a pine, a birch, an autumn tree), three grass tufts blowing in the breeze and six rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 ground tiles (grass, dirt, forest floor, gravel, flower meadow) - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
 | [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy). |
-| [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, and the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part - see [Buildings](#buildings-buildings). |
+| [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, and the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part; and twelve pieces of furniture for their insides - see [Buildings](#buildings-buildings). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
@@ -1474,6 +1474,33 @@ r]`, what is solid) and its `door`; then `passes`, `draw`, and it is in the
 game's palette.
 
 ![The patterns](buildings/previews/textures.png)
+
+### Furniture
+
+Twelve pieces of furniture for the buildings' insides, in the same file as
+`Furniture` subclasses and drawn the same way (part, shade, texel, depth), at
+**half the pixel** (1.875 cm, the character's own) and 1.1 times modelled, so
+they read as furniture in a room: a **bed** (frame, blanket, sheet and
+pillow), a **table**, a **chair** (its rush seat a part of its own), a
+**bench**, a **stool**, a **bookshelf** (its books two parts, seeded), a
+**cupboard** and a **wardrobe** (wood, doors, knobs), a **fireplace** (stone,
+mantel, logs and its fire, `glow="always"`: lit day and night in the game), a
+**counter**, a **barrel** (staves and hoops) and a **crate**. Their
+`profile.json` says `"group": "furniture"`, which files them under the
+editor's **Inside** in the game. The game builds the rooms they stand in -
+walls, floors, stairs - itself, as boxes.
+
+![The bed from every direction](buildings/previews/bed.png)
+![The fireplace](buildings/previews/fireplace.png)
+
+```bash
+/opt/bpy52/bin/python buildings/buildings.py passes /tmp/bld_cache only=bed,table,chair,bench,stool,bookshelf threads=2
+python buildings/buildings.py draw /tmp/bld_cache /path/to/Larsons-Game/assets/buildings only=bed,table,chair
+```
+
+A building's own `pixel`, `scale`, `jump` (how far a depth step is to be a
+line) and `group` are class attributes, so a new piece of furniture is a
+`Furniture` subclass with its parts, meshes and footprint.
 
 ## The turning items (`items/item_spin_sprites.py`)
 
