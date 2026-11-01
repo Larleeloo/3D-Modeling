@@ -716,10 +716,12 @@ def fill_from_neighbours(arr, part, filled):
 
 
 def draw_frame(d, kinds, pal, ao_lo, ao_hi, leaf_ramp=LEAF_RAMP, bark_ramp=BARK_RAMP, leaf_bands=LEAF_BANDS,
-               marks=None):
+               marks=None, fruit_ramp=None):
     """One frame of a tree from its passes. Another species passes its own
     ramps (five colours each), the leaves' band edges, and - for a birch -
-    `marks`, the colour its bark's marks (tex 0) are drawn in."""
+    `marks`, the colour its bark's marks (tex 0) are drawn in. A bush with
+    fruit (parts of kind "fruit": berries, flowers) passes their ramp: they
+    are drawn bright over the leaves, three bands and a glint, never lined."""
     part0 = d["part"].astype(np.int64)
     part = clean_cover(part0)
     filled = (part > 0) & (part0 == 0)
@@ -735,6 +737,7 @@ def draw_frame(d, kinds, pal, ao_lo, ao_hi, leaf_ramp=LEAF_RAMP, bark_ramp=BARK_
     kind = np.array(kinds)[part]
     leaf = kind == "leaf"
     bark = kind == "bark"
+    fruit = kind == "fruit"
     cov = part > 0
     h, w = part.shape
 
@@ -771,6 +774,12 @@ def draw_frame(d, kinds, pal, ao_lo, ao_hi, leaf_ramp=LEAF_RAMP, bark_ramp=BARK_
     if marks is not None:
         rgb[bark & (tex < 0.5)] = pal.ramp([marks])[0]
 
+    # --- fruit: round, lit from the upper left, a glint on the lit side
+    if fruit.any():
+        fr = pal.ramp(fruit_ramp or ["#3b0a12", "#8a1a2b", "#c8243a", "#ff5a5f", "#ffc2c2"])
+        fb = np.where(d_l < -0.15, 1, np.where(d_l < 0.45, 2, np.where(d_l < 0.85, 3, 4)))
+        rgb[fruit] = fr[fb[fruit]]
+
     # --- line art
     outline = np.where(leaf[:, :, None], lr[0], br[0])
     line = common.silhouette(cov)
@@ -780,8 +789,9 @@ def draw_frame(d, kinds, pal, ao_lo, ao_hi, leaf_ramp=LEAF_RAMP, bark_ramp=BARK_
         for np_, nd in zip(nbp, nbd):
             step = np.where(leaf, 0.35, 0.25)
             line |= cov & (np_ > 0) & (np_ != part) & (nd - depth > step)
+    line &= ~fruit
     rgb = np.where(line[:, :, None], outline, rgb)
-    rgb = common.remove_lone_pixels(rgb, cov & ~line, passes=1)
+    rgb = common.remove_lone_pixels(rgb, cov & ~line & ~fruit, passes=1)
     rgb = pal.snap(rgb)
     return common.to_rgba(rgb, cov)
 

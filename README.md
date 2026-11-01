@@ -1328,6 +1328,60 @@ no seam. The game reads
 all of it from `assets/scenery/` (see Larson's Game's
 `assets/scenery/README.md`).
 
+### Foraging bushes (`scenery/forage_bushes.py`)
+
+Seven bushes with something on them to pick, built on the tree pipeline
+(`oak_tree_sprites.py`'s species, low and round: short stems, clumps of
+leaves and a heart of them, the fruit out on the clumps' surface and swaying
+with them): the **berry bush** (red), **bilberry** (blue), **sage** (purple
+flower spikes), **sunfruit** (orange), **thornberry** (yellow, thorny),
+**sea buckthorn** (orange clusters) and the **crystal bloom** (pink, glowing at
+night). Each is drawn twice: as it grows, and **picked** - the same frames
+with the fruit hidden - so the game can swap one for the other.
+
+![The seven bushes, full and picked](scenery/previews/forage_bushes.png)
+
+```bash
+/opt/bpy52/bin/python scenery/forage_bushes.py passes /tmp/bush_cache [only=sage_bush]
+/opt/bpy52/bin/python scenery/forage_bushes.py draw /tmp/bush_cache \
+    /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
+```
+
+`<name>/profile.json` is a tuft's, 1.2 m across, with its biomes, its
+`forage` (the item it gives, how many, how long it takes to grow back, its
+picked sheet) and a `glow`; `<name>_picked/` names it `variantOf`. What they
+give are four more turning pickups (`items/item_spin_sprites.py`:
+`forage_berries`, `forage_sprig`, `forage_fruit`, `forage_bloom`), recoloured
+per picking by the game.
+
+## Little creatures (`creatures/`)
+
+The Ambient milestone's critters - the **frog**, the **cricket** and the
+**dragonfly** (fireflies are points of light in the game, with no sprite) -
+modelled in code from ellipsoids, tubes and plates on a small skeleton, posed
+per frame, and drawn as the character is: 24 views (8 directions x 3 camera
+heights), cel-shaded pixel art in the 128-colour palette with line art.
+
+![The frog's states from every direction](creatures/previews/frog.png)
+
+`creatures/creature_sprites.py` is the pipeline any creature can use (the
+animals to come): a `Creature` names its parts, materials and colour ramps,
+its states and their frames, its frame (64 px over 1.2 m: the character's
+1.875 cm a pixel) and its scale; `creatures/critters.py` holds the three.
+They are modelled at life size and drawn at about twice it (`scale`), so they
+read at the game camera's distance.
+
+```bash
+/opt/bpy52/bin/python creatures/critters.py passes /tmp/crit_cache [only=frog]
+/opt/bpy52/bin/python creatures/critters.py draw /tmp/crit_cache \
+    /path/to/Larsons-Game/assets/sprites/objects [preview=creatures/previews]
+```
+
+It writes each as an object sprite (as the chest and the flying dummy are):
+`<name>/profile.json` and `<name>/body/<state>_<elevation>_<dir>.png` - the
+frog's `idle`, `croak` and `hop`, the cricket's `idle`, `chirp` and `hop`, the
+dragonfly's `fly`.
+
 ## The turning items (`items/item_spin_sprites.py`)
 
 The eight weapons the character holds - the sword, the battle axe, the
