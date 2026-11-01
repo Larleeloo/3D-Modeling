@@ -16,6 +16,8 @@ A creature module (critters.py, ...) defines classes of `Creature`:
     states          {state: frames}: the sheets it has
     ramps           {material: [line, shadow, mid, light, glint]} hex colours
     shiny           materials that get the glint band
+    light           where the light comes from, in the normals' camera space
+                    (x right, y up, z into the picture); None: the dummy's AD.L
     alpha           {material: opacity} for see-through parts (wings)
     build(sk)       adds its joints to the Skeleton and returns its parts:
                     [Part(name, material, joint, verts, faces)], each mesh in
@@ -221,6 +223,7 @@ class Creature:
     inner_lines = False          # lines between materials, inside the silhouette
     no_line = set()              # materials never outlined (thin legs a pixel wide)
     scale = 1.0                  # the whole creature, larger or smaller than modelled
+    light = None                 # (x, y, z) towards the light, camera space; None: the dummy's AD.L
 
     def frame_world(self):
         return self.world if self.world else self.res * PIXEL
@@ -388,6 +391,8 @@ class Look:
         mats = sorted(set(self.mat[1:]))
         self.mat_index = np.array([0] + [mats.index(m) + 1 for m in self.mat[1:]])
         self.ramp = np.zeros((n, 5, 3))
+        light = AD.L if creature.light is None else np.asarray(creature.light, float)
+        self.light = light / np.linalg.norm(light)
         for i in range(1, n):
             ramp = [AD.hexrgb(c) for c in creature.ramps[self.mat[i]]]
             self.ramp[i, 0] = palette.snap(ramp[0], line=True)
@@ -395,7 +400,7 @@ class Look:
 
 
 def shade(look, ids, normal):
-    d = normal @ AD.L
+    d = normal @ look.light
     band = np.where(d < -0.05, 1, np.where(d < 0.38, 2, np.where(d < 0.82, 3, 4)))
     band = np.where((band == 4) & ~look.shiny[ids], 3, band)
     return look.ramp[ids, band]

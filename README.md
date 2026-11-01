@@ -8,6 +8,7 @@ Blender characters for a video game.
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: four animated trees (an oak, a pine, a birch, an autumn tree), three grass tufts blowing in the breeze and six rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 ground tiles (grass, dirt, forest floor, gravel, flower meadow) - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
+| [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
@@ -1365,7 +1366,7 @@ heights), cel-shaded pixel art in the 128-colour palette with line art.
 ![The frog's states from every direction](creatures/previews/frog.png)
 
 `creatures/creature_sprites.py` is the pipeline any creature can use (the
-animals to come): a `Creature` names its parts, materials and colour ramps,
+animals below use it too): a `Creature` names its parts, materials and colour ramps,
 its states and their frames, its frame (64 px over 1.2 m: the character's
 1.875 cm a pixel) and its scale; `creatures/critters.py` holds the three.
 They are modelled at life size and drawn at about twice it (`scale`), so they
@@ -1381,6 +1382,47 @@ It writes each as an object sprite (as the chest and the flying dummy are):
 `<name>/profile.json` and `<name>/body/<state>_<elevation>_<dir>.png` - the
 frog's `idle`, `croak` and `hop`, the cricket's `idle`, `chirp` and `hop`, the
 dragonfly's `fly`.
+
+## Animals (`creatures/animals.py`)
+
+The game's sixteen animals - **horse, cow, bear, sheep, pig, dog, fox, cat,
+rabbit, squirrel, duck, goose, swan, butterfly, bee and iguana** - built the
+critters' way: rigid parts (ellipsoids, tubes, plates) on a small skeleton,
+posed frame by frame, and drawn by `creature_sprites.py` as cel-shaded pixel
+art with line art in the 128-colour palette, from the 24 views (8 directions
+x 3 camera heights), at the character's 1.875 cm a pixel.
+
+![The horse's states from every direction](creatures/previews/horse.png)
+
+| Kind | Animals | States |
+|---|---|---|
+| Four legs (`Quadruped`) | horse, cow, bear, sheep, pig, dog, fox, cat | `idle` (breathing, tail and ears going), `walk`, `run` (a gallop, or a bounding trot for the cat and the fox), `eat` (head down, grazing or sniffing) |
+| Hoppers | rabbit, squirrel | `idle` (sitting up, nose and ears twitching), `hop`, `eat` |
+| Birds (`Bird`) | duck, goose, swan | `idle`, `walk` (a waddle), `swim` (the game sinks it to its waterline), `fly`, `attack` (neck out, wings arched up, hissing), `eat` |
+| Insects | butterfly, bee | `fly` |
+| Lizard | iguana | `idle` (the head bobbing), `walk` (the body swinging) |
+
+```bash
+/opt/bpy52/bin/python creatures/animals.py passes /tmp/anim_cache [only=horse,cow] [threads=4]
+/opt/bpy52/bin/python creatures/animals.py draw /tmp/anim_cache \
+    /path/to/Larsons-Game/assets/sprites/objects [preview=creatures/previews]
+```
+
+Notes for changing one:
+
+- Each `Creature` sets its frame (`res`), its `pivot`, its `scale` (the small
+  ones are drawn larger than life so they read at the camera's distance: the
+  rabbit 1.7x, the squirrel 1.8x, the duck and the cat 1.3x, the butterfly 5x,
+  the bee 10x), its colour ramps (`[line, shadow, mid, light, glint]`) and
+  its `light`. The animals are lit from the front and above (`FRONT_LIT`),
+  towards the viewer; the critters keep the old light from behind.
+- A pose gives each joint angles, or an absolute 4x4 matrix (the birds' folded
+  wings); `blend(A, B, w)` slerps between two poses (the attack's raised wings).
+  `between(a, b)` puts a part along a segment: local y is the segment, local
+  z its top.
+- The cache keeps a frame while the creature's `res`, `scale` and parts are
+  the same, but not its meshes: after changing a mesh, delete
+  `<cache>/<name>` before running `passes`.
 
 ## The turning items (`items/item_spin_sprites.py`)
 
