@@ -203,6 +203,8 @@ HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"],
 # the caps that close the face's cuts must not hide the parts that fill them
 NOT_HOLDOUT_FOR = {"Body_Caps": set(FACE_SLOTS) - {"earrings"}}
 CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"}
+# the saddled horse she rides (feminine_model_ride.py), held out in front of every item
+MOUNT = "Horse_Mount"
 
 # frames per row of a sheet: a full grid, never an empty cell
 COLS = {60: 10, 28: 7, 30: 6, 20: 5, 16: 4, 27: 9, 18: 6, 24: 6}
@@ -273,6 +275,11 @@ def setup_visibility(key):
         mk.exclude = not any(c.startswith("Makeup_") for c in want_coll)
         for ch in mk.children:
             ch.exclude = ch.name not in want_coll
+    # the horse a rider sits (feminine_model_ride.py) stands in front of everything she
+    # wears; set_state shows it only in the states played on it
+    mount = bpy.data.objects.get(MOUNT)
+    if mount is not None:
+        hold.add(mount)
     needed = show | hold
     for ob in bpy.data.objects:
         if ob.type in {'MESH', 'CURVES', 'CURVE', 'SURFACE', 'META', 'FONT', 'VOLUME'}:
@@ -311,6 +318,16 @@ def set_state(state):
         t.mute = True
     ad.action = bpy.data.actions[f"Sprite_{state.capitalize()}"]
     set_cloth_state(state)
+    set_mount(state)
+
+
+def set_mount(state):
+    """The horse (MOUNT) in the picture only in the states played on it."""
+    ob = bpy.data.objects.get(MOUNT)
+    if ob is not None:
+        on = state in SA.ST.MOUNTED
+        ob.hide_render = not on
+        ob.hide_viewport = not on
 
 
 # ------------------------------------------------------------------ camera rig

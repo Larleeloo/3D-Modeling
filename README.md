@@ -8,6 +8,8 @@ Blender characters for a video game.
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: four animated trees (an oak, a pine, a birch, an autumn tree), three grass tufts blowing in the breeze and six rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 ground tiles (grass, dirt, forest floor, gravel, flower meadow) - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
+| [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy). |
+| [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, and the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part; and twelve pieces of furniture for their insides - see [Buildings](#buildings-buildings). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
@@ -1115,6 +1117,38 @@ $T/run_in_blender.sh $B feminine_model_ledge /tmp/ledge.log $PWD/$B
 WORK=$HOME/pixel_work $T/restart.sh states=ledge_up,ledge_down          # the cloth, then the pixel art
 ```
 
+### Riding (step 23)
+
+Sitting the saddled horse (`feminine_model_ride.py`, and
+`masculine_model_ride.py` on his rig), with empty hands on the reins:
+
+| State (frames) | |
+|---|---|
+| `ride` (24) | sitting the saddle, upright, the reins in both fists low over the withers, the feet in the stirrups with the heels down, the knees turned out round the barrel, the hips going with the horse's walk - one stride of its `walk` sheet (0.8 s); the game plays it at a stand (held) and a walk |
+| `ride_run` (18) | the gallop: up off the seat in the stirrups, leant forward over the neck, the hands pushed forward along it, the head up to look ahead - one stride of its `run` sheet (0.6 s), the hips rising and falling with it |
+
+The saddled horse is in the scene as `Horse_Mount` (from `mount`'s npz), its
+seat where her seat is, hidden except in these two states (`set_mount` in the
+sprites script, called from `set_state`). There it is held out in front of
+everything (`setup_visibility` adds it to the holdouts), so her far leg is
+cut where the barrel hides it, and the sprite the game draws over the
+horse's own is right from every view; and the cloth bake has it as a
+collider for the garments that hang there (`cloth_bake.ON_MOUNT`: the shirts,
+the laced dress, the cape), so a skirt falls over its sides and a cape over
+its rump - streaming back at the gallop. The hips are set so the seat is
+`SEAT_Z` up whatever the body's proportions, so one `SEAT_Z` serves both
+bodies; both fists are IK'd to the reins and both feet put on the stirrups'
+treads (the fists reach the reins to within 1.3 cm).
+
+```bash
+$T/run_in_blender.sh $B feminine_model_ride /tmp/ride.log $PWD/$B
+WORK=$HOME/pixel_work $T/restart.sh states=ride,ride_run          # the cloth, then the pixel art
+```
+
+The saddle the game's player carries is a turning item of its own
+(`items/item_spin_sprites.py`, `saddle`: the same tack, drawn off the horse;
+its blanket recoloured in the game).
+
 ## The treasure chest (`items/ornate_treasure_chest/`)
 
 An ornate treasure chest for Larson's Game, at the character's scale (1.1 m
@@ -1242,10 +1276,32 @@ the characters and the chest.
 | `ground/grass.png` | 512 x 512 | the grass the floor is tiled with, 9.6 m a tile (the characters' pixel size), seamless |
 | `ground/dirt.png`, `forest_floor.png`, `gravel.png`, `meadow.png` | 512 x 512 | the same size and scale: a trodden earth path; fallen leaves, needles, twigs and moss; packed stones; the grass thick with flowers. The game lays them over the grass on its paths, under its groves, round its rock beds and in open patches |
 
+**The biomes'** (the game's nine biomes - plains, marsh, mountains, jungle,
+savannah, ocean shore, river, waste and crystal - each sprite's profile naming
+the biomes it grows in, `"biomes": [...]`; the crystals shine at night,
+`"glow": "#RRGGBB"`; tall grass bends as she walks through it, `"bend": true`):
+
+| Sprite | Frames | What it is |
+|---|---|---|
+| `willow_tree` | 48 of 128 x 128 | a weeping willow (marsh, river): a thick leaning trunk, eight limbs arching over under a low dome, long thin strands of narrow leaves hanging from them |
+| `palm_tree` | 48 of 128 x 160 | a coconut palm (shore, jungle): a ringed trunk curving up, twelve long fronds arching out and down |
+| `jungle_tree` | 48 of 128 x 192 | a jungle giant (jungle) 6.6 m tall: a straight trunk on buttress roots, an umbrella of dark leaves, lianas hanging |
+| `acacia_tree` | 48 of 160 x 128 (6 m across) | a savannah acacia: a short trunk forking into three leaning stems under flat tables of small leaves |
+| `dead_tree` | 48 of 128 x 160 | a dead tree (waste): a twisted grey trunk, bare crooked limbs, a few withered leaves |
+| `snowy_pine` | 48 of 128 x 160 | the pine with snow on its pads (mountains) |
+| `crystal_tree` | 48 of 128 x 160 | a birch of crystal (crystal): violet-white stems, a crown of blue crystal leaves, glowing at night |
+| `tall_grass_a`, `_b`, `reeds`, `fern`, `wildflowers` | 24 of 64 x 64 | tall meadow grass (bends), reeds with bulrush heads (bend; marsh, river), a fern (jungle, plains), wildflowers (plains, jungle, marsh) |
+| `dry_grass_tuft`, `tall_dry_grass`, `beach_grass`, `thorn_bush`, `crystal_grass` | 24 of 64 x 64 | the savannah's dry grass short and tall (bends), the shore's beach grass, the waste's black thorn bush, the crystal biome's crystal blades |
+| `snow_boulder`, `river_stones`, `beach_rock`, `termite_mound` | 1 of 128 x 128 | a boulder capped with snow, rounded stones in a bed, a pale weathered shore rock, a savannah termite mound |
+| `ash_spire`, `mossy_log` | 1 of 128 x 128 | a scorched spire of rock in the waste, a fallen log under moss (marsh, jungle, plains) |
+| `crystal_cluster`, `crystal_spire`, `iridescent_rock` | 1 of 128 x 128 | a cluster of cyan crystals, a tall violet spire, a dark rock shot through with blue crystal - all glowing at night |
+| `ground/sand.png`, `mud.png`, `snow.png`, `stone.png` | 512 x 512 | rippled sand with shells and pebbles; wet mud, puddles and footprints; snow drifts; bare cracked rock |
+| `ground/jungle_floor.png`, `dry_grass.png`, `ash.png`, `crystal.png` | 512 x 512 | dark soil under leaf litter and sprouts; golden dry grass over red earth; grey ash in drifts with cinders and charred twigs; iridescent crystal ground, its grain shifting through violet, blue, mint and rose |
+
 ![The oak's wind loop](scenery/previews/oak_tree.gif)
 ![The three tufts in the breeze](scenery/previews/grass_tufts.gif)
 
-![The four trees: oak, pine, birch, autumn](scenery/previews/trees.png)
+![The trees: oak, pine, birch, autumn, and the biomes' willow, palm, jungle giant, acacia, dead tree, snowy pine and crystal tree](scenery/previews/trees.png)
 
 ![The pine's wind loop](scenery/previews/pine_tree.gif)
 ![The birch's wind loop](scenery/previews/birch_tree.gif)
@@ -1253,7 +1309,11 @@ the characters and the chest.
 
 ![The rocks](scenery/previews/rocks.png)
 
-![The ground tiles: grass, dirt, forest floor, gravel, meadow](scenery/previews/ground_textures.png)
+![The biomes' rocks: snow boulder, river stones, beach rock, termite mound, ash spire, mossy log, crystal cluster, crystal spire, iridescent rock](scenery/previews/biome_rocks.png)
+
+![The biomes' plants: tall grass, reeds, fern, dry grass, tall dry grass, beach grass, thorn bush, crystal grass, wildflowers](scenery/previews/biome_plants.png)
+
+![The ground tiles: grass, dirt, forest floor, gravel, meadow, sand, mud, snow, stone, jungle floor, dry grass, ash, crystal](scenery/previews/ground_textures.png)
 
 ![The ground seen from the game's camera, with a 1.7 m pole](scenery/previews/grass_ground_45.png)
 
@@ -1265,8 +1325,8 @@ built by the scripts, so there are no `.blend` files), sharing
 /opt/bpy52/bin/python scenery/oak_tree_sprites.py passes /tmp/oak_cache        # Blender's Python module (pip install bpy)
 /opt/bpy52/bin/python scenery/oak_tree_sprites.py draw /tmp/oak_cache \
     /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
-# the same for grass_tuft_sprites.py and rock_sprites.py; tree_species.py does the pine, the birch
-# and the autumn tree, a folder of cache each (only=pine_tree,... for some of them)
+# the same for grass_tuft_sprites.py and rock_sprites.py; tree_species.py does the pine, the birch,
+# the autumn tree and the biomes' seven, a folder of cache each (only=pine_tree,... for some of them)
 python3 scenery/grass_ground.py /path/to/Larsons-Game/assets/scenery [seed=7] [preview=scenery/previews]
 python3 scenery/ground_textures.py /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
 ```
@@ -1274,8 +1334,10 @@ python3 scenery/ground_textures.py /path/to/Larsons-Game/assets/scenery [preview
 `tree_species.py` builds its trees on `oak_tree_sprites.py`'s: the same leaf
 clumps round hidden cores, the same wind rig and the same drawing, each
 species growing its own skeleton (the pine's whorls of needle pads, the
-birch's two stems and hanging clumps) and drawn with its own colours. All
-three trees render in about three minutes on four CPU cores.
+birch's two stems and hanging clumps, the willow's hanging strands - long thin
+clumps with as many leaves as their length needs -, the palm's fronds, the
+acacia's flat tables) and drawn with its own colours. The biomes' seven
+render in about seven minutes on four CPU cores.
 
 1. **Passes** (Blender): the model is built from numpy geometry and rendered
    from an orthographic camera looking level along +y, the frame's bottom
@@ -1299,6 +1361,199 @@ ground with numpy, every part of it wrapping round the edges so the tile has
 no seam. The game reads
 all of it from `assets/scenery/` (see Larson's Game's
 `assets/scenery/README.md`).
+
+### Foraging bushes (`scenery/forage_bushes.py`)
+
+Seven bushes with something on them to pick, built on the tree pipeline
+(`oak_tree_sprites.py`'s species, low and round: short stems, clumps of
+leaves and a heart of them, the fruit out on the clumps' surface and swaying
+with them): the **berry bush** (red), **bilberry** (blue), **sage** (purple
+flower spikes), **sunfruit** (orange), **thornberry** (yellow, thorny),
+**sea buckthorn** (orange clusters) and the **crystal bloom** (pink, glowing at
+night). Each is drawn twice: as it grows, and **picked** - the same frames
+with the fruit hidden - so the game can swap one for the other.
+
+![The seven bushes, full and picked](scenery/previews/forage_bushes.png)
+
+```bash
+/opt/bpy52/bin/python scenery/forage_bushes.py passes /tmp/bush_cache [only=sage_bush]
+/opt/bpy52/bin/python scenery/forage_bushes.py draw /tmp/bush_cache \
+    /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
+```
+
+`<name>/profile.json` is a tuft's, 1.2 m across, with its biomes, its
+`forage` (the item it gives, how many, how long it takes to grow back, its
+picked sheet) and a `glow`; `<name>_picked/` names it `variantOf`. What they
+give are four more turning pickups (`items/item_spin_sprites.py`:
+`forage_berries`, `forage_sprig`, `forage_fruit`, `forage_bloom`), recoloured
+per picking by the game.
+
+## Little creatures (`creatures/`)
+
+The Ambient milestone's critters - the **frog**, the **cricket** and the
+**dragonfly** (fireflies are points of light in the game, with no sprite) -
+modelled in code from ellipsoids, tubes and plates on a small skeleton, posed
+per frame, and drawn as the character is: 24 views (8 directions x 3 camera
+heights), cel-shaded pixel art in the 128-colour palette with line art.
+
+![The frog's states from every direction](creatures/previews/frog.png)
+
+`creatures/creature_sprites.py` is the pipeline any creature can use (the
+animals below use it too): a `Creature` names its parts, materials and colour ramps,
+its states and their frames, its frame (64 px over 1.2 m: the character's
+1.875 cm a pixel) and its scale; `creatures/critters.py` holds the three.
+They are modelled at life size and drawn at about twice it (`scale`), so they
+read at the game camera's distance.
+
+```bash
+/opt/bpy52/bin/python creatures/critters.py passes /tmp/crit_cache [only=frog]
+/opt/bpy52/bin/python creatures/critters.py draw /tmp/crit_cache \
+    /path/to/Larsons-Game/assets/sprites/objects [preview=creatures/previews]
+```
+
+It writes each as an object sprite (as the chest and the flying dummy are):
+`<name>/profile.json` and `<name>/body/<state>_<elevation>_<dir>.png` - the
+frog's `idle`, `croak` and `hop`, the cricket's `idle`, `chirp` and `hop`, the
+dragonfly's `fly`.
+
+## Animals (`creatures/animals.py`)
+
+The game's sixteen animals - **horse, cow, bear, sheep, pig, dog, fox, cat,
+rabbit, squirrel, duck, goose, swan, butterfly, bee and iguana** - built the
+critters' way: rigid parts (ellipsoids, tubes, plates) on a small skeleton,
+posed frame by frame, and drawn by `creature_sprites.py` as cel-shaded pixel
+art with line art in the 128-colour palette, from the 24 views (8 directions
+x 3 camera heights), at the character's 1.875 cm a pixel.
+
+![The horse's states from every direction](creatures/previews/horse.png)
+
+| Kind | Animals | States |
+|---|---|---|
+| Four legs (`Quadruped`) | horse, cow, bear, sheep, pig, dog, fox, cat | `idle` (breathing, tail and ears going), `walk`, `run` (a gallop, or a bounding trot for the cat and the fox), `eat` (head down, grazing or sniffing) |
+| Hoppers | rabbit, squirrel | `idle` (sitting up, nose and ears twitching), `hop`, `eat` |
+| Birds (`Bird`) | duck, goose, swan | `idle`, `walk` (a waddle), `swim` (the game sinks it to its waterline), `fly`, `attack` (neck out, wings arched up, hissing), `eat` |
+| Insects | butterfly, bee | `fly` |
+| Lizard | iguana | `idle` (the head bobbing), `walk` (the body swinging) |
+| Saddled (`SaddledHorse`) | horse_saddled | the horse's four, with its tack on: a red pad, the leather seat (pommel and cantle), the flaps, the girth, the stirrups on their leathers, the bridle and the reins - for the game to sit the rider on |
+
+```bash
+/opt/bpy52/bin/python creatures/animals.py passes /tmp/anim_cache [only=horse,cow] [threads=4]
+/opt/bpy52/bin/python creatures/animals.py draw /tmp/anim_cache \
+    /path/to/Larsons-Game/assets/sprites/objects [preview=creatures/previews]
+```
+
+Notes for changing one:
+
+- Each `Creature` sets its frame (`res`), its `pivot`, its `scale` (the small
+  ones are drawn larger than life so they read at the camera's distance: the
+  rabbit 1.7x, the squirrel 1.8x, the duck and the cat 1.3x, the butterfly 5x,
+  the bee 10x), its colour ramps (`[line, shadow, mid, light, glint]`) and
+  its `light`. The animals are lit from the front and above (`FRONT_LIT`),
+  towards the viewer; the critters keep the old light from behind.
+- A pose gives each joint angles, or an absolute 4x4 matrix (the birds' folded
+  wings); `blend(A, B, w)` slerps between two poses (the attack's raised wings).
+  `between(a, b)` puts a part along a segment: local y is the segment, local
+  z its top.
+- The cache keeps a frame while the creature's `res`, `scale` and parts are
+  the same, but not its meshes: after changing a mesh, delete
+  `<cache>/<name>` before running `passes`.
+
+![The saddled horse](creatures/previews/horse_saddled.png)
+
+The saddled horse's tack is draped on its body: `SaddledHorse.surface` casts
+a ray up through its barrel, chest, rump and belly and takes the highest hit,
+so the pad and the flaps lie on it and the reins run from the bit, sagging,
+to the pommel, moving with the head frame by frame. `mount` writes what the
+rider needs:
+
+```bash
+python creatures/animals.py mount creatures/mount/horse_mount.npz /path/to/Larsons-Game/assets/sprites/objects
+```
+
+- `creatures/mount/horse_mount.npz`: the saddled horse standing, as one mesh
+  (the thin straps left out), its seat and its stirrups - the holdout and the
+  cloth's collider in the rider's scene ([Riding](#riding-step-23));
+- `horse_saddled/ride.json` beside its sheets: the seat standing, the
+  stirrups, and the seat's (y, z) in every frame of every state - the game
+  stands the rider's sprite there, `SEAT_Z` (0.92 m) below the seat, so she
+  rises and falls with its back.
+
+## Buildings (`buildings/`)
+
+Twelve buildings for the game, each built in code from `buildings/kit.py`
+(walls, gables, roofs - gabled, hipped, conical, pyramid -, doors, windows,
+shutters, battlements, arrow slits, chimneys, a mill's sails and wheel) in
+`buildings/buildings.py`: the **cottage**, the **town house** (timber
+framed), the **log cabin**, the **windmill** and the **watermill**, and the
+castle's pieces - the **keep**, a length of **castle wall**, the
+**gatehouse**, the **round tower**, the **square tower**, the **turret** and
+the **spire**. They are made 1.25 times bigger than modelled (`SCALE`), so a
+door is well over the character's head, as buildings are in games.
+
+![The cottage from every direction](buildings/previews/cottage.png)
+
+They are rendered from the game's 24 views (8 directions x 3 camera heights)
+at the scenery's pixel, 3.75 cm, but **not in colour**. Each pixel of a view
+keeps which **part** it shows (walls, side walls, roof, trim, door, shutters,
+windows, foundation, chimney, ...), how it is **shaded** (an outline, an inner
+line, shadow, mid or light: lit from the upper left and in front), **where on
+the part** it is (its texel, so a pattern lies on it square to the face) and
+**how deep** it is. The game then colours every part with any of the 128
+colours (six shades of the palette each) and lays any of the 20 patterns of
+`buildings/textures.py` over it - brick, stone blocks, fieldstone, cobbles,
+flagstones, plaster, clapboard, logs, timber, boards, floorboards, thatch,
+slate, clay tiles, shingles, window panes, metal, woven reeds, checker,
+smooth - and sorts it against the player pixel by pixel. The previews here
+are each building as it comes.
+
+```bash
+/opt/bpy52/bin/python buildings/buildings.py passes /tmp/bld_cache [only=cottage,keep] [views=middle_s] [threads=4]
+python buildings/buildings.py draw /tmp/bld_cache /path/to/Larsons-Game/assets/buildings [preview=buildings/previews]
+python buildings/textures.py /path/to/Larsons-Game/assets/buildings/textures [preview=buildings/previews/textures.png]
+```
+
+`passes` renders each view's part ids, depth, normals, texture places and
+light in Blender (twice the size, reduced) into the cache; `draw` works out
+the line art and the shading, writes each view as RGBA (R part x 16 + shade,
+G and B the texel, A the depth) beside a `profile.json` (its parts and their
+colours and patterns as it comes, its views' sizes and ground points, its
+footprint, its door, its turning part) and the preview. A mill's sails or
+wheel are a strip of 8 frames beside each view.
+
+To add a building: a `Building` subclass with `@register`, its parts
+(`self.part(key, label, colour, pattern, glow=...)`, at most 15), its meshes
+added to them, its `footprint` (`["box", cx, cy, w, d]` / `["circle", cx, cy,
+r]`, what is solid) and its `door`; then `passes`, `draw`, and it is in the
+game's palette.
+
+![The patterns](buildings/previews/textures.png)
+
+### Furniture
+
+Twelve pieces of furniture for the buildings' insides, in the same file as
+`Furniture` subclasses and drawn the same way (part, shade, texel, depth), at
+**half the pixel** (1.875 cm, the character's own) and 1.1 times modelled, so
+they read as furniture in a room: a **bed** (frame, blanket, sheet and
+pillow), a **table**, a **chair** (its rush seat a part of its own), a
+**bench**, a **stool**, a **bookshelf** (its books two parts, seeded), a
+**cupboard** and a **wardrobe** (wood, doors, knobs), a **fireplace** (stone,
+mantel, logs and its fire, `glow="always"`: lit day and night in the game), a
+**counter**, a **barrel** (staves and hoops) and a **crate**. Their
+`profile.json` says `"group": "furniture"`, which files them under the
+editor's **Inside** in the game. The game builds the rooms they stand in -
+walls, floors, stairs - itself, as boxes.
+
+![The bed from every direction](buildings/previews/bed.png)
+![The fireplace](buildings/previews/fireplace.png)
+
+```bash
+/opt/bpy52/bin/python buildings/buildings.py passes /tmp/bld_cache only=bed,table,chair,bench,stool,bookshelf threads=2
+python buildings/buildings.py draw /tmp/bld_cache /path/to/Larsons-Game/assets/buildings only=bed,table,chair
+```
+
+A building's own `pixel`, `scale`, `jump` (how far a depth step is to be a
+line) and `group` are class attributes, so a new piece of furniture is a
+`Furniture` subclass with its parts, meshes and footprint.
 
 ## The turning items (`items/item_spin_sprites.py`)
 

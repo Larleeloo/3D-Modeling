@@ -105,7 +105,9 @@ class Species(oak.Tree):
     def add_clump(self, br, u, radius, squash, push=0.0, drop=0.0):
         p, d = br.at(u)
         c = p + d * radius * push + np.array([0, 0, -drop])
-        self.clumps.append(oak.Clump(c, radius, squash, br, u, self.new_part("leaf", f"clump{len(self.clumps)}")))
+        cl = oak.Clump(c, radius, squash, br, u, self.new_part("leaf", f"clump{len(self.clumps)}"))
+        self.clumps.append(cl)
+        return cl
 
     def stem(self, rng, ctrl, radii_z, radii, part, rings, lobes, flare, pattern="grooves", grooves=7, seg=24):
         """A trunk: a curve through `ctrl`, its radius by height, a root flare
@@ -232,6 +234,205 @@ class Birch(Species):
             self.add_clump(st, 1.0, 0.3 * scale, squash=1.0, push=0.2)
 
 
+class Willow(Species):
+    """A weeping willow: a short, thick, leaning trunk, limbs arching up and
+    over from its crown under a low dome of leaves, and long thin strands of
+    narrow leaves hanging straight down off them, longer towards each limb's
+    tip - a curtain the light shows through."""
+    LEAF_DENSITY = 1500
+    LEAF_SIZE = (0.08, 0.12)
+    LEAF_ASPECT = (0.2, 0.3)
+    CORE = 0.7
+    OUTWARD = 0.25
+
+    def grow_skeleton(self, rng):
+        tid = self.new_part("bark", "trunk")
+        trunk, az = self.stem(rng, [[0, 0, -0.3], [0.03, 0, 0.8], [0.14, 0.02, 1.9], [0.18, 0.0, 2.9]],
+                              [-0.3, 0.4, 1.8, 2.9], [0.27, 0.23, 0.19, 0.15], tid, rings=60, lobes=4, flare=0.5,
+                              grooves=9)
+        self.roots(rng, az, 0.12, (0.35, 0.6), 0.1)
+        turn = rng.uniform(0, 2 * math.pi)
+        nb = 8
+        for j in range(nb):
+            pid = self.new_part("bark", f"limb{j}")
+            a = turn + j * 2 * math.pi / nb + rng.uniform(-0.2, 0.2)
+            el = math.radians(rng.uniform(48, 66))
+            d0 = np.array([math.cos(el) * math.cos(a), math.cos(el) * math.sin(a), math.sin(el)])
+            ua = rng.uniform(0.82, 1.0)
+            p0, _ = trunk.at(ua)
+            length = rng.uniform(1.5, 1.85)
+            pts = grow(rng, p0, d0, length, up=-0.75, wobble=0.08, nctrl=5, nring=12)
+            br = Branch(pts, np.linspace(0.08, 0.018, len(pts)), pid, parent=trunk, attach_u=ua, seg=8, grooves=3)
+            self.branches.append(br)
+            # the dome over the limb's rise
+            self.add_clump(br, 0.42, 0.34 * rng.uniform(0.9, 1.1), squash=0.6, drop=-0.06)
+            # strands hanging off it: thin, long, their tops at the limb
+            ns = 6
+            for i in range(ns):
+                u = min(1.0, 0.3 + 0.7 * i / (ns - 1) + rng.uniform(-0.04, 0.04))
+                r = rng.uniform(0.085, 0.12)
+                hang = rng.uniform(0.8, 1.2) * (0.8 + 0.9 * i / (ns - 1))
+                sq = hang / (2 * r)
+                cl = self.add_clump(br, u, r, squash=sq, drop=hang / 2 - 0.08)
+                cl.fill = 1.6 * sq
+        self.add_clump(trunk, 1.0, 0.55, squash=0.7, push=0.15)
+
+
+class Palm(Species):
+    """A coconut palm: a slender ringed trunk curving up out of the sand and
+    a crown of long feathery fronds arching out and down, coconuts under
+    them."""
+    LEAF_DENSITY = 2400
+    LEAF_SIZE = (0.10, 0.16)
+    LEAF_ASPECT = (0.18, 0.26)
+    CORE = 0.5
+    OUTWARD = 0.2
+
+    def grow_skeleton(self, rng):
+        top = self.top
+        tid = self.new_part("bark", "trunk")
+        trunk, az = self.stem(rng, [[0, 0, -0.3], [0.04, 0, 1.0], [0.14, 0.02, 2.2], [0.3, 0, 3.4],
+                                    [0.45, 0.0, top - 0.6]],
+                              [-0.3, 0.5, 2.0, 3.5, top], [0.2, 0.15, 0.13, 0.12, 0.11], tid, rings=90, lobes=3,
+                              flare=0.6, grooves=16)
+        crown, _ = trunk.at(1.0)
+        nf = 12
+        turn = rng.uniform(0, 2 * math.pi)
+        for j in range(nf):
+            pid = self.new_part("bark", f"frond{j}")
+            a = turn + j * 2 * math.pi / nf + rng.uniform(-0.2, 0.2)
+            el = math.radians(rng.uniform(20, 60))
+            d0 = np.array([math.cos(el) * math.cos(a), math.cos(el) * math.sin(a), math.sin(el)])
+            length = rng.uniform(1.4, 1.8)
+            pts = grow(rng, crown, d0, length, up=-1.0, wobble=0.04, nctrl=5, nring=14)
+            br = Branch(pts, np.linspace(0.035, 0.008, len(pts)), pid, parent=trunk, attach_u=1.0, seg=5,
+                        grooves=2)
+            self.branches.append(br)
+            for i in range(7):
+                u = 0.16 + 0.84 * i / 6
+                self.add_clump(br, u, 0.24 * (1 - 0.55 * i / 6), squash=0.32, drop=0.02)
+        self.add_clump(trunk, 0.97, 0.22, squash=1.0)
+
+
+class JungleTree(Species):
+    """A jungle giant: a tall straight trunk on buttress roots, a few great
+    limbs spreading at the top into a wide umbrella of dark leaves, lianas
+    hanging from them."""
+    LEAF_DENSITY = 1100
+    LEAF_SIZE = (0.13, 0.19)
+    LEAF_ASPECT = (0.5, 0.7)
+    CORE = 0.8
+    OUTWARD = 0.35
+
+    def grow_skeleton(self, rng):
+        top = self.top
+        tid = self.new_part("bark", "trunk")
+        h = top - 1.6
+        trunk, az = self.stem(rng, [[0, 0, -0.3], [0.02, 0, 1.2], [0.0, 0.02, 2.6], [0.05, 0, h]],
+                              [-0.3, 0.6, 2.5, h], [0.3, 0.24, 0.2, 0.16], tid, rings=90, lobes=5, flare=1.3,
+                              grooves=10)
+        self.roots(rng, az, 0.25, (0.5, 0.8), 0.13)
+        turn = rng.uniform(0, 2 * math.pi)
+        nb = 5
+        for j in range(nb):
+            pid = self.new_part("bark", f"limb{j}")
+            a = turn + j * 2 * math.pi / nb + rng.uniform(-0.3, 0.3)
+            el = math.radians(rng.uniform(25, 45))
+            d0 = np.array([math.cos(el) * math.cos(a), math.cos(el) * math.sin(a), math.sin(el)])
+            ua = rng.uniform(0.86, 1.0)
+            p0, _ = trunk.at(ua)
+            length = rng.uniform(1.3, 1.7)
+            pts = grow(rng, p0, d0, length, up=0.1, wobble=0.15, nctrl=4, nring=10)
+            br = Branch(pts, np.linspace(0.1, 0.03, len(pts)), pid, parent=trunk, attach_u=ua, seg=8, grooves=3)
+            self.branches.append(br)
+            self.add_clump(br, 1.0, rng.uniform(0.6, 0.75), squash=0.55, push=0.2)
+            self.add_clump(br, 0.55, rng.uniform(0.45, 0.55), squash=0.6, drop=-0.15)
+            # a liana: a thin hanging curtain under the limb
+            if j % 2 == 0:
+                self.add_clump(br, rng.uniform(0.6, 0.9), 0.12, squash=6.0, drop=0.9)
+        self.add_clump(trunk, 1.0, 0.7, squash=0.6, push=0.3)
+
+
+class Acacia(Species):
+    """A savannah acacia: a short trunk forking into three leaning stems, a
+    wide flat-topped crown of small leaves spread on top of them like a
+    table."""
+    LEAF_DENSITY = 1400
+    LEAF_SIZE = (0.07, 0.10)
+    LEAF_ASPECT = (0.5, 0.7)
+    CORE = 0.7
+    OUTWARD = 0.2
+
+    def grow_skeleton(self, rng):
+        top = self.top
+        tid = self.new_part("bark", "trunk")
+        trunk, az = self.stem(rng, [[0, 0, -0.3], [0.02, 0, 0.7], [0.0, 0.01, 1.4]],
+                              [-0.3, 0.6, 1.4], [0.2, 0.17, 0.15], tid, rings=40, lobes=3, flare=0.4, grooves=8)
+        self.roots(rng, az, 0.1, (0.25, 0.45), 0.08)
+        turn = rng.uniform(0, 2 * math.pi)
+        for j in range(3):
+            pid = self.new_part("bark", f"stem{j}")
+            a = turn + j * 2 * math.pi / 3 + rng.uniform(-0.3, 0.3)
+            el = math.radians(rng.uniform(45, 60))
+            d0 = np.array([math.cos(el) * math.cos(a), math.cos(el) * math.sin(a), math.sin(el)])
+            p0, _ = trunk.at(1.0)
+            length = (top - 1.75) / math.sin(el) * rng.uniform(0.95, 1.05)
+            pts = grow(rng, p0, d0, length, up=0.05, wobble=0.18, nctrl=4, nring=10)
+            br = Branch(pts, np.linspace(0.1, 0.035, len(pts)), pid, parent=trunk, attach_u=1.0, seg=8, grooves=3)
+            self.branches.append(br)
+            self.add_clump(br, 1.0, rng.uniform(0.7, 0.85), squash=0.3, drop=-0.1)
+            # the crown spreads beyond the stem's tip, flat
+            tip, d = br.at(1.0)
+            for k in range(2):
+                b = a + rng.uniform(-0.9, 0.9)
+                q = tip + np.array([math.cos(b), math.sin(b), 0.0]) * rng.uniform(0.6, 0.9)
+                twig = Branch(catmull_rom(np.array([tip, (tip + q) / 2 + [0, 0, 0.05], q]), 6),
+                              np.linspace(0.03, 0.012, 6), pid, parent=br, attach_u=1.0, seg=5, grooves=2)
+                self.branches.append(twig)
+                self.add_clump(twig, 1.0, rng.uniform(0.5, 0.65), squash=0.28, drop=-0.06)
+
+
+class DeadTree(Species):
+    """A dead tree in the waste: a split, twisted grey trunk and bare crooked
+    limbs, a last few withered leaves clinging to their tips."""
+    LEAF_DENSITY = 900
+    LEAF_SIZE = (0.06, 0.09)
+    LEAF_ASPECT = (0.5, 0.7)
+    CORE = 0.4
+    OUTWARD = 0.2
+
+    def grow_skeleton(self, rng):
+        top = self.top
+        tid = self.new_part("bark", "trunk")
+        trunk, az = self.stem(rng, [[0, 0, -0.3], [0.05, 0, 0.8], [-0.08, 0.03, 1.7], [0.06, 0, 2.6],
+                                    [0.0, 0.0, top - 0.5]],
+                              [-0.3, 0.5, 1.7, 2.6, top - 0.5], [0.24, 0.2, 0.15, 0.1, 0.05], tid, rings=70,
+                              lobes=4, flare=0.6, grooves=12)
+        self.roots(rng, az, 0.12, (0.35, 0.6), 0.1)
+        z = trunk.pts[:, 2]
+        turn = rng.uniform(0, 2 * math.pi)
+        for j, zk in enumerate(np.linspace(1.4, top - 0.6, 8)):
+            pid = self.new_part("bark", f"limb{j}")
+            turn += 2.39996
+            ua = float(np.interp(zk, z, np.linspace(0, 1, len(z))))
+            p0, _ = trunk.at(ua)
+            el = math.radians(rng.uniform(20, 55))
+            d0 = np.array([math.cos(el) * math.cos(turn), math.cos(el) * math.sin(turn), math.sin(el)])
+            length = rng.uniform(1.1, 1.6) * (1.1 - 0.4 * j / 7)
+            pts = grow(rng, p0, d0, length, up=0.25, wobble=0.9, nctrl=5, nring=10)
+            br = Branch(pts, np.linspace(min(0.07, trunk.radius_at(ua) * 0.6), 0.012, len(pts)), pid,
+                        parent=trunk, attach_u=ua, seg=7, grooves=3)
+            self.branches.append(br)
+            # a crooked twig off it
+            p1, d1 = br.at(0.6)
+            tw = grow(rng, p1, d1 + rng.normal(0, 0.8, 3), length * 0.45, up=0.3, wobble=1.0, nctrl=4, nring=6)
+            self.branches.append(Branch(tw, np.linspace(0.025, 0.008, len(tw)), pid, parent=br, attach_u=0.6, seg=5,
+                                        grooves=2))
+            if j % 2 == 1:
+                self.add_clump(br, 1.0, 0.11, squash=0.8)
+        self.add_clump(trunk, 1.0, 0.1, squash=0.8)
+
+
 # ================================================================== the species
 
 PINE_LEAF = ["#001f21", "#01412b", "#036747", "#118952", "#55c77b"]
@@ -240,6 +441,18 @@ BIRCH_LEAF = ["#213623", "#355316", "#7ea644", "#8edb7a", "#c3fec0"]
 BIRCH_BARK = ["#41362f", "#909094", "#c2c4cd", "#f1f1f8", "#ffffff"]
 BIRCH_MARKS = "#3e3631"
 AUTUMN_LEAF = ["#4d1b02", "#a44f08", "#d9740d", "#fb992c", "#f9c36d"]
+WILLOW_LEAF = ["#01412b", "#1a7961", "#2f9c75", "#55c77b", "#c3fec0"]
+PALM_LEAF = ["#01412b", "#036747", "#0d9e44", "#7ea644", "#8edb7a"]
+PALM_BARK = ["#41362f", "#64412b", "#98774a", "#bea777", "#e0be8f"]
+JUNGLE_LEAF = ["#011c10", "#01412b", "#017647", "#0d9e44", "#55c77b"]
+JUNGLE_BARK = ["#231c18", "#41362f", "#665d56", "#918780", "#b8a28c"]
+ACACIA_LEAF = ["#151506", "#355316", "#7ea644", "#8edb7a", "#e6ffce"]
+ACACIA_BARK = ["#231101", "#4d1b02", "#6d361a", "#884d2d", "#b56a40"]
+DEAD_LEAF = ["#231101", "#4d1b02", "#7d5129", "#98774a", "#bea777"]
+DEAD_BARK = ["#171618", "#41362f", "#665d56", "#918780", "#b8a28c"]
+SNOW_PINE_LEAF = ["#001f21", "#01412b", "#1a7961", "#c2c4cd", "#f1f1f8"]
+CRYSTAL_LEAF = ["#1a024e", "#3711a4", "#5d86fa", "#92b9ff", "#c3fec0"]
+CRYSTAL_BARK = ["#13112d", "#636092", "#948bd1", "#d1b2f5", "#f1f1f8"]
 
 SPECIES = {
     "pine_tree": dict(build=lambda: Pine(20261029, 5.5), size=(128, 160), world=4.8, ao=0.5,
@@ -251,6 +464,28 @@ SPECIES = {
     "autumn_tree": dict(build=lambda: oak.fitted_tree(seed=20261031, top=4.0, width=3.6), size=(128, 128),
                         world=4.8, ao=0.6, leaf=AUTUMN_LEAF, bark=oak.BARK_RAMP,
                         bands=[0.30, 0.46, 0.62, 0.80], marks=None, radius=0.3, shadow=1.5),
+    # ------------------------------------------------------------ the biomes'
+    "willow_tree": dict(build=lambda: Willow(20261101, 4.2), size=(128, 128), world=4.8, ao=0.6,
+                        leaf=WILLOW_LEAF, bark=oak.BARK_RAMP, bands=[0.30, 0.46, 0.62, 0.80], marks=None,
+                        radius=0.3, shadow=1.6, biomes=["marsh", "river"]),
+    "palm_tree": dict(build=lambda: Palm(20261102, 5.4), size=(128, 160), world=4.8, ao=0.5,
+                      leaf=PALM_LEAF, bark=PALM_BARK, bands=[0.30, 0.46, 0.62, 0.80], marks=None,
+                      radius=0.2, shadow=1.2, biomes=["ocean", "jungle"]),
+    "jungle_tree": dict(build=lambda: JungleTree(20261103, 6.6), size=(128, 192), world=4.8, ao=0.6,
+                        leaf=JUNGLE_LEAF, bark=JUNGLE_BARK, bands=[0.32, 0.48, 0.64, 0.82], marks=None,
+                        radius=0.35, shadow=1.8, biomes=["jungle"]),
+    "acacia_tree": dict(build=lambda: Acacia(20261104, 3.9), size=(160, 128), world=6.0, ao=0.5,
+                        leaf=ACACIA_LEAF, bark=ACACIA_BARK, bands=[0.30, 0.46, 0.62, 0.80], marks=None,
+                        radius=0.22, shadow=1.7, biomes=["savannah"]),
+    "dead_tree": dict(build=lambda: DeadTree(20261105, 4.5), size=(128, 160), world=4.8, ao=0.4,
+                      leaf=DEAD_LEAF, bark=DEAD_BARK, bands=[0.30, 0.46, 0.62, 0.80], marks=None,
+                      radius=0.25, shadow=1.0, biomes=["waste"]),
+    "snowy_pine": dict(build=lambda: Pine(20261106, 5.3), size=(128, 160), world=4.8, ao=0.5,
+                       leaf=SNOW_PINE_LEAF, bark=PINE_BARK, bands=[0.30, 0.47, 0.63, 0.82], marks=None,
+                       radius=0.25, shadow=1.3, biomes=["mountains"]),
+    "crystal_tree": dict(build=lambda: Birch(20261107, 4.8), size=(128, 160), world=4.8, ao=0.5,
+                         leaf=CRYSTAL_LEAF, bark=CRYSTAL_BARK, bands=[0.34, 0.50, 0.66, 0.85], marks="#3711a4",
+                         radius=0.2, shadow=1.2, biomes=["crystal"], glow="#9CB8FF"),
 }
 
 
@@ -315,7 +550,9 @@ def draw(cache_root, out_root, preview=None, names=None):
         folder = os.path.join(out_root, name)
         common.write_sheet(frames, os.path.join(folder, "sheet.png"), pal)
         common.write_profile(folder, kind="tree", frameWidth=w, frameHeight=h, frames=FRAMES, fps=FPS,
-                             frameWorldSize=sp["world"], radius=sp["radius"], shadowRadius=sp["shadow"])
+                             frameWorldSize=sp["world"], radius=sp["radius"], shadowRadius=sp["shadow"],
+                             **({"biomes": sp["biomes"]} if "biomes" in sp else {}),
+                             **({"glow": sp["glow"]} if "glow" in sp else {}))
         if preview:
             os.makedirs(preview, exist_ok=True)
             common.write_gif(frames, os.path.join(preview, f"{name}.gif"), FPS, scale=2)
@@ -345,7 +582,7 @@ def trees_preview(out_root, preview):
         shots.append(im)
     hmax = max(s.shape[0] for s in shots)
     row = [np.concatenate([np.zeros((hmax - s.shape[0],) + s.shape[1:], np.uint8), s]) for s in shots]
-    common.preview_strip(np.array(row), os.path.join(preview, "trees.png"), scale=2)
+    common.preview_strip(row, os.path.join(preview, "trees.png"), scale=2)
 
 
 def main(argv):

@@ -109,6 +109,14 @@ ITEMS = {
     "wearable_hanger": dict(src="pickup", length=0.55, pose="upright", rotate=(0, 0, 0), lie="x"),
     "armour_shield": dict(src="pickup", length=0.60, pose="upright", rotate=(0, 0, 0), lie="x"),
     "dye_bottle": dict(src="pickup", length=0.32, pose="upright", rotate=(0, 0, 0)),
+    # the foraged pickings' (built below too), which the game paints for each kind
+    "forage_berries": dict(src="pickup", length=0.20, pose="upright", rotate=(0, 0, 0)),
+    "forage_sprig": dict(src="pickup", length=0.22, pose="upright", rotate=(0, 0, 0)),
+    "forage_fruit": dict(src="pickup", length=0.16, pose="upright", rotate=(0, 0, 0)),
+    "forage_bloom": dict(src="pickup", length=0.20, pose="upright", rotate=(0, 0, 0)),
+    # the saddle (the horse's, creatures/animals.py's horse_saddled), standing as it sits on a
+    # horse, turning about the vertical from every height
+    "saddle": dict(src="pickup", length=0.42, pose="level", rotate=(0, 0, 0)),
 }
 
 
@@ -584,7 +592,156 @@ def _build_bottle(spec):
     return _fit(_object("Bottle", parts, colours, smooth=("liquid", "glass", "cork")), spec)
 
 
-PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dye_bottle": _build_bottle}
+def _ball(c, r, n=14, stretch=(1.0, 1.0, 1.0)):
+    """A ball (or a stretched one) round c."""
+    prof = [(max(r * math.cos(a), 0.0002), r * math.sin(a)) for a in np.linspace(-math.pi / 2, math.pi / 2, 9)]
+    v, f = _lathe(prof, n)
+    return [(c[0] + x * stretch[0], c[1] + y * stretch[1], c[2] + z * stretch[2]) for x, y, z in v], f
+
+
+def _leaf(base, direction, length, width, thick=0.004, curl=0.15):
+    """A leaf: a pointed oval slab from `base` along `direction` (in the
+    x-z plane), its face to -y, curling back a little at its tip."""
+    d = np.asarray(direction, float)
+    d /= np.linalg.norm(d)
+    side = np.array([d[2], 0.0, -d[0]])
+    base = np.asarray(base, float)
+    n = 9
+    verts, faces = [], []
+    for i in range(n):
+        t = i / (n - 1)
+        w = width * math.sin(math.pi * t) ** 0.8 / 2
+        mid = base + d * length * t + np.array([0.0, curl * length * t * t, 0.0])
+        for sgn in (-1, 1):
+            for face in (-thick / 2, thick / 2):
+                verts.append(tuple(mid + side * sgn * w + np.array([0.0, face, 0.0])))
+    # quads between neighbouring rows: front, back, two edges
+    for i in range(n - 1):
+        a, b = 4 * i, 4 * (i + 1)
+        faces += [(a, a + 2, b + 2, b), (a + 1, b + 1, b + 3, a + 3), (a, b, b + 1, a + 1), (a + 2, a + 3, b + 3, b + 2)]
+    faces += [(0, 1, 3, 2), (4 * (n - 1), 4 * (n - 1) + 2, 4 * (n - 1) + 3, 4 * (n - 1) + 1)]
+    return verts, faces
+
+
+def _build_berries(spec):
+    """A sprig of berries: a short twig, two leaves and a bunch of seven
+    round berries hanging off it - painted the game's colour for each kind
+    (wild berries red, bilberries blue, thornberries yellow, sea buckthorn
+    orange)."""
+    parts = []
+    twig = [(0.0, 0.0, 0.16), (0.004, 0.0, 0.12), (0.0, 0.0, 0.085)]
+    v, f = _tube(twig, 0.005, 8)
+    parts.append((v, f, "stem"))
+    for side in (-1, 1):
+        v, f = _leaf((0.0, 0.0, 0.14), (side * 0.9, 0.0, 0.45), 0.07, 0.032)
+        parts.append((v, f, "leaf"))
+    rng = np.random.default_rng(20261118)
+    spots = [(0.0, -0.004, 0.06), (-0.022, 0.006, 0.07), (0.022, 0.004, 0.068), (-0.012, -0.012, 0.038),
+             (0.013, -0.01, 0.04), (0.0, 0.012, 0.035), (0.0, -0.006, 0.014)]
+    for c in spots:
+        v, f = _ball(c, 0.0145 + rng.uniform(-0.002, 0.002))
+        parts.append((v, f, "fruit"))
+        stalk = [(c[0] * 0.4, c[1] * 0.4, 0.088), (c[0], c[1], c[2] + 0.012)]
+        v, f = _tube(stalk, 0.0022, 6)
+        parts.append((v, f, "stem"))
+    colours = {"fruit": (0.75, 0.04, 0.08), "leaf": (0.10, 0.42, 0.10), "stem": (0.30, 0.15, 0.06)}
+    return _fit(_object("Berries", parts, colours, smooth=("fruit", "stem")), spec)
+
+
+def _build_sprig(spec):
+    """A sprig of sage: a stem, soft grey-green leaves in pairs up it and a
+    spike of purple flowers at its top."""
+    parts = []
+    v, f = _tube([(0.0, 0.0, 0.0), (0.003, 0.0, 0.1), (0.0, 0.0, 0.2)], 0.004, 8)
+    parts.append((v, f, "stem"))
+    for k, z in enumerate((0.02, 0.055, 0.09)):
+        for side in (-1, 1):
+            v, f = _leaf((0.0, 0.0, z), (side * 0.8, 0.0, 0.6), 0.075 - 0.012 * k, 0.03, curl=0.1)
+            parts.append((v, f, "leaf"))
+    for k in range(9):
+        z = 0.125 + 0.009 * k
+        a = k * 2.4
+        v, f = _ball((0.009 * math.cos(a), 0.009 * math.sin(a), z), 0.0085 - 0.0004 * k, n=10)
+        parts.append((v, f, "flower"))
+    colours = {"leaf": (0.10, 0.42, 0.10), "flower": (0.45, 0.12, 0.70), "stem": (0.30, 0.15, 0.06)}
+    return _fit(_object("Sprig", parts, colours, smooth=("flower", "stem")), spec)
+
+
+def _build_fruit(spec):
+    """A round fruit - the jungle's sunfruit - with a stalk and a leaf,
+    painted the game's colour."""
+    parts = []
+    v, f = _ball((0.0, 0.0, 0.055), 0.055, n=24, stretch=(1.0, 1.0, 0.92))
+    parts.append((v, f, "fruit"))
+    v, f = _tube([(0.0, 0.0, 0.1), (0.003, 0.0, 0.118), (0.01, 0.0, 0.13)], 0.0045, 8)
+    parts.append((v, f, "stem"))
+    v, f = _leaf((0.008, 0.0, 0.126), (0.9, 0.0, 0.35), 0.06, 0.03, curl=0.2)
+    parts.append((v, f, "leaf"))
+    colours = {"fruit": (0.85, 0.20, 0.03), "leaf": (0.10, 0.42, 0.10), "stem": (0.30, 0.15, 0.06)}
+    return _fit(_object("Fruit", parts, colours, smooth=("fruit", "stem")), spec)
+
+
+def _build_bloom(spec):
+    """A crystal bloom: a pale crystal stem and five pointed crystal petals
+    round a bright heart, painted the game's colour."""
+    parts = []
+    v, f = _tube([(0.0, 0.0, 0.0), (-0.004, 0.0, 0.07), (0.0, 0.0, 0.13)], 0.005, 6)
+    parts.append((v, f, "stem"))
+    for k in range(5):
+        a = 2 * math.pi * k / 5
+        d = (math.cos(a) * 0.8, math.sin(a) * 0.8, 0.6)
+        tip = (0.05 * d[0], 0.05 * d[1], 0.13 + 0.05 * d[2])
+        # a petal: a four-sided crystal, thick in the middle, pointed at both ends
+        P = np.array([(0.0, 0.0, 0.13), tip])
+        mid = (P[0] + P[1]) / 2
+        out = np.array([math.cos(a), math.sin(a), 0.0])
+        across = np.array([-math.sin(a), math.cos(a), 0.0]) * 0.014
+        up = np.cross(out, across / 0.014) * 0.007
+        verts = [tuple(P[0]), tuple(mid + across), tuple(mid + up), tuple(mid - across), tuple(mid - up), tuple(P[1])]
+        faces = [(0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 1), (5, 2, 1), (5, 3, 2), (5, 4, 3), (5, 1, 4)]
+        parts.append((verts, faces, "petals"))
+    v, f = _ball((0.0, 0.0, 0.135), 0.011, n=10)
+    parts.append((v, f, "heart"))
+    colours = {"petals": (0.80, 0.12, 0.45), "stem": (0.50, 0.55, 0.85), "heart": (1.0, 0.95, 0.75)}
+    return _fit(_object("Bloom", parts, colours, smooth=("heart",)), spec)
+
+
+def _build_saddle(spec):
+    """The saddle off the horse: the same pad, seat, flaps and stirrups as
+    creatures/animals.py lays over the saddled horse's barrel (SaddledHorse),
+    the girth hanging loose and the stirrups run up their leathers, as a
+    saddle is put away."""
+    sys.path.insert(0, os.path.join(HERE, "..", "creatures"))
+    import animals as AN
+    h = AN.SaddledHorse()
+    y0, y1 = -0.30, 0.10
+
+    def seat_top(u, v):
+        mid = math.cos(math.pi * (v - 0.5)) ** 2
+        front = max(0.0, 1 - u / 0.22) ** 2
+        back = max(0.0, (u - 0.72) / 0.28) ** 2
+        return 0.035 + mid * (0.07 * front + 0.10 * back)
+    parts = [h.drape(-0.37, 0.17, -66, 66, 0.002, 0.016) + ("blanket",),
+             h.drape(y0, y1, -50, 50, 0.012, seat_top, nu=13, nv=13) + ("leather",),
+             h.drape(-0.22, 0.0, 46, 86, 0.016, 0.03, nu=6, nv=7) + ("leather",),
+             h.drape(-0.22, 0.0, -86, -46, 0.016, 0.03, nu=6, nv=7) + ("leather",)]
+    for s in (1, -1):
+        top = h.on(-0.11, s * math.radians(80), 0.03)
+        foot = top + np.array([s * 0.03, -0.01, -0.09])
+        v, f = _tube([top, foot], 0.011, 6)
+        parts.append((v, f, "leather"))
+        loop = [(foot[0], foot[1] + 0.045 * math.cos(t), foot[2] - 0.04 + 0.04 * math.sin(t))
+                for t in np.linspace(0, 2 * math.pi, 13)]
+        v, f = _tube(loop, 0.01, 6)
+        parts.append((v, f, "iron"))
+    parts = [(list(map(tuple, np.asarray(v, float))), f, m) for v, f, m in parts]
+    colours = {"blanket": (0.55, 0.06, 0.06), "leather": (0.28, 0.14, 0.05), "iron": (0.62, 0.62, 0.64)}
+    return _fit(_object("Saddle", parts, colours, smooth=("blanket", "leather", "iron")), spec)
+
+
+PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dye_bottle": _build_bottle,
+           "forage_berries": _build_berries, "forage_sprig": _build_sprig, "forage_fruit": _build_fruit,
+           "forage_bloom": _build_bloom, "saddle": _build_saddle}
 
 
 def _box(c, size):
@@ -936,6 +1093,27 @@ def _shield_parts(L, C, h, x, y, z):
     return np.select([face, wood], [0, 2], 1)
 
 
+def _forage_parts(L, C, h, x, y, z):
+    # the painted fruit (red, orange or purple, saturated), the green leaves, the brown stem
+    fruit = (C > 0.1) & ((h < 50) | (h > 260))
+    leaf = (C > 0.04) & (h > 100) & (h < 175) & ~fruit
+    return np.select([fruit, leaf], [0, 1], 2)
+
+
+def _bloom_parts(L, C, h, x, y, z):
+    # the painted pink petals, the pale blue crystal stem, the bright heart
+    petals = (C > 0.1) & ((h < 20) | (h > 330))
+    heart = (L > 0.9) & ~petals
+    return np.select([petals, heart], [0, 2], 1)
+
+
+def _saddle_parts(L, C, h, x, y, z):
+    # the red pad (the part the game keeps red), the brown leather, the grey iron
+    blanket = (C > 0.09) & ((h < 40) | (h > 330))
+    iron = (C < 0.03) & (L > 0.45)
+    return np.select([blanket, iron], [0, 2], 1)
+
+
 def _bottle_parts(L, C, h, x, y, z):
     # the red dye, the tan cork and cord, the pale glass
     liquid = C > 0.12
@@ -958,8 +1136,14 @@ PARTS = {
     "wearable_hanger": (["cloth", "wood", "fittings"], _hanger_parts, [1, 1, 1]),
     "armour_shield": (["face", "fittings", "wood"], _shield_parts, [1, 1, 1]),
     "dye_bottle": (["liquid", "glass", "cork"], _bottle_parts, [1, 1, 1]),
+    # the part the game paints for each kind of picking
+    "forage_berries": (["fruit", "leaf", "stem"], _forage_parts, [1, 1, 1]),
+    "forage_sprig": (["flower", "leaf", "stem"], _forage_parts, [1, 1, 1]),
+    "forage_fruit": (["fruit", "leaf", "stem"], _forage_parts, [1, 1, 1]),
+    "forage_bloom": (["petals", "stem", "heart"], _bloom_parts, [1, 1, 1]),
+    "saddle": (["blanket", "leather", "fittings"], _saddle_parts, [1, 2, 1]),
 }
-SHINY = {"blade", "fittings", "glass", "liquid"}  # metal, crystal and glass: the parts with a glint
+SHINY = {"blade", "fittings", "glass", "liquid", "fruit", "petals", "heart"}  # metal, crystal and glass: the parts with a glint
 GLINT = 0.9                        # how square to the light a shiny pixel faces for its glint
 LIGHT_ABOVE, SHADOW_BELOW = 0.62, -0.05  # a face turned to the viewer stays mid; turned to the light, light
 SAME_TONE = 0.045                  # shades of a part closer than this (OKLab) are one

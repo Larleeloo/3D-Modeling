@@ -10,6 +10,21 @@ Minecraft fern (see scenery_common.py).
     grass_tuft_c   a medium tuft with three seed      about 19 px (0.36 m) tall
                    heads nodding on their stalks
 
+The biomes' plants, the same way (64-pixel frames, 1.2 m across, for the
+tall ones; each profile.json lists its biomes):
+
+    tall_grass_a, tall_grass_b   knee- to hip-high grass        plains
+                                 with seed heads (0.85, 1.0 m)
+    reeds          bulrushes: long straight leaves and          marsh, river
+                   brown cattails (1.15 m)
+    fern           a jungle fern, its fronds arching            jungle, plains
+    dry_grass_tuft, tall_dry_grass   straw-coloured grass,     savannah
+                                 short and tall
+    beach_grass    marram grass, thin and leaning               ocean
+    thorn_bush     a dead grey-brown bramble                    waste
+    crystal_grass  stiff blades of blue-violet crystal          crystal
+    wildflowers    pink flowers on thin stalks                  plains, jungle, marsh
+
 Two steps, like the chest's sprites, so the look can be changed without
 rendering again:
 
@@ -107,6 +122,66 @@ TUFTS = {
         seed=7, spread=0.045, height=0.36, gust=0.036, mean=0.008, flutter=0.007,
         blades=[(20, (0.15, 0.29), (4, 28), (10, 40), (0.014, 0.019))],
         stalks=[(0.33, -14), (0.37, 4), (0.30, 18)]),      # (length, lean deg in x)
+    # ------------------------------------------------------------ the biomes'
+    "tall_grass_a": dict(
+        seed=31, spread=0.06, height=0.86, gust=0.075, mean=0.02, flutter=0.012, res=64, world=1.2,
+        blades=[(16, (0.6, 0.88), (2, 10), (16, 42), (0.017, 0.022)),
+                (12, (0.25, 0.45), (6, 26), (10, 36), (0.016, 0.02))],
+        stalks=[(0.84, -6), (0.9, 8), (0.78, 16)], biomes=["plains"]),
+    "tall_grass_b": dict(
+        seed=37, spread=0.05, height=1.0, gust=0.09, mean=0.025, flutter=0.014, res=64, world=1.2,
+        blades=[(10, (0.75, 1.0), (4, 12), (30, 70), (0.015, 0.019)),
+                (14, (0.3, 0.55), (6, 24), (12, 40), (0.015, 0.019))],
+        stalks=[(1.0, 4)], biomes=["plains"]),
+    "reeds": dict(
+        seed=41, spread=0.07, height=1.15, gust=0.05, mean=0.012, flutter=0.008, res=64, world=1.2,
+        blades=[(12, (0.8, 1.15), (0, 6), (2, 14), (0.02, 0.026)),
+                (8, (0.4, 0.7), (4, 16), (6, 24), (0.018, 0.022))],
+        stalks=[(1.1, -3), (1.02, 5), (0.94, 11)], head=(0.17, 0.045), straight_heads=True,
+        greens=["#01412b", "#1a7961", "#2f9c75", "#55c77b", "#8edb7a"],
+        straw=["#231101", "#4d1b02", "#7c3c24", "#9d5e34"], outline="#011c10", biomes=["marsh", "river"]),
+    "fern": dict(
+        seed=43, spread=0.03, height=0.6, gust=0.035, mean=0.006, flutter=0.01, res=64, world=1.2,
+        blades=[(10, (0.5, 0.66), (12, 30), (30, 55), (0.055, 0.07)),
+                (6, (0.35, 0.5), (2, 12), (20, 40), (0.05, 0.06))],
+        stalks=[], greens=["#011c10", "#01412b", "#017647", "#0d9e44", "#55c77b"], outline="#011c10",
+        biomes=["jungle", "plains"]),
+    "dry_grass_tuft": dict(
+        seed=47, spread=0.05, height=0.42, gust=0.04, mean=0.01, flutter=0.008,
+        blades=[(22, (0.2, 0.42), (4, 22), (12, 40), (0.013, 0.017))],
+        stalks=[(0.4, -10), (0.36, 12)],
+        greens=["#7d5129", "#98774a", "#bea777", "#e0be8f", "#feedc7"], outline="#64412b",
+        biomes=["savannah"]),
+    "tall_dry_grass": dict(
+        seed=53, spread=0.06, height=0.95, gust=0.08, mean=0.022, flutter=0.012, res=64, world=1.2,
+        blades=[(16, (0.6, 0.95), (2, 12), (18, 46), (0.015, 0.02)),
+                (12, (0.25, 0.45), (6, 26), (10, 36), (0.014, 0.018))],
+        stalks=[(0.92, -8), (0.96, 6)],
+        greens=["#7d5129", "#98774a", "#bea777", "#e0be8f", "#feedc7"], outline="#64412b",
+        biomes=["savannah"]),
+    "beach_grass": dict(
+        seed=59, spread=0.05, height=0.55, gust=0.06, mean=0.03, flutter=0.01,
+        res=64, world=1.2,
+        blades=[(18, (0.3, 0.56), (10, 30), (20, 50), (0.009, 0.012))],
+        stalks=[], greens=["#355316", "#7ea644", "#bea777", "#e0be8f", "#e6ffce"], outline="#213623",
+        biomes=["ocean"]),
+    "thorn_bush": dict(
+        seed=61, spread=0.08, height=0.55, gust=0.015, mean=0.004, flutter=0.004, res=64, world=1.2,
+        blades=[(16, (0.3, 0.56), (6, 30), (20, 70), (0.012, 0.016)),
+                (12, (0.2, 0.35), (15, 45), (30, 80), (0.011, 0.014))],
+        stalks=[], greens=["#130e0f", "#41362f", "#665d56", "#918780", "#b8a28c"], outline="#130e0f",
+        biomes=["waste"]),
+    "crystal_grass": dict(
+        seed=67, spread=0.05, height=0.45, gust=0.012, mean=0.004, flutter=0.004,
+        blades=[(14, (0.2, 0.45), (2, 20), (0, 8), (0.02, 0.026))],
+        stalks=[], greens=["#1a024e", "#3711a4", "#4b52f4", "#92b9ff", "#e6ffce"], outline="#13112d",
+        biomes=["crystal"]),
+    "wildflowers": dict(
+        seed=71, spread=0.08, height=0.4, gust=0.035, mean=0.008, flutter=0.008,
+        blades=[(14, (0.12, 0.24), (4, 30), (10, 40), (0.012, 0.016))],
+        stalks=[(0.36, -18), (0.4, -4), (0.33, 8), (0.38, 20), (0.3, -28)], head=(0.04, 0.03),
+        stalk_colours=["#01412b", "#017647"],
+        straw=["#8f1f76", "#e11a7f", "#fd81a5", "#ffbdc3"], biomes=["plains", "jungle", "marsh"]),
 }
 
 
@@ -233,7 +308,11 @@ def build_tuft(cfg):
         add(verts, faces, np.full(len(faces), STALK), np.repeat(s, 2), bn, np.repeat([ph], len(verts), 0))
         # the seed head: a spindle nodding off the stalk's top
         axis = tang[-1] * 0.6 + np.array([math.cos(phi), 0, 0]) * 0.5 + np.array([0, 0, 0.25])
-        hv, hf, hn = spindle(pts[-1] - tang[-1] * 0.01, axis, 0.07, 0.016)
+        if cfg.get("straight_heads"):
+            axis = tang[-1]
+            hv, hf, hn = spindle(pts[-1] - tang[-1] * (cfg["head"][0] + 0.06), axis, *cfg["head"])
+        else:
+            hv, hf, hn = spindle(pts[-1] - tang[-1] * 0.01, axis, *cfg.get("head", (0.07, 0.016)))
         add(hv, hf, np.full(len(hf), SEED), np.full(len(hv), 1.0), hn, np.repeat([ph], len(hv), 0))
     return (np.concatenate(V), np.concatenate(F), np.concatenate(part), np.concatenate(tex),
             np.concatenate(nrm), np.concatenate(phase))
@@ -267,8 +346,8 @@ def passes(cache, names=None):
             continue
         sc.clear_scene()
         scene = bpy.context.scene
-        sc.SideCamera(scene, WORLD)
-        sc.render_setup(scene, RES * SUPER)
+        sc.SideCamera(scene, cfg.get("world", WORLD))
+        sc.render_setup(scene, cfg.get("res", RES) * SUPER)
         mats = sc.pass_materials()
         V, F, part, tex, nrm, phase = build_tuft(cfg)
         ob = sc.mesh_object(name, V, F, part=part, tex=tex, snormal=nrm, smooth=True, recalc=False)
@@ -293,7 +372,8 @@ STRAW = ["#64412b", "#98774a", "#bea777", "#e0be8f"]          # seed heads
 OUTLINE = "#213623"
 
 
-def draw_frame(pal, r, f, outline=True):
+def draw_frame(pal, r, f, outline=True, cfg=None):
+    cfg = cfg or {}
     part = r["part"][f].astype(np.int64)
     s = r["tex"][f]
     n = r["normal"][f]
@@ -307,39 +387,56 @@ def draw_frame(pal, r, f, outline=True):
     for tone, dv in TONE_SHIFT.items():
         v = np.where(part == tone, v + dv, v)
     band = np.digitize(v, [0.26, 0.44, 0.64, 0.86])
-    greens = pal.ramp(GREENS)
+    greens = pal.ramp(cfg.get("greens", GREENS))
     rgb = greens[band]
     m = part == STALK
-    rgb[m] = pal.ramp(STALKS)[(d[m] > 0.3).astype(int)]
+    rgb[m] = pal.ramp(cfg.get("stalk_colours", STALKS))[(d[m] > 0.3).astype(int)]
     m = part == SEED
     sb = np.digitize(d, [0.0, 0.35, 0.7])
-    rgb[m] = pal.ramp(STRAW)[sb[m]]
+    rgb[m] = pal.ramp(cfg.get("straw", STRAW))[sb[m]]
     rgb = sc.remove_lone_pixels(rgb, covered & (part <= 3))
     out_cov = covered.copy()
     if outline:
         ring = np.zeros_like(covered)
         for nb in sc.neighbours(covered, False):
             ring |= nb & ~covered
-        rgb[ring] = pal.ramp([OUTLINE])[0]
+        rgb[ring] = pal.ramp([cfg.get("outline", OUTLINE)])[0]
         out_cov = covered | ring
     return sc.to_rgba(rgb, out_cov)
 
 
-def draw(cache, assets, preview=None, outline=True):
+def draw(cache, assets, preview=None, outline=True, names=None):
     pal = sc.Palette()
     shots = {}
-    for name in TUFTS:
+    for name, cfg in TUFTS.items():
+        if names and name not in names:
+            continue
         r = dict(np.load(os.path.join(cache, f"{name}.npz")))
-        frames = np.array([draw_frame(pal, r, f, outline) for f in range(FRAMES)])
+        frames = np.array([draw_frame(pal, r, f, outline, cfg) for f in range(FRAMES)])
         folder = os.path.join(assets, name)
         sc.write_sheet(frames, os.path.join(folder, "sheet.png"), pal)
-        sc.write_profile(folder, kind="tuft", frameWidth=RES, frameHeight=RES, frames=FRAMES, fps=FPS,
-                         frameWorldSize=WORLD, radius=0.0, shadowRadius=0.0)
+        res = cfg.get("res", RES)
+        sc.write_profile(folder, kind="tuft", frameWidth=res, frameHeight=res, frames=FRAMES, fps=FPS,
+                         frameWorldSize=cfg.get("world", WORLD), radius=0.0, shadowRadius=0.0,
+                         **({"biomes": cfg["biomes"]} if "biomes" in cfg else {}),
+                         **({"bend": True} if cfg.get("height", 0) > 0.5 else {}))
         shots[name] = frames
         print(f"[tufts] wrote {folder}", flush=True)
-    if preview:
+    if preview and not names:
         os.makedirs(preview, exist_ok=True)
         previews(shots, preview)
+    elif preview:
+        os.makedirs(preview, exist_ok=True)
+        biome_preview(shots, preview)
+
+
+def biome_preview(shots, folder):
+    """biome_plants.png: the first frame of each plant drawn, side by side on
+    the ground, at the same pixel size."""
+    h = max(fr.shape[1] for fr in shots.values())
+    row = [np.concatenate([np.zeros((h - fr.shape[1],) + fr.shape[2:], np.uint8), fr[0]])
+           for fr in shots.values()]
+    sc.preview_strip(row, os.path.join(folder, "biome_plants.png"), scale=3, background=(59, 164, 64))
 
 
 def previews(shots, folder):
@@ -374,7 +471,9 @@ def main(argv):
         names = opts.get("only")
         passes(args[0], names.split(",") if names else None)
     else:
-        draw(args[0], args[1], opts.get("preview"), opts.get("outline", "1") != "0")
+        names = opts.get("only")
+        draw(args[0], args[1], opts.get("preview"), opts.get("outline", "1") != "0",
+             names.split(",") if names else None)
     return 0
 
 

@@ -17,6 +17,19 @@ game as one card facing the camera rather than a cross (see "facing" below).
     flat_rock    a low, wide slab of grey granite with      1.7 m wide, 0.42 m tall
                  moss over its top and a pebble at its foot
 
+The biomes' rocks (each profile.json lists its biomes):
+
+    snow_boulder     a grey boulder, snow lying on its top    mountains
+    river_stones     smooth blue-grey stones, a little moss  river, marsh
+    beach_rock       a weathered brown rock, weed on it      ocean
+    termite_mound    a tall lumpy cone of red-ochre earth    savannah
+    ash_spire        jagged black rock, cracked              waste
+    mossy_log        a fallen log, moss along its top        marsh, jungle, plains
+    crystal_cluster  six-sided crystals, blue to mint         crystal
+    crystal_spire    a tall violet-pink crystal and two more crystal
+    iridescent_rock  a rock shining violet, blue and mint,   crystal
+                     small crystals growing from it
+
 Two steps, like the chest's sprites, so the look can be changed without
 rendering again:
 
@@ -123,6 +136,55 @@ ROCKS = {
         seed=67, cuts=9, lumps=0.06, moss=0.45, lichen=4, cracks=0, radius=0.65, shadow=1.0, top=0.85,
         ramp=["#3e3631", "#5d5d62", "#909094", "#c2c4cd"], inner="#3e3631",
         stones=[(0.0, 0.0, 1.7, 1.3, 0.42), (-0.78, -0.42, 0.28, 0.24, 0.14)]),
+    # ------------------------------------------------------------ the biomes'
+    "snow_boulder": dict(
+        seed=71, cuts=12, lumps=0.07, moss=0.30, lichen=2, cracks=1, radius=0.6, shadow=0.95,
+        ramp=["#5d5d62", "#909094", "#b8c0c5", "#c2c4cd"], inner="#5d5d62",
+        moss_ramp=["#c2c4cd", "#f1f1f8"], moss_lip="#5f6977", biomes=["mountains"],
+        stones=[(0.0, 0.0, 1.3, 1.0, 0.95), (0.62, -0.25, 0.42, 0.36, 0.3)]),
+    "river_stones": dict(
+        seed=73, cuts=4, lumps=0.03, moss=0.75, lichen=0, cracks=0, radius=0.5, shadow=0.8,
+        ramp=["#324661", "#5f6977", "#909094", "#b8c0c5"], inner="#324661", biomes=["river", "marsh"],
+        stones=[(-0.32, 0.1, 0.62, 0.5, 0.34), (0.3, 0.05, 0.5, 0.42, 0.28), (0.0, -0.3, 0.34, 0.3, 0.18),
+                (0.6, -0.2, 0.26, 0.22, 0.13), (-0.66, -0.18, 0.24, 0.2, 0.12)]),
+    "beach_rock": dict(
+        seed=79, cuts=10, lumps=0.09, moss=0.62, lichen=4, cracks=1, radius=0.55, shadow=0.9,
+        ramp=["#41362f", "#665d56", "#a2846a", "#b8a28c"], inner="#41362f",
+        moss_ramp=["#036747", "#1a7961"], moss_lip="#011c10", biomes=["ocean"],
+        stones=[(0.0, 0.0, 1.25, 0.95, 0.75), (-0.6, -0.2, 0.4, 0.34, 0.24)]),
+    "termite_mound": dict(
+        seed=83, cuts=6, lumps=0.22, moss=None, lichen=0, cracks=0, radius=0.45, shadow=0.8,
+        ramp=["#7c3c24", "#ae783a", "#d6925a", "#e0be8f"], inner="#7c3c24", biomes=["savannah"],
+        stones=[(0.0, 0.0, 0.8, 0.75, 1.75), (0.36, -0.12, 0.45, 0.4, 0.95), (-0.34, 0.06, 0.36, 0.34, 0.6)]),
+    "ash_spire": dict(
+        seed=89, cuts=15, lumps=0.05, moss=None, lichen=0, cracks=2, radius=0.45, shadow=0.8,
+        ramp=["#171618", "#41362f", "#5d5d62", "#909094"], inner="#130e0f", biomes=["waste"],
+        stones=[(0.0, 0.0, 0.62, 0.5, 1.7), (0.42, -0.2, 0.42, 0.36, 0.95), (-0.38, 0.1, 0.36, 0.3, 0.6)]),
+    "mossy_log": dict(
+        seed=97, cuts=0, lumps=0.0, moss=0.42, lichen=3, cracks=0, radius=0.35, shadow=0.9,
+        ramp=["#4d1b02", "#7c3c24", "#9d5e34", "#b56a40"], inner="#231101", biomes=["marsh", "jungle", "plains"],
+        stones=[], logs=[(0.0, 0.0, 1.9, 0.22, -0.02)]),
+    "crystal_cluster": dict(
+        seed=101, cuts=0, lumps=0.0, moss=None, lichen=0, cracks=0, radius=0.45, shadow=0.7,
+        ramp=["#3711a4", "#4b52f4", "#92b9ff", "#c3fec0"], inner="#1a024e", outline="#13112d", glint=True,
+        glow="#7FE8FF", biomes=["crystal"],
+        stones=[], crystals=[(0.0, 0.0, 0.16, 1.05, -6, 4), (0.25, -0.1, 0.12, 0.72, 22, -8),
+                             (-0.24, 0.05, 0.11, 0.62, -26, 6), (0.12, 0.18, 0.08, 0.45, 12, 30),
+                             (-0.1, -0.2, 0.08, 0.38, -14, -30), (0.42, 0.05, 0.07, 0.3, 40, 0)]),
+    "crystal_spire": dict(
+        seed=103, cuts=0, lumps=0.0, moss=None, lichen=0, cracks=0, radius=0.4, shadow=0.7,
+        ramp=["#4a0340", "#8f1f76", "#e750fb", "#f4affd"], inner="#27042a", outline="#260820", glint=True,
+        glow="#C890FF", biomes=["crystal"],
+        stones=[], crystals=[(0.0, 0.0, 0.2, 1.6, 3, -3), (-0.24, 0.04, 0.12, 0.7, -24, 4),
+                             (0.22, -0.06, 0.1, 0.55, 26, -6)]),
+    "iridescent_rock": dict(
+        seed=107, cuts=15, lumps=0.06, moss=None, lichen=0, cracks=0, radius=0.55, shadow=0.9,
+        ramp=["#13112d", "#3711a4", "#636092", "#948bd1"], inner="#13112d", outline="#13112d", glint=True,
+        crystal_ramp=["#4b52f4", "#5d86fa", "#92b9ff", "#c3fec0"], glow="#9CB8FF", biomes=["crystal"],
+        stones=[(0.0, 0.0, 1.2, 0.95, 0.75)],
+        crystals=[(0.18, 0.0, 0.11, 0.72, 16, 0), (-0.14, 0.05, 0.09, 0.58, -22, 8),
+                  (0.02, -0.14, 0.08, 0.5, 4, -26), (0.38, -0.05, 0.07, 0.4, 38, -6)],
+        crystal_base=0.38),
 }
 
 
@@ -192,6 +254,61 @@ def stone(rng, x, y, wx, wy, h, cuts, lumps, top=None):
     return v, f
 
 
+def crystal(x, y, r, h, tilt_x, tilt_y, base=0.0, sides=6):
+    """A crystal: a `sides`-sided prism `r` across and `h` long, ending in a
+    point, tilted `tilt_x` degrees towards +x and `tilt_y` towards +y, its
+    foot sunk below `base` (metres up)."""
+    ring = [np.array([math.cos(2 * math.pi * (k + 0.5) / sides), math.sin(2 * math.pi * (k + 0.5) / sides), 0.0])
+            for k in range(sides)]
+    tip_len = r * 1.8
+    body = max(h - tip_len, r)
+    pts = [p * r + [0, 0, -0.25] for p in ring] + [p * r + [0, 0, body] for p in ring] + [np.array([0, 0, h])]
+    v = np.array(pts)
+    f = []
+    for k in range(sides):
+        k2 = (k + 1) % sides
+        f += [(k, k2, sides + k2), (k, sides + k2, sides + k)]          # the side
+        f += [(sides + k, sides + k2, 2 * sides)]                         # the point
+    ax, ay = math.radians(tilt_x), math.radians(tilt_y)
+    rx = np.array([[math.cos(ax), 0, math.sin(ax)], [0, 1, 0], [-math.sin(ax), 0, math.cos(ax)]])
+    ry = np.array([[1, 0, 0], [0, math.cos(ay), -math.sin(ay)], [0, math.sin(ay), math.cos(ay)]])
+    v = v @ (ry @ rx).T + np.array([x, y, base])
+    return v, np.array(f)
+
+
+def log_mesh(x, y, length, radius, droop):
+    """A fallen log lying along x: a tube with its ends cut flat, the bark
+    lumpy, sunk a little into the ground."""
+    n_around, n_along = 18, 16
+    v, f = [], []
+    for j in range(n_along + 1):
+        u = j / n_along
+        cx = x - length / 2 + length * u
+        rr = radius * (1 + 0.12 * math.sin(u * 9.0) + 0.08 * (1 - u))
+        cz = rr * 0.82 + droop * math.sin(math.pi * u)
+        for i in range(n_around):
+            a = 2 * math.pi * i / n_around
+            bump = 1 + 0.06 * math.sin(a * 5 + u * 13)
+            v.append((cx, y + math.cos(a) * rr * bump, cz + math.sin(a) * rr * bump))
+    for j in range(n_along):
+        for i in range(n_around):
+            i2 = (i + 1) % n_around
+            a, b, c, d = j * n_around + i, j * n_around + i2, (j + 1) * n_around + i2, (j + 1) * n_around + i
+            f += [(a, b, c), (a, c, d)]
+    # the ends
+    for j, flip in ((0, True), (n_along, False)):
+        cx = x - length / 2 + length * j / n_along
+        v.append((cx, y, float(np.mean([v[j * n_around + i][2] for i in range(n_around)]))))
+        c = len(v) - 1
+        for i in range(n_around):
+            i2 = (i + 1) % n_around
+            tri = (c, j * n_around + i2, j * n_around + i)
+            f.append(tri[::-1] if not flip else tri)
+    v = np.array(v, np.float64)
+    v[:, 2] = np.maximum(v[:, 2], 0.0)
+    return v, np.array(f)
+
+
 def corner_normals(v, f, crease_deg=30.0):
     """Unwelded triangles and a shading normal for each corner: the faces
     round its vertex within `crease_deg` of its own face, area-weighted - so
@@ -224,10 +341,17 @@ def build_rock(cfg):
     rng = np.random.default_rng(cfg["seed"])
     V, F, P, T, N = [], [], [], [], []
     off = 0
+    meshes = []
     for i, (x, y, wx, wy, h) in enumerate(cfg["stones"]):
-        v, f = stone(rng, x, y, wx, wy, h, cfg["cuts"], cfg["lumps"], cfg.get("top") if i == 0 else None)
+        meshes.append(stone(rng, x, y, wx, wy, h, cfg["cuts"], cfg["lumps"], cfg.get("top") if i == 0 else None)
+                      + (30.0,))
+    for (x, y, length, radius, droop) in cfg.get("logs", []):
+        meshes.append(log_mesh(x, y, length, radius, droop) + (40.0,))
+    for (x, y, r, h, tx, ty) in cfg.get("crystals", []):
+        meshes.append(crystal(x, y, r, h, tx, ty, base=cfg.get("crystal_base", 0.0)) + (20.0,))
+    for i, (v, f, crease) in enumerate(meshes):
         tex = 0.5 + 0.5 * np.tanh(1.4 * waves(rng, v, 6, 0.32))
-        verts, faces, nrm = corner_normals(v, f)
+        verts, faces, nrm = corner_normals(v, f, crease)
         V.append(verts)
         F.append(faces + off)
         P.append(np.full(len(faces), i + 1))
@@ -298,6 +422,11 @@ def draw_rock(pal, r, cfg):
     s = 0.85 * d + 0.9 * (ao - 1.0)
     band = np.digitize(s, [-0.30, 0.22, 0.50])
     rgb = stone[band]
+    if cfg.get("crystal_ramp"):
+        # the crystals growing out of a rock in colours of their own
+        first = len(cfg["stones"]) + len(cfg.get("logs", [])) + 1
+        cr = part >= first
+        rgb[cr] = pal.ramp(cfg["crystal_ramp"])[band[cr]]
     rgb = sc.remove_lone_pixels(rgb, covered)
     key = np.zeros(part.shape, np.int64)                  # each pixel's band, after the clean-up
     for i, col in enumerate(stone):
@@ -339,11 +468,11 @@ def draw_rock(pal, r, cfg):
         # tufts in the moss: a scatter of shaded pixels in the lit part
         tuft = moss & (mb == 1) & (rng.uniform(size=moss.shape) < 0.12)
         mb = np.where(tuft, 0, mb)
-        rgb[moss] = pal.ramp(MOSS)[mb[moss]]
+        rgb[moss] = pal.ramp(cfg.get("moss_ramp", MOSS))[mb[moss]]
         # a dark lip of shadow under the moss's lower edge
         above = sc.neighbours(moss, False)[0]                 # the pixel above is moss
         lip = covered & ~moss & above
-        rgb[lip] = pal.ramp([MOSS_LIP])[0]
+        rgb[lip] = pal.ramp([cfg.get("moss_lip", MOSS_LIP)])[0]
 
     # lichen: a few small ochre crusts on the stone
     lich = pal.ramp(LICHEN)
@@ -391,21 +520,29 @@ def draw_rock(pal, r, cfg):
     # lines: the silhouette, and the front edge of a stone standing before another
     front = sc.depth_edges(part, depth, 0.10) & ~sc.silhouette(covered)
     rgb[front] = pal.ramp([cfg.get("inner", INNER)])[0]
-    rgb[sc.silhouette(covered)] = pal.ramp([OUTLINE])[0]
+    if cfg.get("glint"):
+        # a white glint on the brightest facets' upper-left corners
+        bright = covered & (d > 0.72) & ~sc.silhouette(covered)
+        corner = bright & ~sc.neighbours(bright, False)[0] & ~sc.neighbours(bright, False)[2]
+        rgb[corner] = pal.ramp(["#ffffff"])[0]
+    rgb[sc.silhouette(covered)] = pal.ramp([cfg.get("outline", OUTLINE)])[0]
     return sc.to_rgba(rgb, covered)
 
 
-def draw(cache, assets, preview=None):
+def draw(cache, assets, preview=None, names=None):
     pal = sc.Palette()
     shots = {}
     for name, cfg in ROCKS.items():
+        if names and name not in names:
+            continue
         r = dict(np.load(os.path.join(cache, f"{name}.npz")))
         fr = draw_rock(pal, r, cfg)
         folder = os.path.join(assets, name)
         sc.write_sheet(fr[None], os.path.join(folder, "sheet.png"), pal)
         sc.write_profile(folder, kind="rock", frameWidth=RES, frameHeight=RES, frames=1, fps=1,
                          frameWorldSize=WORLD, radius=cfg["radius"], shadowRadius=cfg["shadow"],
-                         facing="camera")
+                         facing="camera", **({"biomes": cfg["biomes"]} if "biomes" in cfg else {}),
+                         **({"glow": cfg["glow"]} if "glow" in cfg else {}))
         cov = fr[..., 3] > 0
         cols = np.nonzero(cov.any(axis=0))[0]
         rows = np.nonzero(cov.any(axis=1))[0]
@@ -416,8 +553,9 @@ def draw(cache, assets, preview=None):
         os.makedirs(preview, exist_ok=True)
         # side by side, the empty sky above them cropped off (the standing
         # stone is the tallest, at 1.5 m: 80 of the frame's 128 pixels)
-        frames = [shots[nm][RES // 3:] for nm in ROCKS]
-        sc.preview_strip(np.array(frames), os.path.join(preview, "rocks.png"), scale=2,
+        frames = [shots[nm][RES // 3:] for nm in ROCKS if nm in shots]
+        sc.preview_strip(np.array(frames), os.path.join(preview, "rocks.png" if not names else "biome_rocks.png"),
+                         scale=2,
                          background=(59, 164, 64))
 
 
@@ -433,7 +571,8 @@ def main(argv):
         names = opts.get("only")
         passes(args[0], names.split(",") if names else None)
     else:
-        draw(args[0], args[1], opts.get("preview"))
+        names = opts.get("only")
+        draw(args[0], args[1], opts.get("preview"), names.split(",") if names else None)
     return 0
 
 
