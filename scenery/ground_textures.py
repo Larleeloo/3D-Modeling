@@ -1,5 +1,5 @@
 """
-More ground for Larson's Game, beside the grass: four 512 x 512 pixel-art
+More ground for Larson's Game, beside the grass: twelve 512 x 512 pixel-art
 tiles that repeat without a seam, drawn here with numpy in the game's
 128-colour palette, the same size and scale as grass_ground.py's grass (a
 tile 9.6 m across, a texel 1.875 cm - a pixel of the characters' sprites).
@@ -21,6 +21,19 @@ the game's assets/scenery/README.md):
     meadow.png         a flowering meadow: the grass of grass.png (same seed,
                        same greens, so the two meet without a line) thick
                        with clover and white, yellow, lilac and pink flowers
+
+and the biomes' (the game's world/Biome paints them):
+
+    sand.png           the shore: pale sand, wind ripples, shells, pebbles
+    mud.png            the marsh: dark wet mud, puddles, slime, bird tracks
+    snow.png           the mountains' snow: drifts, blue hollows, sparkle
+    stone.png          bare mountain rock: slabs, cracks, scree, lichen
+    jungle_floor.png   black loam, big fallen leaves, roots, seedlings
+    dry_grass.png      the savannah: golden straw blades, red earth showing
+    ash.png            the waste: grey ash in drifts, a few cracks, cinders,
+                       charred twigs, a bleached bone
+    crystal.png        the crystal biome: violet stone whose grain shifts
+                       through blue, mint and rose, crystal shards
 
 The game blends them into the grass by area - a path is drawn with dirt, a
 grove stands on forest floor, a rock bed on gravel - with ragged, pixel-hard
@@ -254,6 +267,357 @@ def meadow(rng, pal, seed):
     return canvas
 
 
+# ================================================================== the biomes' ground
+#
+# Eight more tiles, one (or two) for each of the game's biomes: the beach's
+# and the dunes' sand, the marsh's mud, the mountains' snow and bare stone,
+# the jungle's floor, the savannah's dry grass, the waste's ash and the
+# crystal biome's iridescent ground.
+
+def specks(canvas, rng, count, colour, lit=None, where=None):
+    """Single dark pixels with a lit one on their upper left (grain)."""
+    for _ in range(count):
+        x, y = rng.integers(N), rng.integers(N)
+        if where is not None and not where[y, x]:
+            continue
+        paint(canvas, x, y, colour)
+        if lit is not None:
+            paint(canvas, x - 1, y - 1, lit)
+
+
+def sand(rng, pal):
+    """Beach sand: pale and warm, the wind's ripples across it in soft
+    lines, a damper patch here and there, shells and a few pebbles."""
+    pale, base, damp, lit, ripple = cols(pal, "#feedc7", "#e0be8f", "#bea777", "#fff0db", "#b8a28c")
+    n = patches(rng, 22, 8)
+    canvas = np.where((n < -0.35)[..., None], damp, np.where((n > 0.35)[..., None], pale, base)).astype(np.float64)
+    # ripples: wavy lines running across the tile (they wrap, so whole waves)
+    yy, xx = np.mgrid[0:N, 0:N]
+    wob = 6 * gg.periodic_noise(rng, N, 18)
+    phase = (yy + wob + 3 * np.sin(2 * math.pi * xx / N * 3)) / 11.0
+    broken = gg.periodic_noise(rng, N, 5) > -0.15
+    line = (np.abs(phase - np.round(phase)) < 0.05) & broken & (n > -0.35)
+    canvas[line] = ripple
+    canvas[np.roll(line, -1, 0) & ~line & (n < 0.35)] = pale
+    specks(canvas, rng, 7000, ripple, None)
+    specks(canvas, rng, 3000, pale, None)
+    # shells: little pink and white fans
+    for _ in range(70):
+        x, y = rng.integers(N), rng.integers(N)
+        c, l, d = cols(pal, *[("#ffbdc3", "#fff0db", "#b56a40"), ("#fff0db", "#ffffff", "#b8a28c"),
+                              ("#ff9c8a", "#ffd7b5", "#b56a40")][rng.integers(3)])
+        blob(canvas, x, y, rng.uniform(1.2, 2.0), rng.uniform(1.0, 1.4), rng.uniform(0, math.pi), c, l, d)
+        paint(canvas, x + 1, y + 2, ripple)
+    hi, mid, dark, _ = cols(pal, *gg.PEBBLE)
+    for _ in range(60):
+        x, y = rng.integers(N), rng.integers(N)
+        blob(canvas, x, y, rng.uniform(0.8, 1.6), rng.uniform(0.7, 1.2), rng.uniform(0, math.pi), mid, hi, dark)
+    return canvas
+
+
+def mud(rng, pal):
+    """The marsh's wet mud: dark, puddles shining with the sky in the
+    hollows, green slime round them, reed stubble and footprints of birds."""
+    dark, wet, drier, lit = cols(pal, "#41362f", "#3e3631", "#64412b", "#80562f")
+    n = patches(rng, 18, 6)
+    canvas = np.where((n > 0.15)[..., None], drier, dark).astype(np.float64)
+    specks(canvas, rng, 9000, wet, lit, where=n > 0.15)
+    specks(canvas, rng, 6000, cols(pal, "#231c18")[0], None, where=n <= 0.15)
+    # puddles: the sky in them, a dark rim, a slimy green edge
+    pud = patches(rng, 14, 4) > 0.42
+    edge = pud & ~(np.roll(pud, 1, 0) & np.roll(pud, -1, 0) & np.roll(pud, 1, 1) & np.roll(pud, -1, 1))
+    sky, sky_lit, rim = cols(pal, "#5f6977", "#909094", "#231c18")
+    canvas[pud] = sky
+    shine = pud & (gg.periodic_noise(rng, N, 3) > 0.45)
+    canvas[shine] = sky_lit
+    canvas[edge] = rim
+    slime = (np.roll(pud, 2, 0) | np.roll(pud, -2, 1) | np.roll(pud, 2, 1)) & ~pud & ~edge
+    g1, g2 = cols(pal, "#213623", "#355316")
+    canvas[slime & (gg.periodic_noise(rng, N, 2) > 0.0)] = g1
+    canvas[slime & (gg.periodic_noise(rng, N, 2) > 0.5)] = g2
+    # reed stubble: short pale stalks, broken off
+    st, st_lit = cols(pal, "#98774a", "#bea777")
+    for _ in range(260):
+        x, y = rng.integers(N), rng.integers(N)
+        if pud[y % N, x % N]:
+            continue
+        for t in range(rng.integers(2, 4)):
+            paint(canvas, x + t, y - t, st)
+        paint(canvas, x - 1, y, st_lit)
+    # birds' footprints
+    fp = cols(pal, "#231c18")[0]
+    for _ in range(30):
+        x, y = rng.integers(N), rng.integers(N)
+        for k in range(4):
+            px, py = x + k * 5, y + (k % 2) * 3
+            for dx, dy in ((0, 0), (-1, -1), (1, -1), (0, -2)):
+                paint(canvas, px + dx, py + dy, fp)
+    return canvas
+
+
+def snow(rng, pal):
+    """Snow: white, blue-grey in its hollows, wind-carved drifts, sparkle,
+    and a stone or a sprig of heather poking through."""
+    white, shade, deep, glint = cols(pal, "#f1f1f8", "#c2c4cd", "#b8c0c5", "#ffffff")
+    n = patches(rng, 24, 8)
+    canvas = np.where((n < -0.25)[..., None], shade, white).astype(np.float64)
+    canvas[n < -0.55] = deep
+    # drift lines: the lee side of each drift a band of shade
+    yy, xx = np.mgrid[0:N, 0:N]
+    wob = 8 * gg.periodic_noise(rng, N, 30)
+    phase = (xx + yy * 0.3 + wob) / 26.0
+    lee = ((phase - np.floor(phase)) < 0.07) & (gg.periodic_noise(rng, N, 7) > 0.05)
+    canvas[lee & (n > -0.25)] = shade
+    specks(canvas, rng, 2500, glint, None, where=n > -0.25)
+    specks(canvas, rng, 2500, shade, None, where=n > -0.1)
+    stone = cols(pal, "#909094", "#c2c4cd", "#5d5d62")
+    for _ in range(40):
+        x, y = rng.integers(N), rng.integers(N)
+        blob(canvas, x, y, rng.uniform(1.2, 2.6), rng.uniform(0.8, 1.6), rng.uniform(0, math.pi), *stone)
+        paint(canvas, x + 1, y + 2, deep)
+    h1, h2 = cols(pal, "#571a34", "#832852")
+    for _ in range(18):
+        x, y = rng.integers(N), rng.integers(N)
+        for dx, dy in ((0, 0), (-1, -1), (1, -1), (0, -2), (-2, -2), (2, -1)):
+            paint(canvas, x + dx, y + dy, h1 if (dx + dy) % 2 else h2)
+    return canvas
+
+
+def stone(rng, pal):
+    """Bare mountain rock: grey slabs split by dark cracks, each slab lit on
+    its upper left edge, scree in the gaps, lichen on a few."""
+    mid, lit, dark, crack = cols(pal, "#909094", "#c2c4cd", "#5d5d62", "#171618")
+    canvas = np.zeros((N, N, 3)) + mid
+    # slabs: a Voronoi of jittered points, each slab its own tone
+    k = 15
+    pts = []
+    for gy in range(k):
+        for gx in range(k):
+            pts.append(((gx + rng.uniform(0.15, 0.85)) * N / k, (gy + rng.uniform(0.15, 0.85)) * N / k))
+    pts = np.array(pts)
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float64)
+    wob = 4 * gg.periodic_noise(rng, N, 6)
+    best = np.full((N, N), np.inf)
+    second = np.full((N, N), np.inf)
+    owner = np.zeros((N, N), np.int64)
+    owner2 = np.zeros((N, N), np.int64)
+    for i, (px, py) in enumerate(pts):
+        dx = (xx - px + N / 2) % N - N / 2
+        dy = (yy - py + N / 2) % N - N / 2
+        d = np.sqrt(dx * dx * 0.55 + dy * dy * 1.6) + wob        # stretched: the rock's bedding runs across
+        closer = d < best
+        between = ~closer & (d < second)
+        second = np.where(closer, best, np.where(between, d, second))
+        owner2 = np.where(closer, owner, np.where(between, i, owner2))
+        owner = np.where(closer, i, owner)
+        best = np.where(closer, d, best)
+    # the rock's tone wanders smoothly over it, a little different slab to slab
+    tones = cols(pal, "#5f6977", "#909094", "#918780", "#b8c0c5")
+    shade_n = patches(rng, 26, 9) + 0.25 * (np.array([hash((i * 7) % 13) % 5 for i in range(len(pts))]) / 4.0
+                                             - 0.5)[owner]
+    canvas = np.array(tones)[np.digitize(shade_n, [-0.45, 0.1, 0.5])].astype(np.float64)
+    # a crack only along some of the slabs' borders, so the rock reads as one
+    # mass split here and there, not paving
+    pair = (np.minimum(owner, owner2) * 7919 + np.maximum(owner, owner2) * 104729) % 1000 / 1000.0
+    gap = ((second - best) < 1.4) & (pair < 0.55)
+    canvas[gap] = crack
+    canvas[np.roll(gap, 1, 0) & np.roll(gap, 1, 1) & ~gap] = lit
+    canvas[np.roll(gap, -1, 0) & ~gap] = dark
+    specks(canvas, rng, 3500, dark, None, where=~gap)
+    specks(canvas, rng, 1500, lit, None, where=~gap)
+    grain = gg.periodic_noise(rng, N, 3) > 0.55
+    canvas[grain & ~gap] = dark
+    # lichen
+    l1, l2 = cols(pal, "#bea777", "#7ea644")
+    lich = patches(rng, 8, 3) > 0.62
+    canvas[lich & ~gap] = l1
+    canvas[lich & ~gap & (gg.periodic_noise(rng, N, 2) > 0.3)] = l2
+    return canvas
+
+
+def jungle_floor(rng, pal):
+    """The jungle's floor: black-brown loam, big glossy fallen leaves, roots
+    snaking over it, seedlings and moss."""
+    soil, soil2, deep = cols(pal, "#231101", "#4e2507", "#020100")
+    n = patches(rng, 16, 5)
+    canvas = np.where((n > 0.0)[..., None], soil2, soil).astype(np.float64)
+    specks(canvas, rng, 7000, deep, None)
+    moss, moss_lit = cols(pal, "#01412b", "#036747")
+    canvas[patches(rng, 12, 4) > 0.45] = moss
+    canvas[patches(rng, 12, 4) > 0.62] = moss_lit
+    # roots: thick wandering lines, lit along their upper edge
+    root, root_lit, root_dark = cols(pal, "#64412b", "#98774a", "#231101")
+    for _ in range(14):
+        x, y = rng.uniform(0, N, 2)
+        a = rng.uniform(0, 2 * math.pi)
+        w = rng.uniform(1.2, 2.4)
+        for _ in range(rng.integers(40, 110)):
+            blob(canvas, x, y, w, w, 0, root, None, None)
+            paint(canvas, x - w * 0.7, y - w * 0.7, root_lit)
+            paint(canvas, x + w * 0.7, y + w * 0.9, root_dark)
+            a += rng.uniform(-0.25, 0.25)
+            x, y = x + math.cos(a), y + math.sin(a)
+            w = max(0.8, w * 0.995)
+    # big leaves: dark glossy greens and a few yellowed, a pale midrib
+    kinds = [cols(pal, "#017647", "#0d9e44", "#01412b"), cols(pal, "#036747", "#2f9c75", "#011c10"),
+             cols(pal, "#355316", "#7ea644", "#151506"), cols(pal, "#9a5e00", "#d18806", "#4d1b02")]
+    rib = cols(pal, "#8edb7a")[0]
+    for _ in range(900):
+        c, l, d = kinds[rng.choice(4, p=[0.35, 0.3, 0.2, 0.15])]
+        x, y = rng.uniform(0, N, 2)
+        a = rng.uniform(0, math.pi)
+        L, W = rng.uniform(3.5, 6.5), rng.uniform(1.6, 2.6)
+        blob(canvas, x, y, L, W, a, c, l, d)
+        for t in np.linspace(-L * 0.8, L * 0.8, int(L * 1.6)):
+            paint(canvas, x + t * math.cos(a), y + t * math.sin(a), rib if rng.uniform() < 0.5 else l)
+    # seedlings
+    g1, g2 = cols(pal, "#0d9e44", "#75f676")
+    for _ in range(90):
+        x, y = rng.integers(N), rng.integers(N)
+        for dx, dy in ((0, 0), (-1, -1), (1, -1), (-2, -1), (2, -1)):
+            paint(canvas, x + dx, y + dy, g1)
+        paint(canvas, x - 2, y - 2, g2)
+    return canvas
+
+
+def dry_grass(rng, pal):
+    """The savannah's grass, dried to gold: thick straw blades in golden,
+    tawny and pale patches, darker stems between, bare red earth showing in
+    a few worn spots, a green clump or two where there is water."""
+    gold, tawny, olive, lit, pale, dark = cols(pal, "#b98043", "#ae783a", "#98774a", "#edb251", "#f9c36d",
+                                               "#80562f")
+    n = patches(rng, 22, 8)
+    tone = np.where(n > 0.3, 0, np.where(n < -0.3, 2, 1))       # 0 gold, 1 tawny, 2 olive
+    canvas = np.array([gold, tawny, olive])[tone].astype(np.float64)
+    earth = patches(rng, 14, 5) > 0.62
+    e1, e2 = cols(pal, "#b56a40", "#d6925a")
+    canvas[earth] = e1
+    canvas[earth & (gg.periodic_noise(rng, N, 2) > 0.3)] = e2
+    # blades: short strokes leaning every way (it is seen from above), a lit
+    # tip on most, so the patches read as a thick dry sward
+    for _ in range(16000):
+        cx, cy = rng.integers(N), rng.integers(N)
+        if earth[cy, cx] and rng.uniform() < 0.85:
+            continue
+        a = rng.uniform(0, 2 * math.pi)
+        L = rng.integers(3, 7)
+        t = tone[cy, cx]
+        body = (dark, dark, dark)[t] if rng.uniform() < 0.35 else (lit, gold, tawny)[t]
+        tip = (pale, lit, gold)[t]
+        for k in range(L):
+            paint(canvas, cx + k * math.cos(a), cy + k * math.sin(a), body if k < L - 1 else tip)
+    g1, g2 = cols(pal, "#355316", "#7ea644")
+    for _ in range(30):
+        x, y = rng.integers(N), rng.integers(N)
+        for dx, dy in ((-1, -1), (0, 0), (1, -1), (0, -1), (-2, -2), (2, -2)):
+            paint(canvas, x + dx, y + dy, g1)
+        paint(canvas, x - 1, y - 2, g2)
+    specks(canvas, rng, 2000, dark, None, where=earth)
+    return canvas
+
+
+def ash(rng, pal):
+    """The waste: grey ash over cracked, scorched earth, the cracks black,
+    cinders, charred twigs and a bleached bone or two."""
+    ash_c, ash_dark, ash_lit, earth, pale = cols(pal, "#918780", "#665d56", "#b8c0c5", "#41362f", "#c2c4cd")
+    n = patches(rng, 20, 6)
+    canvas = np.where((n > 0.15)[..., None], ash_lit, np.where((n < -0.4)[..., None], earth, ash_c)).astype(
+        np.float64)
+    # drifts of finer, paler ash, combed by the wind
+    drift = patches(rng, 9, 3) > 0.45
+    canvas[drift] = pale
+    specks(canvas, rng, 9000, ash_dark, ash_lit)
+    # the cracked crust: a Voronoi of plates, black between them
+    k = 12
+    pts = np.array([((gx + rng.uniform(0.1, 0.9)) * N / k, (gy + rng.uniform(0.1, 0.9)) * N / k)
+                    for gy in range(k) for gx in range(k)])
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float64)
+    best = np.full((N, N), np.inf)
+    second = np.full((N, N), np.inf)
+    for px, py in pts:
+        dx = (xx - px + N / 2) % N - N / 2
+        dy = (yy - py + N / 2) % N - N / 2
+        d = np.sqrt(dx * dx + dy * dy)
+        closer = d < best
+        second = np.where(closer, best, np.minimum(second, d))
+        best = np.where(closer, d, best)
+    crack_c, lip = cols(pal, "#171618", "#b8c0c5")
+    gap = ((second - best) < 1.0) & (patches(rng, 10, 4) > 0.05) & ~drift
+    canvas[gap] = crack_c
+    edge = cols(pal, "#665d56")[0]
+    canvas[(np.roll(gap, 1, 0) | np.roll(gap, -1, 1)) & ~gap & ~drift] = edge
+    # cinders: a few still glowing
+    c1, c2 = cols(pal, "#601b17", "#d9740d")
+    for _ in range(120):
+        x, y = rng.integers(N), rng.integers(N)
+        paint(canvas, x, y, c1)
+        if rng.uniform() < 0.25:
+            paint(canvas, x, y, c2)
+    # charred twigs
+    tw = cols(pal, "#130e0f")[0]
+    for _ in range(70):
+        x, y = rng.uniform(0, N, 2)
+        a = rng.uniform(0, math.pi)
+        for t in range(rng.integers(4, 10)):
+            paint(canvas, x + t * math.cos(a), y + t * math.sin(a), tw)
+    # bones
+    b, bl, bd = cols(pal, "#e0be8f", "#fff0db", "#a2846a")
+    for _ in range(14):
+        x, y = rng.uniform(0, N, 2)
+        a = rng.uniform(0, math.pi)
+        L = rng.integers(5, 9)
+        for t in range(L):
+            paint(canvas, x + t * math.cos(a), y + t * math.sin(a), b)
+            paint(canvas, x + t * math.cos(a) - 1, y + t * math.sin(a) - 1, bl)
+        for e in (0, L - 1):
+            blob(canvas, x + e * math.cos(a), y + e * math.sin(a), 1.4, 1.4, 0, b, bl, bd)
+    return canvas
+
+
+def crystal(rng, pal):
+    """The crystal biome's ground: pale violet stone, its grain shifting
+    through blue, mint and rose like the inside of a shell, crystal shards
+    growing out of it, each with a white glint."""
+    base, lit, dark, line = cols(pal, "#948bd1", "#d1b2f5", "#636092", "#13112d")
+    n = patches(rng, 24, 8)
+    canvas = np.where((n < -0.3)[..., None], dark, np.where((n > 0.4)[..., None], lit, base)).astype(np.float64)
+    # the sheen: thin bands along the contours of a slow field, cycling through
+    # the hues like the inside of a shell
+    field = gg.periodic_noise(rng, N, 36) + 0.35 * gg.periodic_noise(rng, N, 12)
+    sheen = cols(pal, "#92b9ff", "#c3fec0", "#f4affd", "#8995f6", "#e6ffce", "#e9d3ef")
+    level = field * 9.0
+    frac = level - np.floor(level)
+    band = (frac > 0.38) & (frac < 0.62) & (n > -0.3)
+    which = np.floor(level).astype(np.int64) % len(sheen)
+    canvas[band] = np.array(sheen)[which[band]]
+    specks(canvas, rng, 7000, dark, lit)
+    # veins: thin dark lines with a light lip
+    for _ in range(30):
+        x, y = rng.uniform(0, N, 2)
+        a = rng.uniform(0, 2 * math.pi)
+        for _ in range(rng.integers(10, 30)):
+            paint(canvas, x, y, line)
+            paint(canvas, x - 1, y - 1, lit)
+            a += rng.uniform(-0.5, 0.5)
+            x, y = x + math.cos(a), y + math.sin(a)
+    # shards: little faceted crystals, each a light and a dark face and a glint
+    kinds = [cols(pal, "#92b9ff", "#e6ffce", "#4b52f4"), cols(pal, "#f4affd", "#ffffff", "#b722e7"),
+             cols(pal, "#c3fec0", "#ffffff", "#2f9c75"), cols(pal, "#8995f6", "#e9d3ef", "#3711a4")]
+    glint = cols(pal, "#ffffff")[0]
+    for _ in range(320):
+        c, l, d = kinds[rng.integers(len(kinds))]
+        x, y = rng.integers(N), rng.integers(N)
+        s = rng.integers(2, 5)
+        for t in range(s):
+            for u in range(-t // 2, t // 2 + 1):
+                paint(canvas, x + u, y - s + t, l if u < 0 else c)
+        for u in range(-s // 2, s // 2 + 1):
+            paint(canvas, x + u, y, d)
+        paint(canvas, x - 1, y - s + 1, glint)
+        paint(canvas, x + s // 2 + 1, y, line)
+    return canvas
+
+
 # ================================================================== writing
 
 TILES = {
@@ -261,8 +625,17 @@ TILES = {
     "forest_floor": lambda rng, pal: forest_floor(rng, pal),
     "gravel": lambda rng, pal: gravel(rng, pal),
     "meadow": lambda rng, pal: meadow(rng, pal, 7),
+    "sand": sand,
+    "mud": mud,
+    "snow": snow,
+    "stone": stone,
+    "jungle_floor": jungle_floor,
+    "dry_grass": dry_grass,
+    "ash": ash,
+    "crystal": crystal,
 }
-SEEDS = {"dirt": 11, "forest_floor": 13, "gravel": 17, "meadow": 19}
+SEEDS = {"dirt": 11, "forest_floor": 13, "gravel": 17, "meadow": 19, "sand": 23, "mud": 29, "snow": 31,
+         "stone": 37, "jungle_floor": 41, "dry_grass": 43, "ash": 47, "crystal": 53}
 
 
 def make(name):

@@ -466,7 +466,7 @@ class Tree:
                 return cl.r * (0.9 + (lw * np.clip(D @ lobes.T, 0, None) ** 3).sum(-1))
 
             sq = np.array([1.0, 1.0, cl.sq])
-            n = int(self.LEAF_DENSITY * cl.r ** 2)
+            n = int(self.LEAF_DENSITY * cl.r ** 2 * getattr(cl, "fill", 1.0))
             D = unit(rng.normal(size=(n, 3)))
             rho = 1.0 - 0.32 * rng.uniform(0, 1, n) ** 2
             C = cl.c + (radius(D) * rho)[:, None] * D * sq

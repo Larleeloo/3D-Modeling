@@ -1242,10 +1242,32 @@ the characters and the chest.
 | `ground/grass.png` | 512 x 512 | the grass the floor is tiled with, 9.6 m a tile (the characters' pixel size), seamless |
 | `ground/dirt.png`, `forest_floor.png`, `gravel.png`, `meadow.png` | 512 x 512 | the same size and scale: a trodden earth path; fallen leaves, needles, twigs and moss; packed stones; the grass thick with flowers. The game lays them over the grass on its paths, under its groves, round its rock beds and in open patches |
 
+**The biomes'** (the game's nine biomes - plains, marsh, mountains, jungle,
+savannah, ocean shore, river, waste and crystal - each sprite's profile naming
+the biomes it grows in, `"biomes": [...]`; the crystals shine at night,
+`"glow": "#RRGGBB"`; tall grass bends as she walks through it, `"bend": true`):
+
+| Sprite | Frames | What it is |
+|---|---|---|
+| `willow_tree` | 48 of 128 x 128 | a weeping willow (marsh, river): a thick leaning trunk, eight limbs arching over under a low dome, long thin strands of narrow leaves hanging from them |
+| `palm_tree` | 48 of 128 x 160 | a coconut palm (shore, jungle): a ringed trunk curving up, twelve long fronds arching out and down |
+| `jungle_tree` | 48 of 128 x 192 | a jungle giant (jungle) 6.6 m tall: a straight trunk on buttress roots, an umbrella of dark leaves, lianas hanging |
+| `acacia_tree` | 48 of 160 x 128 (6 m across) | a savannah acacia: a short trunk forking into three leaning stems under flat tables of small leaves |
+| `dead_tree` | 48 of 128 x 160 | a dead tree (waste): a twisted grey trunk, bare crooked limbs, a few withered leaves |
+| `snowy_pine` | 48 of 128 x 160 | the pine with snow on its pads (mountains) |
+| `crystal_tree` | 48 of 128 x 160 | a birch of crystal (crystal): violet-white stems, a crown of blue crystal leaves, glowing at night |
+| `tall_grass_a`, `_b`, `reeds`, `fern`, `wildflowers` | 24 of 64 x 64 | tall meadow grass (bends), reeds with bulrush heads (bend; marsh, river), a fern (jungle, plains), wildflowers (plains, jungle, marsh) |
+| `dry_grass_tuft`, `tall_dry_grass`, `beach_grass`, `thorn_bush`, `crystal_grass` | 24 of 64 x 64 | the savannah's dry grass short and tall (bends), the shore's beach grass, the waste's black thorn bush, the crystal biome's crystal blades |
+| `snow_boulder`, `river_stones`, `beach_rock`, `termite_mound` | 1 of 128 x 128 | a boulder capped with snow, rounded stones in a bed, a pale weathered shore rock, a savannah termite mound |
+| `ash_spire`, `mossy_log` | 1 of 128 x 128 | a scorched spire of rock in the waste, a fallen log under moss (marsh, jungle, plains) |
+| `crystal_cluster`, `crystal_spire`, `iridescent_rock` | 1 of 128 x 128 | a cluster of cyan crystals, a tall violet spire, a dark rock shot through with blue crystal - all glowing at night |
+| `ground/sand.png`, `mud.png`, `snow.png`, `stone.png` | 512 x 512 | rippled sand with shells and pebbles; wet mud, puddles and footprints; snow drifts; bare cracked rock |
+| `ground/jungle_floor.png`, `dry_grass.png`, `ash.png`, `crystal.png` | 512 x 512 | dark soil under leaf litter and sprouts; golden dry grass over red earth; grey ash in drifts with cinders and charred twigs; iridescent crystal ground, its grain shifting through violet, blue, mint and rose |
+
 ![The oak's wind loop](scenery/previews/oak_tree.gif)
 ![The three tufts in the breeze](scenery/previews/grass_tufts.gif)
 
-![The four trees: oak, pine, birch, autumn](scenery/previews/trees.png)
+![The trees: oak, pine, birch, autumn, and the biomes' willow, palm, jungle giant, acacia, dead tree, snowy pine and crystal tree](scenery/previews/trees.png)
 
 ![The pine's wind loop](scenery/previews/pine_tree.gif)
 ![The birch's wind loop](scenery/previews/birch_tree.gif)
@@ -1253,7 +1275,11 @@ the characters and the chest.
 
 ![The rocks](scenery/previews/rocks.png)
 
-![The ground tiles: grass, dirt, forest floor, gravel, meadow](scenery/previews/ground_textures.png)
+![The biomes' rocks: snow boulder, river stones, beach rock, termite mound, ash spire, mossy log, crystal cluster, crystal spire, iridescent rock](scenery/previews/biome_rocks.png)
+
+![The biomes' plants: tall grass, reeds, fern, dry grass, tall dry grass, beach grass, thorn bush, crystal grass, wildflowers](scenery/previews/biome_plants.png)
+
+![The ground tiles: grass, dirt, forest floor, gravel, meadow, sand, mud, snow, stone, jungle floor, dry grass, ash, crystal](scenery/previews/ground_textures.png)
 
 ![The ground seen from the game's camera, with a 1.7 m pole](scenery/previews/grass_ground_45.png)
 
@@ -1265,8 +1291,8 @@ built by the scripts, so there are no `.blend` files), sharing
 /opt/bpy52/bin/python scenery/oak_tree_sprites.py passes /tmp/oak_cache        # Blender's Python module (pip install bpy)
 /opt/bpy52/bin/python scenery/oak_tree_sprites.py draw /tmp/oak_cache \
     /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
-# the same for grass_tuft_sprites.py and rock_sprites.py; tree_species.py does the pine, the birch
-# and the autumn tree, a folder of cache each (only=pine_tree,... for some of them)
+# the same for grass_tuft_sprites.py and rock_sprites.py; tree_species.py does the pine, the birch,
+# the autumn tree and the biomes' seven, a folder of cache each (only=pine_tree,... for some of them)
 python3 scenery/grass_ground.py /path/to/Larsons-Game/assets/scenery [seed=7] [preview=scenery/previews]
 python3 scenery/ground_textures.py /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
 ```
@@ -1274,8 +1300,10 @@ python3 scenery/ground_textures.py /path/to/Larsons-Game/assets/scenery [preview
 `tree_species.py` builds its trees on `oak_tree_sprites.py`'s: the same leaf
 clumps round hidden cores, the same wind rig and the same drawing, each
 species growing its own skeleton (the pine's whorls of needle pads, the
-birch's two stems and hanging clumps) and drawn with its own colours. All
-three trees render in about three minutes on four CPU cores.
+birch's two stems and hanging clumps, the willow's hanging strands - long thin
+clumps with as many leaves as their length needs -, the palm's fronds, the
+acacia's flat tables) and drawn with its own colours. The biomes' seven
+render in about seven minutes on four CPU cores.
 
 1. **Passes** (Blender): the model is built from numpy geometry and rendered
    from an orthographic camera looking level along +y, the frame's bottom
