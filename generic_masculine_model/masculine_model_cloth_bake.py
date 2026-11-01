@@ -75,6 +75,10 @@ GARMENTS = {
 }
 CAPE_PIN = (0.15, 0.50)      # the cape's pin weight at the hem .. just below the collar
 ORDER = ["Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"]
+# in the states played on the horse (masculine_model_states.MOUNTED) the garments that
+# hang - not the pants, held between him and the saddle - fall over it too
+MOUNT = "Horse_Mount"
+ON_MOUNT = ("Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape")
 # the sprites run in place, so nothing moves the air past the cape: a wind from
 # ahead does, as strong as the state is fast (and a breeze when standing), with
 # a little turbulence so it flutters; any other state (the conversation clips)
@@ -82,7 +86,9 @@ ORDER = ["Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"]
 CAPE_WIND = {"idle": 0.3, "walk": 0.8, "run": 1.5, "sprint": 2.0, "jump": 1.0, "attack": 0.6,
              # the dodges burst past a sprint; the same wind for both, so the
              # roll's first frames (the dash's) are the dash's to the cloth too
-             "dash": 2.4, "roll": 2.4}
+             "dash": 2.4, "roll": 2.4,
+             # on the horse: its walk, and its gallop
+             "ride": 0.8, "ride_run": 2.6}
 CAPE_WIND_NOISE = 0.3
 
 
@@ -529,6 +535,10 @@ def bake(name, state, cache_dir, blend_dir):
             # a garment already baked for this state collides through its cache
             set_cache(co, "//" + os.path.join(CACHE_DIR, f"{cn}_{state}.pc2").replace(os.sep, "/"))
         colliders.append((co, add_collision(co, 0.0025 if cn == BODY else 0.0015, cfg.get("friction", 0.8))))
+    mount = bpy.data.objects.get(MOUNT) if state in SA.ST.MOUNTED and name in ON_MOUNT else None
+    if mount is not None:
+        mount.hide_viewport = False
+        colliders.append((mount, add_collision(mount, 0.0025, cfg.get("friction", 0.8))))
     cl = add_cloth(ob, cfg, total)
     wind = add_wind(state) if cfg.get("wind") else None
     show_heavy(ob, False)
@@ -547,6 +557,8 @@ def bake(name, state, cache_dir, blend_dir):
         bpy.data.objects.remove(wind, do_unlink=True)
     for co, m in colliders:
         co.modifiers.remove(m)
+    if mount is not None:
+        mount.hide_viewport = True
     goal = []
     for f in range(1, total + 1):
         sc.frame_set(f)

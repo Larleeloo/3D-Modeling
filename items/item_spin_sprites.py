@@ -114,6 +114,9 @@ ITEMS = {
     "forage_sprig": dict(src="pickup", length=0.22, pose="upright", rotate=(0, 0, 0)),
     "forage_fruit": dict(src="pickup", length=0.16, pose="upright", rotate=(0, 0, 0)),
     "forage_bloom": dict(src="pickup", length=0.20, pose="upright", rotate=(0, 0, 0)),
+    # the saddle (the horse's, creatures/animals.py's horse_saddled), standing as it sits on a
+    # horse, turning about the vertical from every height
+    "saddle": dict(src="pickup", length=0.42, pose="level", rotate=(0, 0, 0)),
 }
 
 
@@ -703,9 +706,42 @@ def _build_bloom(spec):
     return _fit(_object("Bloom", parts, colours, smooth=("heart",)), spec)
 
 
+def _build_saddle(spec):
+    """The saddle off the horse: the same pad, seat, flaps and stirrups as
+    creatures/animals.py lays over the saddled horse's barrel (SaddledHorse),
+    the girth hanging loose and the stirrups run up their leathers, as a
+    saddle is put away."""
+    sys.path.insert(0, os.path.join(HERE, "..", "creatures"))
+    import animals as AN
+    h = AN.SaddledHorse()
+    y0, y1 = -0.30, 0.10
+
+    def seat_top(u, v):
+        mid = math.cos(math.pi * (v - 0.5)) ** 2
+        front = max(0.0, 1 - u / 0.22) ** 2
+        back = max(0.0, (u - 0.72) / 0.28) ** 2
+        return 0.035 + mid * (0.07 * front + 0.10 * back)
+    parts = [h.drape(-0.37, 0.17, -66, 66, 0.002, 0.016) + ("blanket",),
+             h.drape(y0, y1, -50, 50, 0.012, seat_top, nu=13, nv=13) + ("leather",),
+             h.drape(-0.22, 0.0, 46, 86, 0.016, 0.03, nu=6, nv=7) + ("leather",),
+             h.drape(-0.22, 0.0, -86, -46, 0.016, 0.03, nu=6, nv=7) + ("leather",)]
+    for s in (1, -1):
+        top = h.on(-0.11, s * math.radians(80), 0.03)
+        foot = top + np.array([s * 0.03, -0.01, -0.09])
+        v, f = _tube([top, foot], 0.011, 6)
+        parts.append((v, f, "leather"))
+        loop = [(foot[0], foot[1] + 0.045 * math.cos(t), foot[2] - 0.04 + 0.04 * math.sin(t))
+                for t in np.linspace(0, 2 * math.pi, 13)]
+        v, f = _tube(loop, 0.01, 6)
+        parts.append((v, f, "iron"))
+    parts = [(list(map(tuple, np.asarray(v, float))), f, m) for v, f, m in parts]
+    colours = {"blanket": (0.55, 0.06, 0.06), "leather": (0.28, 0.14, 0.05), "iron": (0.62, 0.62, 0.64)}
+    return _fit(_object("Saddle", parts, colours, smooth=("blanket", "leather", "iron")), spec)
+
+
 PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dye_bottle": _build_bottle,
            "forage_berries": _build_berries, "forage_sprig": _build_sprig, "forage_fruit": _build_fruit,
-           "forage_bloom": _build_bloom}
+           "forage_bloom": _build_bloom, "saddle": _build_saddle}
 
 
 def _box(c, size):
@@ -1071,6 +1107,13 @@ def _bloom_parts(L, C, h, x, y, z):
     return np.select([petals, heart], [0, 2], 1)
 
 
+def _saddle_parts(L, C, h, x, y, z):
+    # the red pad (the part the game keeps red), the brown leather, the grey iron
+    blanket = (C > 0.09) & ((h < 40) | (h > 330))
+    iron = (C < 0.03) & (L > 0.45)
+    return np.select([blanket, iron], [0, 2], 1)
+
+
 def _bottle_parts(L, C, h, x, y, z):
     # the red dye, the tan cork and cord, the pale glass
     liquid = C > 0.12
@@ -1098,6 +1141,7 @@ PARTS = {
     "forage_sprig": (["flower", "leaf", "stem"], _forage_parts, [1, 1, 1]),
     "forage_fruit": (["fruit", "leaf", "stem"], _forage_parts, [1, 1, 1]),
     "forage_bloom": (["petals", "stem", "heart"], _bloom_parts, [1, 1, 1]),
+    "saddle": (["blanket", "leather", "fittings"], _saddle_parts, [1, 2, 1]),
 }
 SHINY = {"blade", "fittings", "glass", "liquid", "fruit", "petals", "heart"}  # metal, crystal and glass: the parts with a glint
 GLINT = 0.9                        # how square to the light a shiny pixel faces for its glint

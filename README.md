@@ -1117,6 +1117,38 @@ $T/run_in_blender.sh $B feminine_model_ledge /tmp/ledge.log $PWD/$B
 WORK=$HOME/pixel_work $T/restart.sh states=ledge_up,ledge_down          # the cloth, then the pixel art
 ```
 
+### Riding (step 23)
+
+Sitting the saddled horse (`feminine_model_ride.py`, and
+`masculine_model_ride.py` on his rig), with empty hands on the reins:
+
+| State (frames) | |
+|---|---|
+| `ride` (24) | sitting the saddle, upright, the reins in both fists low over the withers, the feet in the stirrups with the heels down, the knees turned out round the barrel, the hips going with the horse's walk - one stride of its `walk` sheet (0.8 s); the game plays it at a stand (held) and a walk |
+| `ride_run` (18) | the gallop: up off the seat in the stirrups, leant forward over the neck, the hands pushed forward along it, the head up to look ahead - one stride of its `run` sheet (0.6 s), the hips rising and falling with it |
+
+The saddled horse is in the scene as `Horse_Mount` (from `mount`'s npz), its
+seat where her seat is, hidden except in these two states (`set_mount` in the
+sprites script, called from `set_state`). There it is held out in front of
+everything (`setup_visibility` adds it to the holdouts), so her far leg is
+cut where the barrel hides it, and the sprite the game draws over the
+horse's own is right from every view; and the cloth bake has it as a
+collider for the garments that hang there (`cloth_bake.ON_MOUNT`: the shirts,
+the laced dress, the cape), so a skirt falls over its sides and a cape over
+its rump - streaming back at the gallop. The hips are set so the seat is
+`SEAT_Z` up whatever the body's proportions, so one `SEAT_Z` serves both
+bodies; both fists are IK'd to the reins and both feet put on the stirrups'
+treads (the fists reach the reins to within 1.3 cm).
+
+```bash
+$T/run_in_blender.sh $B feminine_model_ride /tmp/ride.log $PWD/$B
+WORK=$HOME/pixel_work $T/restart.sh states=ride,ride_run          # the cloth, then the pixel art
+```
+
+The saddle the game's player carries is a turning item of its own
+(`items/item_spin_sprites.py`, `saddle`: the same tack, drawn off the horse;
+its blanket recoloured in the game).
+
 ## The treasure chest (`items/ornate_treasure_chest/`)
 
 An ornate treasure chest for Larson's Game, at the character's scale (1.1 m
@@ -1402,6 +1434,7 @@ x 3 camera heights), at the character's 1.875 cm a pixel.
 | Birds (`Bird`) | duck, goose, swan | `idle`, `walk` (a waddle), `swim` (the game sinks it to its waterline), `fly`, `attack` (neck out, wings arched up, hissing), `eat` |
 | Insects | butterfly, bee | `fly` |
 | Lizard | iguana | `idle` (the head bobbing), `walk` (the body swinging) |
+| Saddled (`SaddledHorse`) | horse_saddled | the horse's four, with its tack on: a red pad, the leather seat (pommel and cantle), the flaps, the girth, the stirrups on their leathers, the bridle and the reins - for the game to sit the rider on |
 
 ```bash
 /opt/bpy52/bin/python creatures/animals.py passes /tmp/anim_cache [only=horse,cow] [threads=4]
@@ -1424,6 +1457,26 @@ Notes for changing one:
 - The cache keeps a frame while the creature's `res`, `scale` and parts are
   the same, but not its meshes: after changing a mesh, delete
   `<cache>/<name>` before running `passes`.
+
+![The saddled horse](creatures/previews/horse_saddled.png)
+
+The saddled horse's tack is draped on its body: `SaddledHorse.surface` casts
+a ray up through its barrel, chest, rump and belly and takes the highest hit,
+so the pad and the flaps lie on it and the reins run from the bit, sagging,
+to the pommel, moving with the head frame by frame. `mount` writes what the
+rider needs:
+
+```bash
+python creatures/animals.py mount creatures/mount/horse_mount.npz /path/to/Larsons-Game/assets/sprites/objects
+```
+
+- `creatures/mount/horse_mount.npz`: the saddled horse standing, as one mesh
+  (the thin straps left out), its seat and its stirrups - the holdout and the
+  cloth's collider in the rider's scene ([Riding](#riding-step-23));
+- `horse_saddled/ride.json` beside its sheets: the seat standing, the
+  stirrups, and the seat's (y, z) in every frame of every state - the game
+  stands the rider's sprite there, `SEAT_Z` (0.92 m) below the seat, so she
+  rises and falls with its back.
 
 ## Buildings (`buildings/`)
 

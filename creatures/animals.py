@@ -18,10 +18,22 @@ camera heights), the object-sprite contract the critters use.
     insects        butterfly, bee: fly (drawn at game scale, several times
                    life, so they are seen at all)
     lizard         iguana: idle (the head bobbing), walk (the body swinging)
+    saddled        horse_saddled: the horse with its tack on - a red pad, the
+                   leather seat with its pommel and cantle, the flaps, the
+                   girth, the stirrups on their leathers, the bridle and the
+                   reins from the bit to the pommel - in the horse's states,
+                   for the game to sit the rider on
 
     /opt/bpy52/bin/python creatures/animals.py passes CACHE [only=horse,cow] [threads=4]
     /opt/bpy52/bin/python creatures/animals.py draw CACHE \\
         /path/to/Larsons-Game/assets/sprites/objects [preview=creatures/previews]
+    python creatures/animals.py mount creatures/mount/horse_mount.npz \\
+        /path/to/Larsons-Game/assets/sprites/objects
+
+`mount` writes the saddled horse standing as a mesh (the rider's scene holds
+it out: generic_feminine_model/feminine_model_ride.py) and, beside its sheets,
+ride.json: where the seat is standing and in each frame of each state, which
+the game sits the rider on.
 
 Each writes <name>/profile.json and <name>/body/<state>_<elev>_<dir>.png.
 Every animal faces -y (its front towards the "s" view's camera), +z up, its
