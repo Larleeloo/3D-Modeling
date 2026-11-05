@@ -6,6 +6,12 @@ frames (and 64-pixel ones for the dice):
     d20         the damage die that rolls over the player's head on every
                 swing: an icosahedron with its numbers, tumbling, then landing
                 on each of its twenty faces
+    d4 d6 d8    the other dice a weapon forged in Creative Mode can roll: a
+    d10 d12     tetrahedron, a cube, an octahedron, a pentagonal
+    dpct        trapezohedron (numbered 1 - 9 and 0 for ten), a dodecahedron,
+                and the percentile die (00, 10 ... 90) that is rolled with a
+                d10 for a d%: each, like the d20, tumbling and landing on
+                every face
     arrow       the bow's arrow and the crossbow's bolt, seen side on
     magic_bolt  the wand's and the staff's spell, a pulsing orb with a tail
     magic_burst where a spell lands
@@ -23,6 +29,11 @@ What it writes:
                                             first frame onto that face, its
                                             number upright toward the viewer
     combat/d20_px64/...                     the same, 64 pixels
+    combat/d4_px128/ d6_ d8_ d10_ d12_      the same for each die: land_NN its
+        (and _px64)                         face's value (the d10's land_10
+                                            shows its 0)
+    combat/dpct_px128/, dpct_px64/          the percentile die: land_00,
+                                            land_10 ... land_90
     combat/arrow/fly.png, combat/bolt/fly.png       1 frame, the head to the right
     combat/magic_bolt/fly.png               8 frames, loops: the head to the right
     combat/magic_burst/burst.png            8 frames, once
@@ -33,8 +44,8 @@ The die and the spell are drawn in fixed palette slots so the game colours
 them by swapping their palettes (the die by the weapon's rarity, its rim by
 the weapon's border; the spell blue or yellow):
 
-    d20         0 clear, 1 rim (outline), 2 shadow, 3 mid, 4 light,
-                5 highlight, 6 the numbers
+    dice        0 clear, 1 rim (outline), 2 shadow, 3 mid, 4 light,
+                5 highlight, 6 the numbers (every die alike)
     magic_*     0 clear, 1 dark edge, 2 outer glow (half clear), 3 glow,
                 4 bright, 5 the white-hot core
 
@@ -141,6 +152,10 @@ class D20:
     def face_of(self, number):
         return int(np.nonzero(self.number == number)[0][0])
 
+    def text(self, f):
+        """What face `f` reads."""
+        return str(int(self.number[f]))
+
     def resting(self, number):
         """The rotation that turns face `number` to the viewer (+z), its
         number upright (+y)."""
@@ -148,6 +163,139 @@ class D20:
         z, y = self.normal[f], self.up[f]
         x = np.cross(y, z)
         return np.stack([x, y, z])          # rows: where x, y, z go from
+
+
+class Solid:
+    """Any other die: a convex solid whose faces all stand as far from its
+    middle, given by their normals - its corners where three faces meet, its
+    numbers on its faces (each face's own text, opposite faces' values adding
+    up as on a real die) - with the same face, centre, up and resting pose
+    the d20 has, so it is drawn and turned the same way."""
+
+    def __init__(self, normals, texts, size=1.0, up="corner", tilt=(0.0, 0.0)):
+        n = np.array(normals, float)
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        verts = []
+        for i in range(len(n)):
+            for j in range(i + 1, len(n)):
+                for k in range(j + 1, len(n)):
+                    A = n[[i, j, k]]
+                    if abs(np.linalg.det(A)) < 1e-9:
+                        continue
+                    p = np.linalg.solve(A, np.ones(3))
+                    if (n @ p <= 1 + 1e-7).all() and not any(np.linalg.norm(p - q) < 1e-6 for q in verts):
+                        verts.append(p)
+        v = np.array(verts)
+        k = size / np.max(np.linalg.norm(v, axis=1))     # its furthest corner `size` from the middle
+        self.v = v * k
+        self.normal = n
+        self.d = np.full(len(n), k)
+        self.centre = np.zeros((len(n), 3))
+        self.up = np.zeros((len(n), 3))
+        for f in range(len(n)):
+            on = self.v[np.abs(self.v @ n[f] - k) < 1e-6]
+            c = on.mean(axis=0)
+            # its corners in turn round it
+            a = on[0] - c
+            b = np.cross(n[f], a)
+            ang = np.arctan2((on - c) @ b, (on - c) @ a)
+            on = on[np.argsort(ang)]
+            if up == "edge":                      # a square: its number square to an edge
+                u = (on[0] + on[1]) / 2 - c
+            elif up == "far":                     # a kite: towards its far point
+                u = on[int(np.argmax(np.linalg.norm(on - c, axis=1)))] - c
+            else:
+                u = on[0] - c
+            self.centre[f] = c
+            self.up[f] = u / np.linalg.norm(u)
+        self.texts = list(texts)
+        self.value = np.zeros(len(n), int)
+        # come to rest leaning back and turned a little, so it shows as a solid
+        # and not as one flat face (a d20 has faces enough round the one on top)
+        self.tilt = rotation((1, 0, 0), -tilt[0]) @ rotation((0, 1, 0), tilt[1])
+
+    def text(self, f):
+        return self.texts[int(self.value[f]) - 1]
+
+    def face_of(self, value):
+        return int(np.nonzero(self.value == value)[0][0])
+
+    def resting(self, value):
+        f = self.face_of(value)
+        z, y = self.normal[f], self.up[f]
+        x = np.cross(y, z)
+        return self.tilt @ np.stack([x, y, z])
+
+    def number(self, seed, paired=True):
+        """Give its faces their values 1 .. n, opposite faces' adding up to n + 1."""
+        n = len(self.normal)
+        order = list(np.random.default_rng(seed).permutation(n))
+        k = 1
+        for f in order:
+            if self.value[f]:
+                continue
+            self.value[f] = k
+            if paired:
+                opp = int(np.argmin(self.normal @ self.normal[f]))
+                self.value[opp] = n + 1 - k
+            k += 1
+        return self
+
+
+def d10_normals():
+    """A pentagonal trapezohedron's: five kites round each pole, the lower
+    five turned a tenth of a turn from the upper."""
+    phi = 0.66                       # how steep the kites are: a little taller than wide
+    out = []
+    for k in range(5):
+        t = 2 * math.pi * k / 5
+        out.append((math.cos(phi) * math.cos(t), math.sin(phi), math.cos(phi) * math.sin(t)))
+        t += math.pi / 5
+        out.append((math.cos(phi) * math.cos(t), -math.sin(phi), math.cos(phi) * math.sin(t)))
+    return out
+
+
+def make_die(kind):
+    """The die called `kind` (d4, d6, d8, d10, dpct, d12, d20)."""
+    if kind == "d20":
+        return D20()
+    if kind == "d4":
+        return Solid([(1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)], "1234", 1.0, tilt=(0.55, 0.45)).number(4, paired=False)
+    if kind == "d6":
+        return Solid([(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)],
+                     [str(i) for i in range(1, 7)], 1.02, up="edge", tilt=(0.5, 0.55)).number(6)
+    if kind == "d8":
+        return Solid([(a, b, c) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)],
+                     [str(i) for i in range(1, 9)], 1.0, tilt=(0.3, 0.3)).number(8)
+    if kind == "d10":
+        return Solid(d10_normals(), [str(i % 10) for i in range(1, 11)], 1.0, up="far", tilt=(0.2, 0.25)).number(10)
+    if kind == "dpct":
+        return Solid(d10_normals(), [f"{(i % 10) * 10:02d}" for i in range(1, 11)], 1.0, up="far", tilt=(0.2, 0.25)).number(10)
+    if kind == "d12":
+        nrm = []
+        for a in (-1, 1):
+            for b in (-1, 1):
+                nrm += [(0, a, b * PHI), (a, b * PHI, 0), (b * PHI, 0, a)]
+        return Solid(nrm, [str(i) for i in range(1, 13)], 1.0, tilt=(0.15, 0.2)).number(12)
+    raise ValueError(kind)
+
+
+DICE_KINDS = ["d4", "d6", "d8", "d10", "dpct", "d12", "d20"]
+
+
+def die_values(kind):
+    """The values a die's land sheets are named for: its faces', and the
+    percentile die's tens (00, 10 ... 90)."""
+    if kind == "d20":
+        return list(range(1, 21))
+    n = {"d4": 4, "d6": 6, "d8": 8, "d10": 10, "dpct": 10, "d12": 12}[kind]
+    return list(range(1, n + 1))
+
+
+def sheet_name(kind, value):
+    if kind == "dpct":
+        return f"land_{(value % 10) * 10:02d}"
+    return f"land_{value:02d}"
 
 
 # the digits, 5 x 7, for the numbers
@@ -166,8 +314,9 @@ DIGITS = {
 
 
 def label(number):
-    """The number as a bitmap (rows, cols): two digits a column apart, and
-    6 and 9 underlined so they cannot be told apart upside down."""
+    """The number (or a face's text: "0", "00", "70") as a bitmap (rows,
+    cols): two digits a column apart, and 6 and 9 underlined so they cannot
+    be told apart upside down."""
     s = str(number)
     cols = []
     for k, ch in enumerate(s):
@@ -175,7 +324,7 @@ def label(number):
             cols.append(np.zeros((7, 1), bool))
         cols.append(np.array([[c == "1" for c in row] for row in DIGITS[ch]]))
     bm = np.concatenate(cols, axis=1)
-    if number in (6, 9):
+    if s in ("6", "9"):
         bm = np.concatenate([bm, np.zeros((1, bm.shape[1]), bool), np.ones((1, bm.shape[1]), bool)], axis=0)
     return bm
 
@@ -195,7 +344,8 @@ def draw_die(die, R, res, radius_px, cell):
     zf = np.full(px.shape, big)
     zb = np.full(px.shape, -big)
     face = np.full(px.shape, -1)
-    for f in range(20):
+    faces = len(n)
+    for f in range(faces):
         nx, ny, nz = n[f]
         if abs(nz) < 1e-9:
             continue
@@ -215,7 +365,7 @@ def draw_die(die, R, res, radius_px, cell):
     # the numbers, on each face's own plane: the number's grid laid on the face
     # (`cell` units a cell), upright towards its corner
     up = die.up @ R.T
-    for f in range(20):
+    for f in range(faces):
         if n[f][2] <= 0.05:
             continue
         sel = inside & (face == f)
@@ -226,7 +376,7 @@ def draw_die(die, R, res, radius_px, cell):
         p = np.stack([px[sel] - c[0], py[sel] - c[1], zf[sel] - c[2]], axis=-1)
         u = p @ u_ax / cell
         v = p @ up[f] / cell
-        bm = label(int(die.number[f]))
+        bm = label(die.text(f))
         h, w = bm.shape
         col = np.floor(u + w / 2).astype(int)
         row = np.floor(h / 2 - v - 0.6).astype(int)
@@ -326,19 +476,19 @@ def land_rotations(die, number):
     return out
 
 
-def die_sheets(out_dir, px):
-    die = D20()
+def die_sheets(out_dir, px, kind="d20"):
+    die = make_die(kind)
     res = px
     radius = res * 0.44
     # the number's cells: 2 pixels at 128, 1 at 64 (on a face square to the viewer)
     cell = (2.0 if px == 128 else 1.0) / radius
-    folder = os.path.join(out_dir, f"d20_px{px}")
+    folder = os.path.join(out_dir, f"{kind}_px{px}")
     roll = [draw_die(die, roll_rotation(f), res, radius, cell) for f in range(ROLL_FRAMES)]
     write_indexed(roll, res, os.path.join(folder, "roll.png"), DIE)
     lands = {}
-    for k in range(1, 21):
+    for k in die_values(kind):
         fr = [draw_die(die, R, res, radius, cell) for R in land_rotations(die, k)]
-        write_indexed(fr, res, os.path.join(folder, f"land_{k:02d}.png"), DIE)
+        write_indexed(fr, res, os.path.join(folder, sheet_name(kind, k) + ".png"), DIE)
         lands[k] = fr
     profile(folder, res, 0.42 if px == 128 else 0.42, 24)
     return roll, lands
@@ -581,9 +731,10 @@ def main(argv):
     opts = dict(a.split("=", 1) for a in argv if "=" in a)
     check_palette(DIE + SPELL + SPARK + [ARROW["line"]] + [c for k, v in ARROW.items() if k != "line" for c in v])
     shots = {}
-    for px in (128, 64):
-        roll, lands = die_sheets(out_dir, px)
-        shots[f"d20_{px}"] = (roll, lands)
+    for kind in DICE_KINDS:
+        for px in (128, 64):
+            roll, lands = die_sheets(out_dir, px, kind)
+            shots[f"{kind}_{px}"] = (roll, lands)
     res = 128
     arrow = arrow_frame(res, 100, 2, 9, 7, 18, 4, "feather")
     write_rgba([arrow], res, os.path.join(out_dir, "arrow", "fly.png"))
@@ -625,9 +776,15 @@ def preview(path, shots, arrow, bolt, spell, burst, spark, scale=2):
     row2 = [flat(colourise(lands[k][-1], DIE)) for k in range(1, 9)]
     row3 = [flat(colourise(lands[k][-1], DIE)) for k in range(9, 17)]
     row4 = [flat(colourise(lands[k][-1], DIE)) for k in range(17, 21)] + [flat(colourise(f, DIE)) for f in lands[20][:4]]
+    others = []
+    for kind in DICE_KINDS[:-1]:
+        roll_k, lands_k = shots[f"{kind}_128"]
+        r = [flat(colourise(roll_k[0], DIE))] + [flat(colourise(lands_k[k][-1], DIE)) for k in sorted(lands_k)][:7]
+        r += [np.broadcast_to(bg, r[0].shape)] * (8 - len(r))
+        others.append(r)
     row5 = [flat(arrow), flat(bolt)] + [flat(colourise(f, SPELL, SPELL_ALPHA)) for f in spell[:3]] + \
            [flat(colourise(burst[2], SPELL, SPELL_ALPHA)), flat(spark[1]), flat(spark[3])]
-    rows = [np.concatenate(r, axis=1) for r in (row1, row2, row3, row4, row5)]
+    rows = [np.concatenate(r, axis=1) for r in [row1, row2, row3, row4] + others + [row5]]
     sheet = np.concatenate(rows, axis=0).astype(np.uint8)
     Image.fromarray(sheet).resize((sheet.shape[1] * scale // 2, sheet.shape[0] * scale // 2), Image.NEAREST).save(path)
 
