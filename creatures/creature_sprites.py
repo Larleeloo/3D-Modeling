@@ -224,6 +224,13 @@ class Creature:
     no_line = set()              # materials never outlined (thin legs a pixel wide)
     scale = 1.0                  # the whole creature, larger or smaller than modelled
     light = None                 # (x, y, z) towards the light, camera space; None: the dummy's AD.L
+    # the materials of its coat, plumage or skin: the colours the game tints (a herd of bays and greys)
+    tint_mats = ("coat", "body", "fur", "wool", "skin", "wing", "yellow")
+    smooth_parts = ("neck",)     # part-name prefixes drawn as one smooth surface (no lines between them)
+
+    def waterline(self):
+        """How far above its feet the water's surface lies on it swimming (metres, as drawn), or None."""
+        return None
 
     def frame_world(self):
         return self.world if self.world else self.res * PIXEL
@@ -390,6 +397,10 @@ class Look:
         self.lined = np.array([False] + [m not in creature.no_line for m in self.mat[1:]])
         mats = sorted(set(self.mat[1:]))
         self.mat_index = np.array([0] + [mats.index(m) + 1 for m in self.mat[1:]])
+        # parts that make one smooth surface (a neck of segments), never lined where they meet
+        smooth = tuple(getattr(creature, "smooth_parts", ()))
+        self.group = np.array([0] + [next((k + 1 for k, pre in enumerate(smooth) if p["name"].startswith(pre)), 0)
+                                     for p in parts])
         self.ramp = np.zeros((n, 5, 3))
         light = AD.L if creature.light is None else np.asarray(creature.light, float)
         self.light = light / np.linalg.norm(light)
@@ -417,14 +428,18 @@ def line_art(creature, look, ids, depth, rgb):
     pad_d = np.pad(depth, 1, constant_values=np.inf)
     mat = look.mat_index[ids]
     pad_m = np.pad(mat, 1)
+    grp = look.group[ids]
+    pad_g = np.pad(grp, 1)
     solid = (look.alpha[ids] >= 0.99) & look.lined[ids]
     with np.errstate(invalid="ignore"):
         for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             ni = pad_i[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
             nd = pad_d[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
             nm = pad_m[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
+            ng = pad_g[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
+            joined = (grp > 0) & (ng == grp)
             line |= covered & (ni == 0) & solid
-            line |= covered & (ni > 0) & (nd - depth > 0.05) & solid & (look.alpha[ni] >= 0.99)
+            line |= covered & (ni > 0) & (nd - depth > 0.05) & solid & (look.alpha[ni] >= 0.99) & ~joined
             if creature.inner_lines:
                 line |= covered & (ni > 0) & (nm != mat) & (depth - nd > 0.004) & solid
     return np.where(line[:, :, None], look.ramp[ids, 0], rgb)
@@ -488,10 +503,24 @@ def draw(creature, cache, out_root, preview=None, views=None):
     look = Look(creature, parts, palette)
     out_dir = os.path.join(out_root, creature.name)
     os.makedirs(out_dir, exist_ok=True)
+    profile = {"frameWidth": creature.res, "frameHeight": creature.res,
+               "frameWorldSize": round(creature.frame_world(), 4), "pivotHeight": creature.pivot,
+               "fps": creature.fps, "pixelArt": True}
+    # the colours of its coat (its main materials), which the game tints to give a herd its colours
+    tint = []
+    for i, m in enumerate(look.mat):
+        if i and m in creature.tint_mats:
+            for c in look.ramp[i]:
+                h = "#%02x%02x%02x" % tuple(int(round(v)) for v in c)
+                if h not in tint:
+                    tint.append(h)
+    if tint:
+        profile["tint"] = tint
+    w = creature.waterline()
+    if w is not None:
+        profile["waterline"] = round(float(w), 3)
     with open(os.path.join(out_dir, "profile.json"), "w") as fh:
-        json.dump({"frameWidth": creature.res, "frameHeight": creature.res,
-                   "frameWorldSize": round(creature.frame_world(), 4), "pivotHeight": creature.pivot,
-                   "fps": creature.fps, "pixelArt": True}, fh)
+        json.dump(profile, fh)
     allowed = palette.all()
     shots = {}
     for elev in ELEVATIONS:

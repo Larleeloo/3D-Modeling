@@ -141,10 +141,20 @@ class Quadruped(Creature):
     goes. Subclasses set the numbers; the poses are worked out here."""
     light = FRONT_LIT
 
-    states = {"idle": 8, "walk": 8, "run": 6, "eat": 8}
+    # idle, walk, run (a gallop, a trot or a bound), eat (grazing), swim (paddling, the head up: the game
+    # sinks it to its WATERLINE), lie (lying down, breathing), fall (struck down: over onto its side)
+    states = {"idle": 8, "walk": 8, "run": 6, "eat": 8, "swim": 8, "lie": 4, "fall": 6}
     fps = 10
     super = 3
     inner_lines = False
+    NECK_ROOT = True                     # a fill where the neck leaves the chest, so it never shows a seam
+    tint_mats = ("coat", "wool")
+
+    def waterline(self):
+        # swimming, its back just out of the water
+        if "swim" not in self.states:
+            return None
+        return (self.HEIGHT + self.BODY[2] * 0.45) * self.scale
     # the barrel: half its width, half its length, half its height, and how high its middle stands
     BODY = (0.3, 0.75, 0.35)
     HEIGHT = 1.15
@@ -203,6 +213,16 @@ class Quadruped(Creature):
         ]
         r0, r1 = self.NECK_R
         parts.append(Part("neck", m["coat"], "neck", deepen(unit_tube(r0, r1, 12), *self.NECK_DEEP)))
+        if self.NECK_ROOT:
+            # where the neck leaves the chest: rounded over, so the neck bent down to graze (or up to swim)
+            # still grows out of the body rather than hanging off its front as a block
+            k0 = self.NECK_DEEP[0]
+            ax, ay, az = self.NECK_AT
+            parts.append(Part("neck_root", m["coat"], "body",
+                              ellipsoid((ax, ay + r0 * 0.25, az), (r0 * 1.04, r0 * 1.25, r0 * k0 * 1.0), 12, 8)))
+            parts.append(Part("neck_top", m["coat"], "head",
+                              ellipsoid((0, self.HEAD[1] * 0.3, -self.HEAD[2] * 0.1),
+                                        (r1 * 0.95, r1 * 0.9, r1 * self.NECK_DEEP[1] * 0.95), 10, 7)))
         if self.MANE:                    # along the crest, the neck's deeper side
             k0, k1 = self.NECK_DEEP
             crest = [[0, t, (r0 + (r1 - r0) * t) * (k0 + (k1 - k0) * min(t, 1.0)) * 0.93]
@@ -281,10 +301,10 @@ class Quadruped(Creature):
         return stride / 2 - stride * ease(s), lift * math.sin(math.pi * s), math.sin(math.pi * s)
 
     def frame(self, bob=0.0, pitch=0.0, neck_up=None, neck_yaw=0.0, head_pitch=0.0, tail=(0.0, 0.0),
-              feet=None, ears=0.0, breathe=1.0, shoulders=0.0):
+              feet=None, ears=0.0, breathe=1.0, shoulders=0.0, roll=0.0, splay=0.0):
         bw, bl, bh = self.BODY
         out = {}
-        B = place((0, 0, self.HEIGHT + bob), pitch, 0, 0)
+        B = place((0, 0, self.HEIGHT + bob), pitch, roll, 0)
         if breathe != 1.0:
             S = np.diag([breathe, 1.0, breathe, 1.0])
             B = B @ S
@@ -322,6 +342,14 @@ class Quadruped(Creature):
                 toe[2] += shoulders * 0
             ank = toe + np.array([0, -l3 * 0.55 * fold if front else l3 * 0.55 * fold,
                                   l3 * math.sqrt(max(0.0, 1 - 0.3 * fold * fold))])
+            if splay > 0:
+                # struck down: the legs held out from the body as it goes over, stiff
+                reach = (l1 + l2 + l3) * 0.92
+                lie = apply(B, (s * (at[0] + 0.03 + 0.12 * splay), at[1] * (1 + 0.12 * splay), at[2] - reach))
+                toe = toe * (1 - splay) + lie * splay
+                toe[2] = max(toe[2], 0.015)
+                up = B[:3, 2] / np.linalg.norm(B[:3, 2])
+                ank = ank * (1 - splay) + (toe + up * l3 * 0.95) * splay
             kn = knee(top, ank, l1, l2, (0, -1.0 if front else 1.0, 0.0))
             out[f"{leg}_upper"] = between(top, kn)
             out[f"{leg}_lower"] = between(kn, ank)
@@ -344,6 +372,33 @@ class Quadruped(Creature):
             return self.frame(neck_up=-self.EAT_NECK, head_pitch=self.EAT_HEAD + 6 * chew,
                               bob=-self.EAT_DROP, pitch=4, tail=(12 * math.sin(2 * math.pi * t), 0),
                               neck_yaw=6 * math.sin(2 * math.pi * t))
+        if state == "swim":
+            # paddling: the legs going round under it, the head held up out of the water, the tail afloat
+            w = 2 * math.pi * t
+            feet = {}
+            for leg, ph in (("fl", 0.0), ("fr", 0.5), ("hl", 0.5), ("hr", 0.0)):
+                l = sum(self.FRONT if leg[0] == "f" else self.HIND)
+                a = w + 2 * math.pi * ph
+                feet[leg] = (-0.3 * l * math.cos(a), 0.32 * l + 0.16 * l * math.sin(a), 0.6)
+            return self.frame(bob=0.01 * math.sin(2 * w), feet=feet, neck_up=min(75.0, self.NECK_UP + 20),
+                              head_pitch=-0.5 * self.HEAD_TILT + 3 * math.sin(w),
+                              tail=(8 * math.sin(w), 8 - self.TAIL_DROP))
+        if state == "lie":
+            # lying down, the legs folded under it, breathing
+            w = 2 * math.pi * t
+            drop = self.HEIGHT - bh_rest(self)
+            l_f, l_h = sum(self.FRONT), sum(self.HIND)
+            feet = {"fl": (-0.32 * l_f, 0.02, 1.0), "fr": (-0.26 * l_f, 0.02, 1.0),
+                    "hl": (-0.05 * l_h, 0.02, 1.0), "hr": (0.02 * l_h, 0.02, 1.0)}
+            return self.frame(bob=-drop, feet=feet, neck_up=self.NECK_UP * 0.55, head_pitch=4 * math.sin(w),
+                              breathe=1.0 + 0.025 * math.sin(w), tail=(6 * math.sin(w), 12))
+        if state == "fall":
+            # struck down: over onto its side, the legs out, the head going down - the last frame held
+            k = [0.0, 0.2, 0.5, 0.8, 0.97, 1.0][f]
+            bw, bl, bh = self.BODY
+            return self.frame(bob=-(self.HEIGHT - bw * 1.05) * k, roll=88 * k, splay=k,
+                              neck_up=self.NECK_UP * (1 - k) - 20 * k, head_pitch=25 * k,
+                              tail=(0, -30 * k))
         kind = "walk" if state == "walk" else "run"
         phases, duty = self.gait(kind)
         stride, lift = self.WALK if kind == "walk" else self.RUN
@@ -359,6 +414,11 @@ class Quadruped(Creature):
         rock = math.sin(2 * math.pi * t)
         return self.frame(bob=0.04 * math.cos(2 * math.pi * t) - 0.02, pitch=5 * rock, feet=feet,
                           neck_up=self.NECK_UP - 12 + 6 * rock, tail=(0, -25 + 8 * rock))
+
+
+def bh_rest(q):
+    """How high a quadruped's middle is lying down: its belly on the ground."""
+    return q.BODY[2] * 0.95
 
 
 CREAM = ["#41362f", "#b8a28c", "#e0be8f", "#f6e0b5", "#ffffff"]
@@ -397,6 +457,7 @@ class Horse(Quadruped):
     TAIL_DROP = 72
     TAIL_HAIR = True
     MANE = True
+    NECK_ROOT = False                    # (the saddled horse's riders were rendered against this neck)
     WALK = (0.62, 0.14)
     RUN = (1.3, 0.32)
     ramps = {"coat": ["#231101", "#4d1b02", "#884d2d", "#b4703f", "#d9a066"],
@@ -425,6 +486,7 @@ class SaddledHorse(Horse):
     (the ride states, generic_*_model/*_ride.py), sitting at SEAT - where
     on the saddle that is frame by frame is in ride.json (`mount`, below)."""
     name = "horse_saddled"
+    states = {"idle": 8, "walk": 8, "run": 6, "eat": 8}     # (the rider's ride states are cut against these)
     # the seat's lowest point (body frame: x side, y back, z up from the barrel's middle) is worked
     # out from the barrel: SEAT_Y along it, on the leather
     SEAT_Y = -0.08
@@ -880,11 +942,11 @@ class Cat(Quadruped):
 class Hopper(Creature):
     """A rabbit or a squirrel: sits on its haunches, hops with the hind legs."""
     light = FRONT_LIT
-    states = {"idle": 8, "hop": 6, "eat": 6}
+    states = {"idle": 8, "hop": 6, "eat": 6, "fall": 4}
     fps = 12
     super = 4
 
-    def frame(self, lift=0.0, pitch=-10.0, reach=0.0, head=0.0, ears=0.0, tail=0.0, fore=(0.0, 0.0)):
+    def frame(self, lift=0.0, pitch=-10.0, reach=0.0, head=0.0, ears=0.0, tail=0.0, fore=(0.0, 0.0), roll=0.0):
         raise NotImplementedError
 
     def pose(self, state, f):
@@ -896,6 +958,9 @@ class Hopper(Creature):
         if state == "eat":
             return self.frame(pitch=0, head=28 + 6 * math.sin(4 * math.pi * t), ears=-6, nose=t,
                               fore=(0.0, 0.02 * math.sin(4 * math.pi * t)))
+        if state == "fall":
+            k = [0.0, 0.45, 0.9, 1.0][f]
+            return self.frame(roll=85 * k, lift=-0.02 * k, pitch=-10 + 10 * k, head=20 * k, ears=-30 * k)
         keys = [dict(lift=-0.01, pitch=-4), dict(lift=0.03, pitch=-28, reach=0.6, fore=(-0.03, 0.03)),
                 dict(lift=0.07, pitch=-8, reach=1.0, fore=(-0.06, 0.06), ears=-25),
                 dict(lift=0.06, pitch=12, reach=0.7, fore=(-0.07, 0.0), ears=-20),
@@ -937,9 +1002,10 @@ class Rabbit(Hopper):
             parts.append(Part(f"arm_{side}", "fur", f"arm_{side}", unit_tube(0.014, 0.012, 6)))
         return parts
 
-    def frame(self, lift=0.0, pitch=-10.0, reach=0.0, head=0.0, ears=0.0, tail=0.0, fore=(0.0, 0.0), nose=0.0):
+    def frame(self, lift=0.0, pitch=-10.0, reach=0.0, head=0.0, ears=0.0, tail=0.0, fore=(0.0, 0.0), nose=0.0,
+              roll=0.0):
         out = {}
-        B = place((0, 0.02, 0.085 + lift), pitch - 12, 0, 0)
+        B = place((0, 0.02, 0.085 + lift), pitch - 12, roll, 0)
         out["body"] = B
         out["head"] = place(apply(B, (0, -0.11, 0.09)), head - pitch * 0.5, 0, 0)
         for s, side in ((-1, "l"), (1, "r")):
@@ -986,9 +1052,10 @@ class Squirrel(Hopper):
             parts.append(Part(f"arm_{side}", "fur", f"arm_{side}", unit_tube(0.009, 0.008, 6)))
         return parts
 
-    def frame(self, lift=0.0, pitch=-10.0, reach=0.0, head=0.0, ears=0.0, tail=0.0, fore=(0.0, 0.0), nose=0.0):
+    def frame(self, lift=0.0, pitch=-10.0, reach=0.0, head=0.0, ears=0.0, tail=0.0, fore=(0.0, 0.0), nose=0.0,
+              roll=0.0):
         out = {}
-        B = place((0, 0.01, 0.06 + lift), pitch - 15, 0, 0)
+        B = place((0, 0.01, 0.06 + lift), pitch - 15, roll, 0)
         out["body"] = B
         out["head"] = place(apply(B, (0, -0.09, 0.05)), head - pitch * 0.5 + 15, 0, 0)
         for s, side in ((-1, "l"), (1, "r")):
@@ -1012,22 +1079,33 @@ class Squirrel(Hopper):
 # ================================================================== birds
 
 class Bird(Creature):
-    """A duck, a goose or a swan: a boat of a body, a neck in a curve, a bill,
-    folded wings that open to fly, webbed feet."""
+    """A bird: a boat of a body, a neck in a smooth curve (in NECK_SEGS
+    segments with a ball at every joint, so it bends without a seam), a head
+    with its bill, folded wings that open to fly, legs and feet. The duck, the
+    goose and the swan, and the songbirds, the birds of prey and the tropical
+    birds below, are this with other numbers."""
     light = FRONT_LIT
-    states = {"idle": 8, "walk": 6, "swim": 8, "fly": 6, "attack": 6, "eat": 6}
+    states = {"idle": 8, "walk": 6, "swim": 8, "fly": 6, "attack": 6, "eat": 6, "fall": 6}
     fps = 10
     super = 3
     BODY = (0.11, 0.2, 0.1)          # half width, length, height
     HEIGHT = 0.2                     # the body's middle above the feet, standing
     NECK = (0.12, 0.05, 0.035)       # its length and thickness at the root and the head
-    NECK_CURVE = 20.0                # how much it bends back (an S for the swan)
+    NECK_CURVE = 20.0                # how much it bends back over its length (an S for the swan)
+    NECK_SEGS = 2                    # segments it is drawn in (a long neck: more, for a smooth curve)
+    NECK_UP = 80.0                   # how far above level it rises, standing
     HEAD = 0.045
     BILL = (0.06, 0.024, 0.012)      # its length, half width, half height
+    BILL_DROP = 0.2                  # how far below the head's middle the bill comes out (of HEAD)
+    BILL_CURVE = 0.0                 # a hooked bill (an eagle's, a parrot's): how far its tip curls down
     WING = (0.3, 0.12)               # one wing's span and chord
     FOLD = 0.55                      # how much of its span shows folded (the rest under the others)
     LEG = (0.05, 0.05)
     TAIL = 0.06
+    TAIL_LONG = 0.0                  # long tail feathers behind (a pheasant's, a macaw's), metres
+    TAIL_DOWN = 0.0                  # how far they hang below level, degrees
+    STAND_PITCH = 0.0                # an upright bird (an owl, a parrot) stands tipped back this far
+    FLAP = 55.0                      # how far the wings beat
     ramps = {}
     MATS = {"body": "body", "belly": "body", "neck": "body", "head": "head", "bill": "bill", "wing": "wing",
             "leg": "foot", "tail": "wing"}
@@ -1036,60 +1114,92 @@ class Bird(Creature):
         bw, bl, bh = self.BODY
         m = self.MATS
         sk.add("root", None, (0, 0, 0))
-        for j in ("body", "neck_1", "neck_2", "head", "wing_l", "wing_r", "leg_l", "leg_r", "foot_l", "foot_r"):
-            sk.add(j, None, (0, 0, 0))
         n, r0, r1 = self.NECK
+        k = self.NECK_SEGS
+        for j in (["body", "head", "wing_l", "wing_r", "leg_l", "leg_r", "foot_l", "foot_r"]
+                  + [f"neck_{i + 1}" for i in range(k)] + [f"neck_ball_{i}" for i in range(k + 1)]):
+            sk.add(j, None, (0, 0, 0))
         parts = [
             Part("body", m["body"], "body", ellipsoid((0, 0, 0), (bw, bl, bh), 14, 9)),
             Part("breast", m["belly"], "body", ellipsoid((0, -bl * 0.35, -bh * 0.15), (bw * 0.92, bl * 0.55, bh * 0.85), 12, 8)),
             Part("tail", m["tail"], "body", ellipsoid((0, bl * 1.0, bh * 0.35), (bw * 0.5, self.TAIL, bh * 0.25), 8, 6)),
-            Part("neck_1", m["neck"], "neck_1", unit_tube(r0, (r0 + r1) / 2, 10)),
-            Part("neck_2", m["neck"], "neck_2", unit_tube((r0 + r1) / 2, r1, 10)),
             Part("head", m["head"], "head", ellipsoid((0, 0, 0), (self.HEAD * 0.85, self.HEAD * 1.1, self.HEAD), 10, 7)),
             Part("eye_l", "eye", "head", ellipsoid((-self.HEAD * 0.7, -self.HEAD * 0.25, self.HEAD * 0.3),
                                                    (self.HEAD * 0.22,) * 3, 6, 5)),
             Part("eye_r", "eye", "head", ellipsoid((self.HEAD * 0.7, -self.HEAD * 0.25, self.HEAD * 0.3),
                                                    (self.HEAD * 0.22,) * 3, 6, 5)),
         ]
+        for i in range(k):
+            ra, rb = r0 + (r1 - r0) * i / k, r0 + (r1 - r0) * (i + 1) / k
+            # open-ended (a capped end's shared ring shades as a dark band round the neck); the balls close it
+            parts.append(Part(f"neck_{i + 1}", m["neck"], f"neck_{i + 1}",
+                              tube([[0, 0, 0], [0, 0.5, 0], [0, 1, 0]], [ra, (ra + rb) / 2, rb], seg=10, cap=False)))
+        for i in range(k + 1):
+            r = r0 + (r1 - r0) * i / k
+            parts.append(Part(f"neck_ball_{i}", m["neck"], f"neck_ball_{i}", ellipsoid((0, 0, 0), (r, r, r), 10, 8)))
         bl_, bw_, bh_ = self.BILL
-        parts.append(Part("bill", m["bill"], "head", ellipsoid((0, -self.HEAD * 0.9 - bl_ * 0.5, -self.HEAD * 0.2),
-                                                               (bw_, bl_ * 0.55, bh_), 8, 6)))
+        if self.BILL_CURVE > 0:
+            h0 = -self.HEAD * 0.75
+            pts = [[0, h0, -self.HEAD * self.BILL_DROP], [0, h0 - bl_ * 0.55, -self.HEAD * self.BILL_DROP - bh_ * 0.2],
+                   [0, h0 - bl_ * 0.9, -self.HEAD * self.BILL_DROP - self.BILL_CURVE * 0.6],
+                   [0, h0 - bl_, -self.HEAD * self.BILL_DROP - self.BILL_CURVE]]
+            parts.append(Part("bill", m["bill"], "head", squash(tube(pts, [bh_ * 1.1, bh_ * 0.95, bh_ * 0.6, bh_ * 0.2],
+                                                                     seg=8), kx=bw_ / bh_)))
+        else:
+            parts.append(Part("bill", m["bill"], "head", ellipsoid((0, -self.HEAD * 0.9 - bl_ * 0.5,
+                                                                    -self.HEAD * self.BILL_DROP),
+                                                                   (bw_, bl_ * 0.55, bh_), 8, 6)))
         parts += self.head_extra()
+        parts += self.body_extra()
+        if self.TAIL_LONG > 0:
+            L = self.TAIL_LONG
+            root = np.array([0, bl * 0.9, bh * 0.2])
+            parts.append(Part("tail_long", m["tail"], "body", tail_fan(root, L, bw * 0.3, self.TAIL_DOWN)))
         span, chord = self.WING
         for s, side in ((-1, "l"), (1, "r")):
             outline = [(s * x, y) for x, y in
                        [(0.0, -chord * 0.4), (span * 0.35, -chord * 0.5), (span * 0.75, -chord * 0.25),
                         (span, chord * 0.2), (span * 0.7, chord * 0.55), (span * 0.3, chord * 0.6), (0.0, chord * 0.5)]]
             parts.append(Part(f"wing_{side}", m["wing"], f"wing_{side}", plate(outline, chord * 0.18)))
-            parts.append(Part(f"leg_{side}", m["leg"], f"leg_{side}", unit_tube(0.012, 0.009, 6)))
+            lw = max(0.009, self.LEG[1] * 0.18)
+            parts.append(Part(f"leg_{side}", m["leg"], f"leg_{side}", unit_tube(lw * 1.25, lw, 6)))
             foot = [(0.0, 0.0), (-0.03, -0.05), (0.0, -0.065), (0.03, -0.05)]
-            k = self.LEG[1] / 0.05
-            parts.append(Part(f"foot_{side}", m["leg"], f"foot_{side}", plate([(x * k, y * k) for x, y in foot], 0.006)))
+            kk = self.LEG[1] / 0.05
+            parts.append(Part(f"foot_{side}", m["leg"], f"foot_{side}", plate([(x * kk, y * kk) for x, y in foot], 0.006)))
         return parts
 
     def head_extra(self):
         return []
 
+    def body_extra(self):
+        return []
+
     def frame(self, lift=0.0, pitch=0.0, neck=(1.0, 0.0), head_pitch=0.0, wings=0.0, flap=0.0,
-              legs="stand", step=0.0, tuck=False, yaw=0.0, raised=0.0):
+              legs="stand", step=0.0, tuck=False, yaw=0.0, raised=0.0, roll=0.0):
         bw, bl, bh = self.BODY
         n, r0, r1 = self.NECK
         out = {}
-        B = place((0, 0, self.HEIGHT + lift), pitch, 0, 0)
+        B = place((0, 0, self.HEIGHT + lift), pitch + self.STAND_PITCH * (0 if tuck and wings > 0 else 1), roll, 0)
         out["body"] = B
         reach, lean = neck                 # 1: upright; less: stretched forward; lean: bowed (degrees)
         base = apply(B, (0, -bl * 0.75, bh * 0.45))
-        up = math.radians(80 * reach - lean)
+        up = math.radians(self.NECK_UP * reach - lean)
         c = math.radians(self.NECK_CURVE)
-        d1 = np.array([math.sin(math.radians(yaw)) * math.cos(up - c),
-                       -math.cos(math.radians(yaw)) * math.cos(up - c), math.sin(up - c)])
-        mid = base + d1 * n * 0.5
-        d2 = np.array([math.sin(math.radians(yaw)) * math.cos(up + c),
-                       -math.cos(math.radians(yaw)) * math.cos(up + c), math.sin(up + c)])
-        top = mid + d2 * n * 0.5
-        out["neck_1"] = between(base, mid)
-        out["neck_2"] = between(mid, top)
-        out["head"] = place(top + np.array([0, -self.HEAD * 0.3, self.HEAD * 0.2]), head_pitch, 0, yaw)
+        yw = math.radians(yaw)
+        k = self.NECK_SEGS
+        # a smooth curve: the neck's angle turning steadily from (up - c) at its root to (up + c) at the head
+        pts = [base]
+        for i in range(k):
+            a = up - c + 2 * c * (i + 0.5) / k
+            d = np.array([math.sin(yw) * math.cos(a), -math.cos(yw) * math.cos(a), math.sin(a)])
+            pts.append(pts[-1] + d * n / k)
+        for i in range(k):
+            out[f"neck_{i + 1}"] = between(pts[i], pts[i + 1])
+        for i in range(k + 1):
+            out[f"neck_ball_{i}"] = place(pts[i])
+        top = pts[-1]
+        fwd = np.array([math.sin(yw), -math.cos(yw), 0.0])
+        out["head"] = place(top + fwd * self.HEAD * 0.3 + np.array([0, 0, self.HEAD * 0.2]), head_pitch, 0, yaw)
         span, chord = self.WING
         for s, side in ((-1, "l"), (1, "r")):
             # folded: laid back along the side, the tips over the tail; open: out and beating
@@ -1103,26 +1213,34 @@ class Bird(Creature):
             folded[:3, :3] = B[:3, :3] @ folded[:3, :3]
             folded[:3, 3] = apply(B, (s * bw * 0.92, -bl * 0.35, bh * 0.45))
             opened = place(apply(B, (s * bw * 0.75, -bl * 0.1, bh * 0.4)), 0, -s * flap, -s * 4)
+            if wings > 0 and self.STAND_PITCH and not tuck:
+                opened[:3, :3] = B[:3, :3] @ opened[:3, :3]
             out[f"wing_{side}"] = folded if wings <= 0 else opened if wings >= 1 else blend(folded, opened, wings)
             if raised > 0:
                 # an angry goose's, a swan's: half open, arched up over the back
-                span = np.array([s * 0.45, 0.4, 0.8])
-                span /= np.linalg.norm(span)
+                span_v = np.array([s * 0.45, 0.4, 0.8])
+                span_v /= np.linalg.norm(span_v)
                 trail = np.array([0.0, 1.0, -0.35])
-                trail -= (trail @ span) * span
+                trail -= (trail @ span_v) * span_v
                 trail /= np.linalg.norm(trail)
-                up = np.eye(4)
-                up[:3, 0] = s * span * 0.75
-                up[:3, 1] = trail * 0.85
-                up[:3, 2] = np.cross(span, trail) * s
-                up[:3, :3] = B[:3, :3] @ up[:3, :3]
-                up[:3, 3] = apply(B, (s * bw * 0.8, -bl * 0.2, bh * 0.5))
-                out[f"wing_{side}"] = blend(folded, up, raised)
+                upm = np.eye(4)
+                upm[:3, 0] = s * span_v * 0.75
+                upm[:3, 1] = trail * 0.85
+                upm[:3, 2] = np.cross(span_v, trail) * s
+                upm[:3, :3] = B[:3, :3] @ upm[:3, :3]
+                upm[:3, 3] = apply(B, (s * bw * 0.8, -bl * 0.2, bh * 0.5))
+                out[f"wing_{side}"] = blend(folded, upm, raised)
             hip = apply(B, (s * bw * 0.45, bl * 0.15, -bh * 0.6))
             if tuck:
                 foot = hip + np.array([0, 0.06, -0.02])
                 out[f"leg_{side}"] = between(hip, foot)
                 out[f"foot_{side}"] = place(foot, -80, 0, 0)
+            elif roll:
+                # down on its side: the legs out stiff from the body
+                foot = apply(B, (s * bw * 0.6, bl * 0.25, -bh * 0.6 - self.HEIGHT * 0.8))
+                foot[2] = max(foot[2], 0.01)
+                out[f"leg_{side}"] = between(hip, foot)
+                out[f"foot_{side}"] = place(foot, -40, 0, 0)
             else:
                 swing = step * (1 if s < 0 else -1)
                 foot = np.array([s * bw * 0.4, bl * 0.12 + 0.05 * swing, 0.006 + max(0.0, 0.025 * swing)])
@@ -1140,20 +1258,40 @@ class Bird(Creature):
         if state == "walk":
             return self.frame(step=math.sin(w), lift=0.008 * abs(math.cos(w)), pitch=-3,
                               yaw=6 * math.sin(w), neck=(0.95, 4 * math.sin(2 * w)))
+        if state == "hop":
+            # a songbird's hop: both feet together, up and down
+            k = [0.0, 0.5, 1.0, 0.7, 0.2, 0.0][f]
+            return self.frame(lift=self.HEIGHT * 0.35 * k, pitch=-6 * k, neck=(1.0, 0), head_pitch=-4 * k)
         if state == "swim":
             return self.frame(tuck=True, lift=0.004 * math.sin(w), neck=(1.0, 0), head_pitch=4 * math.sin(w),
                               yaw=10 * math.sin(w))
         if state == "fly":
-            flap = 55 * math.cos(w)
+            flap = self.FLAP * math.cos(w)
             return self.frame(wings=1.0, flap=flap, tuck=True, neck=(0.25, 0), pitch=-6,
                               lift=self.FLY_LIFT if hasattr(self, "FLY_LIFT") else 0.0)
         if state == "attack":
             k = [0.2, 0.6, 1.0, 1.0, 0.7, 0.3][f]
             return self.frame(raised=k, neck=(1 - 0.75 * k, -10 * k), head_pitch=-15 * k,
                               pitch=-8 * k, step=0.4 * math.sin(w))
+        if state == "fall":
+            # struck down: over onto its side, a wing half out, the neck laid down
+            k = [0.0, 0.25, 0.55, 0.85, 1.0, 1.0][f]
+            bw, bl, bh = self.BODY
+            return self.frame(roll=85 * k, lift=-(self.HEIGHT - bw) * k, wings=0.35 * k, flap=-30 * k,
+                              neck=(1 - 0.9 * k, 10 * k), head_pitch=30 * k)
         # eat: dipping the head to the ground (or the water)
         k = [0.3, 0.8, 1.0, 1.0, 0.8, 0.3][f]
         return self.frame(neck=(1 - 1.25 * k, 25 * k), head_pitch=55 * k, pitch=12 * k)
+
+
+def tail_fan(root, length, width, down_deg):
+    """Long tail feathers behind a bird: a tapering fan from `root` back `length` metres, hanging
+    `down_deg` below level."""
+    d = math.radians(down_deg)
+    tip = np.asarray(root, float) + np.array([0.0, math.cos(d), -math.sin(d)]) * length
+    mid = (np.asarray(root, float) + tip) / 2
+    return squash(tube([root, mid, tip], [width, width * 0.8, width * 0.25], seg=8), kz=0.3,
+                  about=tuple(root))
 
 
 class Duck(Bird):
@@ -1179,8 +1317,7 @@ class Duck(Bird):
     shiny = {"head", "eye"}
 
     def head_extra(self):
-        return [Part("ring", "ring", "neck_1", unit_tube(0.042, 0.041, 10) if False else
-                     tube([[0, 0.92, 0], [0, 1.0, 0]], [0.04, 0.038], seg=10))]
+        return [Part("ring", "ring", "neck_1", tube([[0, 0.92, 0], [0, 1.0, 0]], [0.04, 0.038], seg=10))]
 
 
 class Goose(Bird):
@@ -1191,6 +1328,7 @@ class Goose(Bird):
     HEIGHT = 0.3
     NECK = (0.32, 0.06, 0.04)
     NECK_CURVE = 10.0
+    NECK_SEGS = 3
     HEAD = 0.055
     BILL = (0.07, 0.026, 0.016)
     WING = (0.75, 0.22)
@@ -1214,6 +1352,7 @@ class Swan(Bird):
     HEIGHT = 0.36
     NECK = (0.6, 0.06, 0.04)
     NECK_CURVE = 32.0
+    NECK_SEGS = 5
     HEAD = 0.06
     BILL = (0.09, 0.028, 0.016)
     WING = (1.05, 0.3)
@@ -1228,6 +1367,528 @@ class Swan(Bird):
 
     def head_extra(self):
         return [Part("knob", "knob", "head", ellipsoid((0, -self.HEAD * 0.95, 0.0), (0.022, 0.02, 0.02), 8, 5))]
+
+
+# ================================================================== the songbirds, the birds of prey and the tropical birds
+
+SONGBIRD = {"idle": 8, "hop": 6, "fly": 6, "eat": 6, "fall": 6}
+GROUND_BIRD = {"idle": 8, "walk": 6, "fly": 6, "eat": 6, "fall": 6}
+DARK_FOOT = ["#171618", "#231c18", "#41362f", "#64585a", "#7f7570"]
+YELLOW_FOOT = ["#4d1b02", "#a47a08", "#e0b818", "#f8e048", "#fff8a0"]
+BLACK_FEATHER = ["#0b0b10", "#171618", "#231c18", "#3a3a48", "#5a5a70"]
+
+
+def crest(head, h, lean=-35.0, width=0.5):
+    """A crest of feathers standing up and back off the crown (a jay's, a cardinal's, a cockatoo's)."""
+    a = math.radians(lean)
+    base = np.array([0, head * 0.1, head * 0.75])
+    tip = base + np.array([0, math.sin(-a) * h, math.cos(a) * h])
+    mid = (base + tip) / 2 + np.array([0, -h * 0.08, 0])
+    return squash(tube([base, mid, tip], [head * width, head * width * 0.7, head * 0.06], seg=8), kx=0.45,
+                  about=tuple(base))
+
+
+class Songbird(Bird):
+    """A small bird of the woods and the gardens: drawn larger than life so it reads at the camera's
+    distance, hopping about, pecking at the ground, off in a flurry when she comes near."""
+    states = SONGBIRD
+    NECK = (0.015, 0.018, 0.016)
+    NECK_UP = 70.0
+    NECK_CURVE = 5.0
+    FOLD = 0.6
+    FLAP = 70.0
+    MATS = dict(Bird.MATS, belly="belly", neck="head")
+
+
+class Robin(Songbird):
+    name = "robin"
+    scale = 2.4
+    res = res_for(0.36 * 2.4)
+    pivot = 0.07 * 2.4
+    BODY = (0.034, 0.06, 0.034)
+    HEIGHT = 0.05
+    HEAD = 0.024
+    BILL = (0.016, 0.0045, 0.0045)
+    WING = (0.12, 0.05)
+    LEG = (0.03, 0.022)
+    TAIL = 0.04
+    STAND_PITCH = -14.0
+    FLY_LIFT = 0.02
+    ramps = {"body": ["#231c18", "#4a4038", "#6b5a48", "#8a7860", "#a89878"],
+             "belly": ["#4d1b02", "#a44f08", "#e07020", "#f89848", "#ffc080"],
+             "head": ["#171618", "#231c18", "#41362f", "#4a4038", "#6b5a48"],
+             "bill": YELLOW_FOOT, "wing": ["#171618", "#41362f", "#6b5a48", "#8a7860", "#a89878"],
+             "foot": DARK_FOOT, "eye": EYES}
+    shiny = {"eye"}
+
+
+class BlueJay(Songbird):
+    name = "blue_jay"
+    scale = 2.0
+    res = res_for(0.5 * 2.0)
+    pivot = 0.09 * 2.0
+    BODY = (0.042, 0.08, 0.04)
+    HEIGHT = 0.06
+    HEAD = 0.03
+    BILL = (0.022, 0.006, 0.006)
+    WING = (0.17, 0.065)
+    LEG = (0.035, 0.025)
+    TAIL = 0.07
+    STAND_PITCH = -12.0
+    FLY_LIFT = 0.03
+    ramps = {"body": ["#011c3a", "#0a3a7a", "#1e5ab8", "#3a82e0", "#78b4f8"],
+             "belly": WHITE, "head": ["#011c3a", "#0a3a7a", "#1e5ab8", "#3a82e0", "#78b4f8"],
+             "bill": BLACKISH, "wing": ["#011c3a", "#0a3a7a", "#1e5ab8", "#3a82e0", "#9ccaff"],
+             "collar": BLACK_FEATHER, "foot": DARK_FOOT, "eye": EYES}
+    shiny = {"eye", "body"}
+
+    def head_extra(self):
+        return [Part("crest", "head", "head", crest(self.HEAD, self.HEAD * 1.3)),
+                Part("collar", "collar", "neck_1", tube([[0, 0.0, 0], [0, 1.0, 0]], [0.021, 0.019], seg=10))]
+
+
+class Cardinal(Songbird):
+    name = "cardinal"
+    scale = 2.2
+    res = res_for(0.42 * 2.2)
+    pivot = 0.08 * 2.2
+    BODY = (0.036, 0.065, 0.036)
+    HEIGHT = 0.052
+    HEAD = 0.026
+    BILL = (0.016, 0.008, 0.008)
+    WING = (0.13, 0.055)
+    LEG = (0.03, 0.022)
+    TAIL = 0.06
+    STAND_PITCH = -14.0
+    FLY_LIFT = 0.02
+    RED = ["#4d0a0a", "#8c1c1c", "#c82828", "#e84a3a", "#f88a6a"]
+    ramps = {"body": RED, "belly": RED, "head": RED, "bill": ["#4d1b02", "#a44f08", "#e07020", "#f89848", "#ffc080"],
+             "wing": ["#2a0606", "#5a1414", "#8c1c1c", "#b83a2a", "#d8644a"], "mask": BLACK_FEATHER,
+             "foot": DARK_FOOT, "eye": EYES}
+    shiny = {"eye"}
+
+    def head_extra(self):
+        return [Part("crest", "head", "head", crest(self.HEAD, self.HEAD * 1.4, lean=-40)),
+                Part("mask", "mask", "head", ellipsoid((0, -self.HEAD * 0.75, -self.HEAD * 0.2),
+                                                       (self.HEAD * 0.62, self.HEAD * 0.35, self.HEAD * 0.5), 8, 6))]
+
+
+class Crow(Songbird):
+    name = "crow"
+    states = GROUND_BIRD
+    scale = 1.6
+    res = res_for(0.95 * 1.6)
+    pivot = 0.16 * 1.6
+    BODY = (0.06, 0.13, 0.058)
+    HEIGHT = 0.1
+    NECK = (0.03, 0.035, 0.03)
+    HEAD = 0.042
+    BILL = (0.045, 0.011, 0.012)
+    WING = (0.42, 0.13)
+    LEG = (0.06, 0.045)
+    TAIL = 0.1
+    STAND_PITCH = -8.0
+    FLY_LIFT = 0.05
+    FLAP = 60.0
+    ramps = {"body": BLACK_FEATHER, "belly": BLACK_FEATHER, "head": BLACK_FEATHER, "bill": BLACK_FEATHER,
+             "wing": ["#0b0b10", "#171618", "#2a2a38", "#44446a", "#6a6aa0"], "foot": DARK_FOOT,
+             "eye": ["#0b0b10", "#0b0b10", "#231c18", "#41362f", "#ffffff"]}
+    shiny = {"wing", "body", "eye"}
+
+
+class Owl(Songbird):
+    name = "owl"
+    states = SONGBIRD
+    scale = 1.5
+    res = res_for(0.8 * 1.5)
+    pivot = 0.2 * 1.5
+    BODY = (0.09, 0.09, 0.12)
+    HEIGHT = 0.15
+    NECK = (0.012, 0.06, 0.06)
+    NECK_UP = 85.0
+    HEAD = 0.075
+    BILL = (0.02, 0.008, 0.01)
+    BILL_DROP = 0.05
+    BILL_CURVE = 0.012
+    WING = (0.45, 0.16)
+    LEG = (0.05, 0.04)
+    TAIL = 0.05
+    STAND_PITCH = -55.0
+    FLY_LIFT = 0.06
+    FLAP = 50.0
+    ramps = {"body": ["#231101", "#4d2a14", "#6d4224", "#98774a", "#c0a070"],
+             "belly": CREAM, "head": ["#231101", "#4d2a14", "#6d4224", "#98774a", "#c0a070"],
+             "disc": CREAM, "bill": ["#41362f", "#64585a", "#9a9590", "#d8d4cf", "#ffffff"],
+             "wing": ["#231101", "#4d2a14", "#6d4224", "#98774a", "#c0a070"], "foot": YELLOW_FOOT,
+             "eye": ["#171618", "#171618", "#a47a08", "#f9c36d", "#ffffff"]}
+    shiny = {"eye"}
+
+    def head_extra(self):
+        h = self.HEAD
+        out = [Part("disc", "disc", "head", ellipsoid((0, -h * 0.55, -h * 0.05), (h * 0.85, h * 0.4, h * 0.75), 10, 7))]
+        for s, side in ((-1, "l"), (1, "r")):
+            out.append(Part(f"tuft_{side}", "head", "head", tube([[s * h * 0.5, 0, h * 0.7], [s * h * 0.65, h * 0.1, h * 1.25]],
+                                                                 [h * 0.18, h * 0.04], seg=6)))
+        return out
+
+
+class Eagle(Songbird):
+    name = "eagle"
+    states = GROUND_BIRD
+    scale = 1.2
+    res = res_for(2.1 * 1.2)
+    pivot = 0.35 * 1.2
+    BODY = (0.11, 0.24, 0.11)
+    HEIGHT = 0.22
+    NECK = (0.06, 0.07, 0.055)
+    NECK_UP = 60.0
+    HEAD = 0.065
+    BILL = (0.06, 0.016, 0.02)
+    BILL_DROP = 0.05
+    BILL_CURVE = 0.03
+    WING = (1.0, 0.32)
+    LEG = (0.1, 0.07)
+    TAIL = 0.13
+    STAND_PITCH = -25.0
+    FLY_LIFT = 0.1
+    FLAP = 40.0
+    ramps = {"body": ["#120c08", "#2a1609", "#46260f", "#6a3c18", "#8f5a2a"],
+             "belly": ["#120c08", "#2a1609", "#46260f", "#6a3c18", "#8f5a2a"], "head": WHITE,
+             "bill": YELLOW_FOOT, "wing": ["#120c08", "#231101", "#46260f", "#6a3c18", "#8f5a2a"],
+             "tail": WHITE, "foot": YELLOW_FOOT, "eye": ["#171618", "#4d1b02", "#a47a08", "#f9c36d", "#ffffff"]}
+    MATS = dict(Songbird.MATS, tail="tail")
+    shiny = {"eye", "bill"}
+
+
+class Pheasant(Songbird):
+    name = "pheasant"
+    states = GROUND_BIRD
+    scale = 1.4
+    res = res_for(1.2 * 1.4)
+    pivot = 0.2 * 1.4
+    BODY = (0.075, 0.15, 0.075)
+    HEIGHT = 0.16
+    NECK = (0.08, 0.03, 0.026)
+    NECK_UP = 70.0
+    HEAD = 0.035
+    BILL = (0.022, 0.007, 0.007)
+    WING = (0.32, 0.12)
+    LEG = (0.09, 0.05)
+    TAIL = 0.08
+    TAIL_LONG = 0.42
+    TAIL_DOWN = 12.0
+    FLY_LIFT = 0.06
+    ramps = {"body": ["#2a0606", "#6a2a08", "#a44f08", "#d07a28", "#f0a050"],
+             "belly": ["#2a0606", "#5a1414", "#8c3010", "#b85a20", "#d88040"],
+             "head": ["#011c10", "#01412b", "#118952", "#2fbf71", "#8edb7a"],
+             "wattle": ["#4d0a0a", "#8c1c1c", "#c82828", "#e84a3a", "#f88a6a"], "ring": WHITE,
+             "bill": CREAM, "wing": ["#231101", "#4d2a14", "#88603a", "#b08858", "#d0b078"],
+             "tail": ["#231101", "#4d2a14", "#88603a", "#b08858", "#d0b078"], "foot": DARK_FOOT, "eye": EYES}
+    MATS = dict(Songbird.MATS, neck="head", tail="tail")
+    shiny = {"head", "eye", "body"}
+
+    def head_extra(self):
+        h = self.HEAD
+        return [Part("wattle", "wattle", "head", ellipsoid((0, -h * 0.35, h * 0.05), (h * 0.95, h * 0.55, h * 0.6), 8, 6)),
+                Part("ring", "ring", "neck_1", tube([[0, 0.0, 0], [0, 0.18, 0]], [0.028, 0.027], seg=10))]
+
+
+class Macaw(Songbird):
+    name = "macaw"
+    states = SONGBIRD
+    scale = 1.5
+    res = res_for(1.15 * 1.5)
+    pivot = 0.22 * 1.5
+    BODY = (0.06, 0.12, 0.065)
+    HEIGHT = 0.1
+    NECK = (0.03, 0.04, 0.036)
+    HEAD = 0.05
+    BILL = (0.04, 0.016, 0.022)
+    BILL_DROP = 0.0
+    BILL_CURVE = 0.035
+    WING = (0.45, 0.14)
+    LEG = (0.04, 0.04)
+    TAIL = 0.06
+    TAIL_LONG = 0.42
+    TAIL_DOWN = 55.0
+    STAND_PITCH = -45.0
+    FLY_LIFT = 0.06
+    FLAP = 60.0
+    RED = ["#4d0a0a", "#8c1c1c", "#c82828", "#e84a3a", "#f88a6a"]
+    ramps = {"body": RED, "belly": RED, "head": RED, "face": WHITE,
+             "bill": ["#171618", "#64585a", "#c8c4bf", "#e8e4df", "#ffffff"],
+             "wing": ["#011c3a", "#0a3a7a", "#1e5ab8", "#3a82e0", "#78b4f8"],
+             "band": ["#4d1b02", "#a47a08", "#e0b818", "#f8e048", "#fff8a0"], "tail": RED,
+             "foot": DARK_FOOT, "eye": EYES}
+    MATS = dict(Songbird.MATS, tail="tail")
+    shiny = {"body", "wing", "eye"}
+
+    def head_extra(self):
+        h = self.HEAD
+        return [Part("face", "face", "head", ellipsoid((0, -h * 0.45, -h * 0.05), (h * 0.9, h * 0.45, h * 0.55), 8, 6))]
+
+    def body_extra(self):
+        bw, bl, bh = self.BODY
+        return [Part("band", "band", "body", ellipsoid((0, -bl * 0.1, bh * 0.35), (bw * 1.04, bl * 0.35, bh * 0.4), 10, 6))]
+
+
+class Toucan(Songbird):
+    name = "toucan"
+    states = SONGBIRD
+    scale = 1.6
+    res = res_for(0.95 * 1.6)
+    pivot = 0.2 * 1.6
+    BODY = (0.055, 0.11, 0.06)
+    HEIGHT = 0.09
+    NECK = (0.03, 0.04, 0.035)
+    HEAD = 0.045
+    BILL = (0.15, 0.022, 0.035)
+    BILL_DROP = 0.05
+    BILL_CURVE = 0.02
+    WING = (0.32, 0.12)
+    LEG = (0.035, 0.035)
+    TAIL = 0.11
+    STAND_PITCH = -35.0
+    FLY_LIFT = 0.05
+    ramps = {"body": BLACK_FEATHER, "belly": ["#4d1b02", "#a47a08", "#e0b818", "#f8e048", "#fff8a0"],
+             "head": BLACK_FEATHER, "bill": ["#4d1b02", "#a44f08", "#e07020", "#f89848", "#ffc080"],
+             "wing": BLACK_FEATHER, "foot": ["#011c3a", "#0a3a7a", "#1e5ab8", "#3a82e0", "#78b4f8"],
+             "eye": ["#011c3a", "#0a3a7a", "#1e5ab8", "#78b4f8", "#ffffff"]}
+    shiny = {"bill", "eye"}
+
+
+class Cockatoo(Songbird):
+    name = "cockatoo"
+    states = SONGBIRD
+    scale = 1.6
+    res = res_for(0.9 * 1.6)
+    pivot = 0.2 * 1.6
+    BODY = (0.06, 0.11, 0.065)
+    HEIGHT = 0.1
+    NECK = (0.03, 0.04, 0.036)
+    HEAD = 0.048
+    BILL = (0.035, 0.016, 0.022)
+    BILL_DROP = 0.0
+    BILL_CURVE = 0.03
+    WING = (0.4, 0.13)
+    LEG = (0.04, 0.035)
+    TAIL = 0.09
+    STAND_PITCH = -45.0
+    FLY_LIFT = 0.05
+    ramps = {"body": WHITE, "belly": WHITE, "head": WHITE,
+             "crest": ["#4d1b02", "#a47a08", "#e0b818", "#f8e048", "#fff8a0"],
+             "bill": ["#171618", "#231c18", "#41362f", "#64585a", "#9a9590"], "wing": WHITE,
+             "foot": DARK_FOOT, "eye": EYES}
+    shiny = {"eye"}
+
+    def head_extra(self):
+        h = self.HEAD
+        return [Part(f"crest_{i}", "crest", "head", crest(h, h * (1.5 - 0.2 * i), lean=-30 - 18 * i, width=0.3))
+                for i in range(3)]
+
+
+class Flamingo(Bird):
+    name = "flamingo"
+    states = {"idle": 8, "walk": 6, "fly": 6, "eat": 6, "fall": 6}
+    res = res_for(1.9)
+    pivot = 0.9
+    BODY = (0.1, 0.2, 0.1)
+    HEIGHT = 0.88
+    NECK = (0.55, 0.035, 0.025)
+    NECK_CURVE = 40.0
+    NECK_SEGS = 6
+    NECK_UP = 85.0
+    HEAD = 0.04
+    BILL = (0.09, 0.016, 0.018)
+    BILL_DROP = 0.2
+    BILL_CURVE = 0.04
+    WING = (0.7, 0.22)
+    LEG = (0.8, 0.07)
+    TAIL = 0.06
+    FLY_LIFT = 0.0
+    FLAP = 45.0
+    PINK = ["#64412b", "#c97b7b", "#eba0a0", "#f8c4c0", "#ffe0dc"]
+    ramps = {"body": PINK, "head": PINK, "bill": ["#0b0b10", "#171618", "#41362f", "#c8c4bf", "#e8e4df"],
+             "wing": ["#4d0a0a", "#c82828", "#e84a5a", "#f88a8a", "#f8c4c0"],
+             "foot": ["#64412b", "#b86868", "#d88888", "#eba0a0", "#f8c4c0"], "eye": EYES}
+    shiny = {"eye"}
+
+
+class Peacock(Bird):
+    """The peacock: blue, crested, its long green train trailing - raised in a fan of eyes when it
+    warns her off."""
+    name = "peacock"
+    states = {"idle": 8, "walk": 6, "eat": 6, "attack": 6, "fall": 6}
+    res = res_for(2.1)
+    pivot = 0.5
+    BODY = (0.09, 0.18, 0.09)
+    HEIGHT = 0.3
+    NECK = (0.16, 0.035, 0.028)
+    NECK_SEGS = 3
+    NECK_CURVE = 12.0
+    HEAD = 0.035
+    BILL = (0.025, 0.008, 0.008)
+    WING = (0.45, 0.16)
+    LEG = (0.12, 0.06)
+    TAIL = 0.08
+    BLUE = ["#011c3a", "#0a3a7a", "#1e5ab8", "#3a9ae0", "#78d0f8"]
+    ramps = {"body": BLUE, "belly": BLUE, "head": BLUE, "bill": CREAM,
+             "wing": ["#231101", "#4d2a14", "#88603a", "#b08858", "#d0b078"],
+             "train": ["#011c10", "#01412b", "#118952", "#2fbf71", "#8edb7a"],
+             "eyespot": ["#011c3a", "#0a3a7a", "#1e5ab8", "#4ab8e8", "#9ce8ff"],
+             "foot": DARK_FOOT, "eye": EYES}
+    MATS = dict(Bird.MATS, neck="body")
+    shiny = {"body", "train", "eye"}
+    TRAIN = 0.95
+
+    def build(self, sk):
+        parts = super().build(sk)
+        sk.add("train", None, (0, 0, 0))
+        sk.add("fan", None, (0, 0, 0))
+        L = self.TRAIN
+        # the train closed, trailing: long and narrow, tapering to its end
+        closed = [(-0.07, 0.0), (0.07, 0.0), (0.11, L * 0.6), (0.06, L), (-0.06, L), (-0.11, L * 0.6)]
+        parts.append(Part("train", "train", "train", plate(closed, 0.03)))
+        parts.append(Part("train_spots", "eyespot", "train", merge(*[
+            plate([(x + cx, y + cy) for x, y in ellipse(0, 0, 0.025, 0.035, 8)], 0.036)
+            for cx, cy in ((0.0, L * 0.45), (-0.05, L * 0.7), (0.05, L * 0.7), (0.0, L * 0.9))])))
+        # raised: a fan of eyes
+        fan = [(0.0, 0.0)] + [(math.sin(a) * L, math.cos(a) * L) for a in np.linspace(-1.1, 1.1, 13)]
+        parts.append(Part("fan", "train", "fan", plate([(x, y) for x, y in fan], 0.01)))
+        spots = []
+        for a in np.linspace(-0.95, 0.95, 7):
+            for r in (0.6, 0.88):
+                cx, cy = math.sin(a) * L * r, math.cos(a) * L * r
+                spots.append(plate([(cx + x, cy + y) for x, y in ellipse(0, 0, 0.035, 0.045, 10)], 0.016))
+        parts.append(Part("eyespots", "eyespot", "fan", merge(*spots)))
+        crest_parts = []
+        for i, a in enumerate((-20, 0, 20)):
+            crest_parts.append(tube([[0, 0, self.HEAD * 0.8], [math.sin(math.radians(a)) * 0.02, 0.0,
+                                                                self.HEAD * 0.8 + 0.05]], [0.003, 0.002], seg=5))
+            crest_parts.append(ellipsoid((math.sin(math.radians(a)) * 0.02, 0, self.HEAD * 0.8 + 0.052),
+                                         (0.008, 0.004, 0.008), 6, 4))
+        parts.append(Part("crest", "head", "head", merge(*crest_parts)))
+        return parts
+
+    def frame(self, display=0.0, **kw):
+        out = super().frame(**kw)
+        B = out["body"]
+        bw, bl, bh = self.BODY
+        root = apply(B, (0, bl * 0.85, bh * 0.25))
+        # trailing: the closed train laid back behind it, its end on the ground; raised: the fan stood up
+        trail = place(root, -math.degrees(math.asin(min(0.9, root[2] / self.TRAIN))), 0, 0)
+        up = place(root, 70 + 10 * display, 0, 0)
+        tiny = np.diag([1e-3, 1e-3, 1e-3, 1.0])
+        if display <= 0.0:
+            out["train"], out["fan"] = trail, up @ tiny
+        else:
+            out["train"] = blend(trail, up, display) @ np.diag([1 - display + 1e-3] * 3 + [1.0])
+            out["fan"] = up @ np.diag([display] * 3 + [1.0])
+        return out
+
+    def pose(self, state, f):
+        if state == "attack":
+            k = [0.3, 0.7, 1.0, 1.0, 1.0, 0.7][f]
+            out = self.frame(display=k, neck=(1.0, 0), head_pitch=-6, step=0.3 * math.sin(math.pi * f / 3))
+            return out
+        return super().pose(state, f)
+
+
+class Hummingbird(Creature):
+    """A hummingbird: green, its bill long and thin, hovering at the flowers on wings too fast to see
+    but as a blur - drawn several times life so it is seen at all."""
+    light = FRONT_LIT
+    name = "hummingbird"
+    res = 40
+    pivot = 0.3
+    scale = 5.0
+    fps = 24
+    states = {"fly": 4}
+    ramps = {"body": ["#011c10", "#01412b", "#118952", "#2fbf71", "#8edb7a"],
+             "throat": ["#4d0a0a", "#8c1c1c", "#c82828", "#e84a5a", "#f88a8a"],
+             "belly": WHITE, "bill": BLACKISH,
+             "wing": ["#41362f", "#64585a", "#9a9590", "#c8c4bf", "#e8e4df"], "eye": EYES}
+    shiny = {"body", "throat"}
+    alpha = {"wing": 0.6}
+
+    def build(self, sk):
+        sk.add("root", None, (0, 0, 0))
+        sk.add("body", "root", (0, 0, 0.05))
+        parts = [
+            Part("body", "body", "body", ellipsoid((0, 0, 0), (0.008, 0.02, 0.009), 10, 7)),
+            Part("belly", "belly", "body", ellipsoid((0, 0.002, -0.004), (0.006, 0.014, 0.006), 8, 6)),
+            Part("head", "body", "body", ellipsoid((0, -0.019, 0.006), (0.0065, 0.007, 0.0065), 8, 6)),
+            Part("throat", "throat", "body", ellipsoid((0, -0.017, 0.0), (0.005, 0.005, 0.004), 8, 5)),
+            Part("bill", "bill", "body", tube([[0, -0.025, 0.006], [0, -0.045, 0.004]], [0.0012, 0.0006], seg=5)),
+            Part("tail", "body", "body", plate([(-0.004, 0.018), (0.004, 0.018), (0.005, 0.032), (-0.005, 0.032)], 0.001)),
+            Part("eye_l", "eye", "body", ellipsoid((-0.005, -0.021, 0.008), (0.0018,) * 3, 6, 4)),
+            Part("eye_r", "eye", "body", ellipsoid((0.005, -0.021, 0.008), (0.0018,) * 3, 6, 4)),
+        ]
+        for s, side in ((-1, "l"), (1, "r")):
+            sk.add(f"wing_{side}", "body", (s * 0.006, -0.004, 0.006))
+            parts.append(Part(f"wing_{side}", "wing", f"wing_{side}",
+                              plate([(s * x, y) for x, y in ellipse(0.02, 0.002, 0.02, 0.006, 12)], 0.0008)))
+        return parts
+
+    def pose(self, state, f):
+        a = [55, 10, -40, 10][f]
+        return {"wing_l": (0, a, 0), "wing_r": (0, -a, 0),
+                "body": ((-25, 0, 0), (0, 0, 0.002 * math.sin(math.pi * f / 2)))}
+
+
+# ================================================================== the deer (hunted)
+
+class Deer(Quadruped):
+    name = "deer"
+    res = res_for(2.4)
+    pivot = 0.85
+    BODY = (0.19, 0.5, 0.23)
+    HEIGHT = 0.95
+    SHOULDER = (0.12, -0.36, -0.1)
+    HIP = (0.12, 0.38, -0.06)
+    FRONT = (0.4, 0.36, 0.12)
+    HIND = (0.42, 0.4, 0.12)
+    LEG_R = (0.055, 0.03, 0.026)
+    NECK_AT = (0.0, -0.44, 0.08)
+    NECK = 0.5
+    NECK_UP = 58
+    NECK_R = (0.11, 0.07)
+    NECK_DEEP = (1.3, 1.1)
+    HEAD_TILT = 30
+    HEAD = (0.07, 0.1, 0.075)
+    SNOUT = (0.14, 0.04, 0.045)
+    EAT_NECK = 60
+    EAT_HEAD = 35
+    EYE = 0.02
+    EARS = "point"
+    EAR = (0.045, 0.13)
+    TAIL = (0.12, 0.04, 0.03)
+    TAIL_DROP = 25
+    TAIL_TIP = "white"
+    WALK = (0.55, 0.14)
+    RUN = (1.4, 0.4)
+    GAIT = "bound"
+    ramps = {"coat": ["#231101", "#6a3c18", "#a0663a", "#c8905a", "#e0b080"], "white": CREAM,
+             "hoof": HOOF, "nose": ["#171618", "#171618", "#231c18", "#41362f", "#64585a"],
+             "antler": ["#41362f", "#98774a", "#c0a070", "#dcc090", "#f0e0c0"], "eye": EYES}
+    MATS = dict(Quadruped.MATS, belly="white", nose="nose", tail="coat")
+    shiny = {"eye", "nose"}
+
+    def head_parts(self):
+        parts = super().head_parts()
+        hx, hy, hz = self.HEAD
+        for s, side in ((-1, "l"), (1, "r")):
+            base = np.array([s * hx * 0.45, hy * 0.25, hz * 0.85])
+            b1 = base + np.array([s * 0.08, 0.05, 0.16])
+            b2 = b1 + np.array([s * 0.06, -0.02, 0.16])
+            b3 = b2 + np.array([s * 0.02, -0.06, 0.12])
+            prong1 = b1 + np.array([s * 0.0, -0.09, 0.08])
+            prong2 = b2 + np.array([s * 0.06, -0.06, 0.07])
+            mesh = merge(tube([base, b1, b2, b3], [0.016, 0.013, 0.01, 0.005], seg=6),
+                         tube([b1, prong1], [0.011, 0.004], seg=5),
+                         tube([b2, prong2], [0.009, 0.004], seg=5))
+            parts.append(Part(f"antler_{side}", "antler", "head", mesh))
+        return parts
 
 
 # ================================================================== insects (at game scale)
@@ -1323,13 +1984,17 @@ class Iguana(Creature):
     pivot = 0.1 * 1.3
     fps = 10
     super = 3
-    states = {"idle": 8, "walk": 8}
+    states = {"idle": 8, "walk": 8, "swim": 8}
     ramps = {"skin": ["#011c10", "#2e6b2a", "#4f9a3a", "#7ec850", "#b0e878"],
              "dark": ["#011c10", "#01412b", "#2e6b2a", "#4f9a3a", "#7ec850"],
              "dewlap": ["#4d1b02", "#a47a08", "#c8a030", "#e0c860", "#f8e898"],
              "eye": ["#171618", "#4d1b02", "#a44f08", "#f9c36d", "#ffffff"]}
     shiny = {"skin", "eye"}
+    tint_mats = ("skin", "dark")
     SEGS = 6
+
+    def waterline(self):
+        return 0.07 * self.scale
 
     def build(self, sk):
         sk.add("root", None, (0, 0, 0))
@@ -1392,6 +2057,10 @@ class Iguana(Creature):
             bob = [0, 0.012, 0.018, 0.006, 0, 0, 0, 0][f]
             return self.frame(bob=bob, head=4 * math.sin(2 * math.pi * t))
         w = 2 * math.pi * t
+        if state == "swim":
+            # the legs laid back along its sides, the tail sweeping it along
+            back = {leg: (0.07 if leg[0] == "h" else 0.1, 0.04) for leg in ("fl", "fr", "hl", "hr")}
+            return self.frame(sway=22 * math.sin(w), step=back, head=-6)
         step = {"fl": (0.06 * math.cos(w), 0.02 * max(0, math.sin(w))),
                 "hr": (0.06 * math.cos(w), 0.02 * max(0, math.sin(w))),
                 "fr": (-0.06 * math.cos(w), 0.02 * max(0, -math.sin(w))),
@@ -1400,7 +2069,10 @@ class Iguana(Creature):
 
 
 CREATURES = [Horse(), SaddledHorse(), Cow(), Bear(), Sheep(), Pig(), Dog(), Fox(), Cat(), Rabbit(), Squirrel(),
-             Duck(), Goose(), Swan(), Butterfly(), Bee(), Iguana()]
+             Duck(), Goose(), Swan(), Butterfly(), Bee(), Iguana(),
+             # the deer, hunted; the birds of the north and of the tropics
+             Deer(), Robin(), BlueJay(), Cardinal(), Crow(), Owl(), Eagle(), Pheasant(),
+             Macaw(), Toucan(), Cockatoo(), Flamingo(), Peacock(), Hummingbird()]
 
 def write_mount(out_npz, game_objects=None):
     """`mount`: the saddled horse as the riders' holdout (mount.npz) and, for
