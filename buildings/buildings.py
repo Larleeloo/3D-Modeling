@@ -17,6 +17,7 @@ pattern, as walls do in the Sims, without rendering again.
 
     /opt/bpy52/bin/python buildings/buildings.py passes CACHE [only=cottage,keep] [views=middle_s] [threads=4]
     python buildings/buildings.py draw CACHE /path/to/Larsons-Game/assets/buildings [preview=buildings/previews]
+    python buildings/buildings.py mesh /path/to/Larsons-Game/assets/buildings      # the 3D models (no Blender)
 
 Each building is written to assets/buildings/<key>/:
 
@@ -79,7 +80,11 @@ class Building:
     pixel = PIXEL                     # metres a pixel of its views (and a texel of its patterns)
     scale = SCALE                     # how much bigger than modelled it is made
     jump = 0.35                       # a step in depth this big (metres) is drawn as a line
-    group = "building"                # where the editor files it: "building", or "furniture" (inside)
+    group = "building"                # where the editor files it: "building", "furniture" (inside), "fixture"
+    mesh_only = False                 # only ever drawn as its 3D model (no views rendered)
+    sprite_only = False               # only ever drawn from its views (she opens, fills and breaks it)
+    flame = None                      # a light's fitting: where its flame is (its own metres, made bigger)
+    stands = False                    # a light's fitting that stands on the ground (not hung or set on something)
 
     def __init__(self):
         self.parts = OrderedDict()
@@ -101,6 +106,8 @@ class Building:
         self.footprint = [[f[0]] + [round(float(v) * s, 3) for v in f[1:]] for f in self.footprint]
         if self.door is not None:
             self.door = [round(float(v) * s, 3) for v in self.door]
+        if self.flame is not None:
+            self.flame = [round(float(v) * s, 3) for v in self.flame]
         for p in self.parts.values():
             if p.cyl is not None:
                 p.cyl = tuple(float(c) * s for c in p.cyl)
@@ -437,8 +444,9 @@ class Watermill(Building):
         zr = house_block(self, W, D, E, 40, over=0.45, gable_over=0.4)
         self.add("lower_walls", box(-W / 2 - 0.05, W / 2 + 0.05, -D / 2 - 0.05, D / 2 + 0.05, -0.3, 2.0))
         corner_boards(self, W, D, 2.0, E)
-        fit_door(self, "front", W, D, -1.6)
-        fit_window(self, "front", W, D, 1.4, sill=1.0)
+        # the door and the lower window stand on the stone base's face, 5 cm proud of the walls above it
+        fit_door(self, "front", W, D + 0.1, -1.6)
+        fit_window(self, "front", W, D + 0.1, 1.4, sill=1.0)
         fit_window(self, "front", W, D, -1.6, sill=2.75, h=0.9)
         fit_window(self, "front", W, D, 1.4, sill=2.75, h=0.9)
         fit_window(self, "back", W, D, 0.0, sill=2.75, h=0.9)
@@ -882,6 +890,7 @@ class Wardrobe(Furniture):
 @register
 class Barrel(Furniture):
     key, label = "barrel", "Barrel"
+    sprite_only = True
 
     def build(self):
         self.part("staves", "Staves", "#8a5a30", "boards", cyl=(0, 0, 0.32))
@@ -897,6 +906,7 @@ class Barrel(Furniture):
 @register
 class Crate(Furniture):
     key, label = "crate", "Crate"
+    sprite_only = True
 
     def build(self):
         self.part("wood", "Wood", "#a07040", "boards")
@@ -959,6 +969,228 @@ class Counter(Furniture):
 
 
 # ------------------------------------------------------------------ passes (Blender)
+
+# ------------------------------------------------------------------ the lights' fittings (3D models only)
+
+class Fixture(Furniture):
+    """A light's fitting - a candle, a candlestick, a chandelier, a wall sconce, a lantern: only ever a 3D
+    model, never in her way (no footprint, but those standing on the floor), its flame where the light is."""
+    group = "fixture"
+    mesh_only = True
+
+    def wax_and_flame(self, metal="#b08a3a"):
+        self.part("metal", "Metal", metal, "metal")
+        self.part("wax", "Candle", "#efe6cc", "smooth")
+        self.part("flame", "Flame", "#ffc850", "smooth", glow="always")
+
+    def candle(self, x, y, z, h=0.12, r=0.022, cup=0.045):
+        """A drip cup at z, a candle h tall in it, and its flame; returns the flame's middle."""
+        self.add("metal", kit.cylinder(x, y, cup, cup, z, z + 0.018, seg=10))
+        self.add("wax", kit.cylinder(x, y, r, r, z + 0.018, z + 0.018 + h, seg=8))
+        top = z + 0.018 + h
+        self.add("flame", kit.cone(x, y, 0.014, top + 0.006, 0.05, seg=6))
+        return (x, y, top + 0.03)
+
+
+def ring(r, z, w=0.03, h=0.03, seg=12, phase=0.0):
+    """A hoop of boxes, radius r round the upright axis, at height z."""
+    m = Mesh()
+    for i in range(seg):
+        a = 360.0 * i / seg + phase
+        L = 2 * math.pi * r / seg + 0.01
+        m.add(box(-L / 2, L / 2, -w / 2, w / 2, z, z + h).moved(Rz(a) @ T(r, 0, 0) @ Rz(90)))
+    return m
+
+
+@register
+class CandleLight(Fixture):
+    key, label = "candle", "Candle"
+
+    def build(self):
+        self.wax_and_flame()
+        self.add("metal", kit.cylinder(0, 0, 0.065, 0.06, 0, 0.012, seg=12))
+        self.flame = self.candle(0, 0, 0.012, h=0.1, r=0.026, cup=0.032)
+
+
+@register
+class Candlestick(Fixture):
+    key, label = "candlestick", "Candlestick"
+
+    def build(self):
+        self.wax_and_flame()
+        self.add("metal", kit.cylinder(0, 0, 0.075, 0.06, 0, 0.022, seg=12))
+        self.add("metal", kit.cylinder(0, 0, 0.016, 0.014, 0.022, 0.17, seg=8))
+        self.add("metal", kit.cylinder(0, 0, 0.026, 0.026, 0.085, 0.105, seg=8))       # its knop
+        self.flame = self.candle(0, 0, 0.17)
+
+
+@register
+class Candelabra(Fixture):
+    key, label = "candelabra", "Candelabra"
+
+    def build(self):
+        self.wax_and_flame()
+        self.add("metal", kit.cylinder(0, 0, 0.085, 0.07, 0, 0.022, seg=12))
+        self.add("metal", kit.cylinder(0, 0, 0.017, 0.015, 0.022, 0.3, seg=8))
+        self.add("metal", box(-0.16, 0.16, -0.012, 0.012, 0.25, 0.272))                 # its arms
+        for x in (-0.15, 0.15):
+            self.add("metal", box(x - 0.012, x + 0.012, -0.012, 0.012, 0.25, 0.3))
+            self.candle(x, 0, 0.3, h=0.11)
+        self.flame = self.candle(0, 0, 0.3, h=0.14)
+
+
+@register
+class StandingCandelabra(Fixture):
+    key, label = "standing_candelabra", "Standing candelabra"
+    stands = True
+
+    def build(self):
+        self.wax_and_flame(metal="#5a5a60")
+        for a in (90, 210, 330):                                                      # three feet
+            self.add("metal", box(0, 0.24, -0.02, 0.02, 0, 0.04).moved(Rz(a)))
+        self.add("metal", kit.cylinder(0, 0, 0.03, 0.022, 0.04, 1.36, seg=8))
+        self.add("metal", kit.cylinder(0, 0, 0.12, 0.12, 1.36, 1.38, seg=12))            # its drip pan
+        for a in (90, 210, 330):
+            c = math.radians(a)
+            self.candle(0.075 * math.cos(c), 0.075 * math.sin(c), 1.38, h=0.12, cup=0.03)
+        self.flame = self.candle(0, 0, 1.38, h=0.16, cup=0.03)
+        self.footprint = [["circle", 0, 0, 0.22]]
+
+
+@register
+class Chandelier(Fixture):
+    key, label = "chandelier", "Chandelier"
+
+    def build(self):
+        self.wax_and_flame(metal="#4a4440")
+        R = 0.38
+        self.add("metal", ring(R, 0.0, w=0.035, h=0.035, seg=16))
+        for a in range(0, 360, 60):                                                    # its spokes
+            self.add("metal", box(0, R, -0.012, 0.012, 0.005, 0.03).moved(Rz(a)))
+        self.add("metal", kit.cylinder(0, 0, 0.05, 0.03, -0.06, 0.08, seg=8))           # the boss
+        for i in range(8):                                                             # the chain up to the beam
+            z = 0.08 + i * 0.12
+            self.add("metal", box(-0.012, 0.012, -0.035, 0.035, z, z + 0.1).moved(Rz(90 * (i % 2))))
+        for a in range(0, 360, 60):
+            c = math.radians(a + 30)
+            f = self.candle(R * math.cos(c), R * math.sin(c), 0.035, h=0.1, cup=0.035)
+        self.flame = [0.0, 0.0, f[2]]
+
+
+@register
+class WallSconce(Fixture):
+    key, label = "wall_sconce", "Wall sconce"
+
+    def build(self):
+        self.wax_and_flame()
+        self.add("metal", box(-0.06, 0.06, 0.0, 0.025, 0.0, 0.26))                       # on the wall behind
+        self.add("metal", box(-0.012, 0.012, -0.15, 0.0, 0.07, 0.095))                  # its arm
+        self.flame = self.candle(0, -0.15, 0.095, h=0.11)
+
+
+@register
+class Lantern(Fixture):
+    key, label = "lantern", "Lantern"
+
+    def build(self):
+        self.part("metal", "Metal", "#3e3a38", "metal")
+        self.part("glass", "Glass", "#ffd070", "panes", glow="always")
+        s, h = 0.11, 0.22
+        self.add("glass", box(-s + 0.01, s - 0.01, -s + 0.01, s - 0.01, 0.03, h))
+        for x in (-s, s - 0.02):                                                       # its corner posts
+            for y in (-s, s - 0.02):
+                self.add("metal", box(x, x + 0.02, y, y + 0.02, 0.03, h))
+        self.add("metal", box(-s, s, -s, s, 0.0, 0.03))
+        self.add("metal", box(-s - 0.01, s + 0.01, -s - 0.01, s + 0.01, h, h + 0.02))
+        self.add("metal", kit.pyramid(-s, s, -s, s, h + 0.02, 0.09))
+        self.add("metal", box(-0.012, 0.012, -0.03, 0.03, h + 0.1, h + 0.14))           # its ring
+        self.flame = (0.0, 0.0, 0.12)
+
+
+@register
+class LanternPost(Fixture):
+    key, label = "lantern_post", "Lantern post"
+    stands = True
+
+    def build(self):
+        self.part("post", "Post", "#5a3a22", "timber")
+        self.part("metal", "Metal", "#3e3a38", "metal")
+        self.part("glass", "Glass", "#ffd070", "panes", glow="always")
+        self.add("post", box(-0.06, 0.06, -0.06, 0.06, 0, 2.2))
+        self.add("post", box(-0.05, 0.05, -0.5, 0.06, 2.08, 2.18))                       # the arm out over the path
+        s, h, top = 0.1, 0.2, 1.8
+        y = -0.42
+        self.add("glass", box(-s + 0.01, s - 0.01, y - s + 0.01, y + s - 0.01, top, top + h))
+        for x in (-s, s - 0.02):
+            for yy in (y - s, y + s - 0.02):
+                self.add("metal", box(x, x + 0.02, yy, yy + 0.02, top, top + h))
+        self.add("metal", box(-s, s, y - s, y + s, top - 0.03, top))
+        self.add("metal", kit.pyramid(-s - 0.01, s + 0.01, y - s - 0.01, y + s + 0.01, top + h, 0.08))
+        self.add("metal", box(-0.01, 0.01, y - 0.01, y + 0.01, top + h + 0.08, 2.08))   # what it hangs from
+        self.flame = (0.0, y, top + 0.1)
+        self.footprint = [["box", 0, 0, 0.14, 0.14]]
+
+
+# ------------------------------------------------------------------ 3D models (the game draws these)
+
+MESH_MAGIC = b"LGM1"
+
+
+def write_mesh(b, out_root):
+    """Write b's model to out_root/<key>/mesh.bin, for the game to draw in 3D: each part's polygons
+    (its own metres, made bigger, front -y, +z up), each corner with where on its pattern it is
+    (metres, as its views have it); the turning part apart, and what it turns about.
+
+        "LGM1", int32 groups; each: uint8 part, uint8 turns, int32 polygons; each: uint8 corners,
+        corners x (x, y, z, u, v) float32; then uint8 turns (1: float32 x 3 its pivot, uint8 its axis)
+    """
+    import struct
+    out_dir = os.path.join(out_root, b.key)
+    os.makedirs(out_dir, exist_ok=True)
+    keys = list(b.parts)
+    groups = [(k, m, 0) for k, m in b.meshes.items() if not m.empty()]
+    groups += [(k, m, 1) for k, m in b.anim.items() if not m.empty()]
+    buf = bytearray(MESH_MAGIC)
+    buf += struct.pack("<i", len(groups))
+    for key, m, turns in groups:
+        part = b.parts[key]
+        buf += struct.pack("<BBi", keys.index(key), turns, len(m.f))
+        for f in m.f:
+            uv = face_uvs(part, m.v, f)
+            buf += struct.pack("<B", len(f))
+            for i, (u, v) in zip(f, uv):
+                p = m.v[i]
+                buf += struct.pack("<5f", float(p[0]), float(p[1]), float(p[2]), float(u), float(v))
+    if b.anim_pivot is not None:
+        (px, py, pz), axis = b.anim_pivot
+        buf += struct.pack("<B3fB", 1, float(px), float(py), float(pz), ord(axis))
+    else:
+        buf += struct.pack("<B", 0)
+    with open(os.path.join(out_dir, "mesh.bin"), "wb") as fh:
+        fh.write(bytes(buf))
+    if b.mesh_only:
+        # no views: its profile from here (draw() writes the others')
+        lo, hi = None, None
+        for m in b.all_meshes().values():
+            a, c = m.bounds()
+            lo = a if lo is None else np.minimum(lo, a)
+            hi = c if hi is None else np.maximum(hi, c)
+        profile = {
+            "key": b.key, "label": b.label, "group": b.group, "pixel": b.pixel, "texel": b.pixel,
+            "height": round(float(hi[2]), 3), "model": True,
+            "parts": [{"key": k, "label": p.label, "colour": p.colour, "texture": p.texture, "glow": p.glow}
+                      for k, p in b.parts.items()],
+            "footprint": b.footprint, "door": b.door, "interior": b.interior,
+            "anim": None if not b.anim_frames else {"frames": b.anim_frames, "degrees": b.anim_degrees,
+                                                    "speed": b.anim_speed},
+        }
+        if b.flame is not None:
+            profile["flame"] = b.flame
+            profile["stands"] = b.stands
+        with open(os.path.join(out_dir, "profile.json"), "w") as fh:
+            json.dump(profile, fh, indent=1)
+    return len(groups)
+
 
 def view_basis(elev, direction):
     """The camera's right, up and forward (world, unit) for a view, as the character's sprite camera."""
@@ -1484,11 +1716,15 @@ def main(argv):
     views = opts.get("views", "").split(",") if opts.get("views") else None
     for key in only:
         b = BUILDINGS[key]()
-        if step == "passes":
+        if step == "passes" and not b.mesh_only:
             passes(b, argv[1], int(opts.get("threads", 0)), views)
-        elif step == "draw":
+        elif step == "draw" and not b.mesh_only:
             draw(b, argv[1], argv[2], opts.get("preview"), views)
             print(f"[{b.key}] drawn", flush=True)
+        elif step == "mesh" and not b.sprite_only:
+            # python buildings/buildings.py mesh /path/to/Larsons-Game/assets/buildings [only=...]
+            n = write_mesh(b, argv[1])
+            print(f"[{b.key}] model: {n} parts", flush=True)
 
 
 if __name__ == "__main__":
