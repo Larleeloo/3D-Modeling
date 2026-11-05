@@ -64,7 +64,13 @@ colours for the item: wearable_hanger, a t-shirt on a coat hanger whose
 cloth takes the colour of the item's rarity; armour_shield, a heater shield
 whose face does; and dye_bottle, a bottle whose liquid is the dye's colour.
 These two flat ones lie on their backs from above ("lie": "x"), rather than
-on their sides.
+on their sides (and so do the cut of meat, the feather and the antler).
+
+The foraged pickings and what a hunted animal leaves are pickups too,
+painted by the game for each kind: forage_berries, forage_sprig,
+forage_fruit and forage_bloom; hunt_meat (a cut of meat: beef, venison,
+pork, mutton, bear), hunt_drumstick (game, fowl), hunt_hide (a hide or
+pelt, rolled and tied), hunt_feather, hunt_antler and hunt_wool.
 
     python item_spin_sprites.py passes /tmp/spin_cache items=wearable_hanger,armour_shield,dye_bottle
 """
@@ -117,6 +123,15 @@ ITEMS = {
     # the saddle (the horse's, creatures/animals.py's horse_saddled), standing as it sits on a
     # horse, turning about the vertical from every height
     "saddle": dict(src="pickup", length=0.42, pose="level", rotate=(0, 0, 0)),
+    # what a hunted animal leaves (built below too), which the game paints for each kind: the
+    # meat (beef, venison, pork ...), the hide (cow, deer, bear, fox ...), the feather (a goose's,
+    # an eagle's, a macaw's ...), the antler, the wool
+    "hunt_meat": dict(src="pickup", length=0.17, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "hunt_drumstick": dict(src="pickup", length=0.22, pose="upright", rotate=(0, 0, 0)),
+    "hunt_hide": dict(src="pickup", length=0.15, pose="upright", rotate=(0, 0, 0)),
+    "hunt_feather": dict(src="pickup", length=0.26, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "hunt_antler": dict(src="pickup", length=0.32, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "hunt_wool": dict(src="pickup", length=0.12, pose="upright", rotate=(0, 0, 0)),
 }
 
 
@@ -739,9 +754,125 @@ def _build_saddle(spec):
     return _fit(_object("Saddle", parts, colours, smooth=("blanket", "leather", "iron")), spec)
 
 
+def _build_meat(spec):
+    """A cut of meat, standing on its edge: a thick rounded steak, a rind of
+    fat round its top and a round of bone in it - the meat painted the
+    game's colour for each kind (beef, venison, pork, mutton, bear)."""
+    t = np.linspace(0, 2 * math.pi, 40, endpoint=False)
+    # a rounded steak, a little narrower at one end
+    r = 0.08 * (1 + 0.12 * np.cos(t) - 0.05 * np.cos(2 * t))
+    poly = np.stack([r * np.cos(t), 0.075 * np.sin(t) * (1 + 0.1 * np.cos(t))], axis=1)
+
+    def front(x, z, d):
+        return -0.016 - np.minimum(d, 0.02) * 0.6
+
+    def back(x, z, d):
+        return 0.016 + np.minimum(d, 0.02) * 0.6
+
+    bone_c, bone_r = np.array([-0.03, 0.008]), 0.017
+
+    def material(side, x, z, d):
+        if side != "side" and math.hypot(x - bone_c[0], z - bone_c[1]) < bone_r:
+            return "bone"
+        if z > 0.045 and (side == "side" or d < 0.012):
+            return "fat"
+        return "meat"
+    parts = _slab(poly, 0.006, front, back, material)
+    colours = {"meat": (0.62, 0.07, 0.09), "fat": (0.95, 0.88, 0.68), "bone": (0.86, 0.86, 0.84)}
+    return _fit(_object("Meat", parts, colours, smooth=("meat", "fat")), spec)
+
+
+def _build_drumstick(spec):
+    """A drumstick: a plump round of meat on a bone, the bone's knuckle
+    below it - the meat painted for each kind (game, fowl)."""
+    parts = []
+    v, f = _ball((0.0, 0.0, 0.135), 0.05, n=20, stretch=(1.0, 1.0, 1.45))
+    parts.append((v, f, "meat"))
+    v, f = _tube([(0.0, 0.0, 0.09), (0.0, 0.0, 0.035)], 0.012, 10)
+    parts.append((v, f, "bone"))
+    for sx in (-1, 1):
+        v, f = _ball((sx * 0.012, 0.0, 0.026), 0.016, n=10)
+        parts.append((v, f, "bone"))
+    colours = {"meat": (0.66, 0.22, 0.12), "bone": (0.88, 0.87, 0.82)}
+    return _fit(_object("Drumstick", parts, colours, smooth=("meat", "bone")), spec)
+
+
+def _build_hide(spec):
+    """A hide rolled up and tied: a roll of fur lying level, two leather
+    thongs round it - the fur painted for each animal (a cow's, a deer's, a
+    bear's or a fox's pelt)."""
+    L, R = 0.15, 0.05
+    prof = [(0.0002, -L)] + [(R * (0.92 + 0.08 * math.sin(math.pi * k / 8)), -L + 2 * L * k / 8)
+                             for k in range(9)] + [(0.0002, L)]
+    v, f = _lathe(prof, 24)
+    # the roll lies along x: its axis turned from z
+    v = [(z, y, x + R) for x, y, z in v]
+    parts = [(v, f, "fur")]
+    for x0 in (-0.075, 0.075):
+        ring = [(x0, (R + 0.004) * math.sin(a), R + (R + 0.004) * math.cos(a)) for a in np.linspace(0, 2 * math.pi, 17)]
+        v, f = _tube(ring, 0.006, 6)
+        parts.append((v, f, "cord"))
+    # the hide's loose edge, a flap along the roll
+    v, f = _box((0.0, -R * 0.75, R * 0.25), (2 * L * 0.9, 0.012, R * 0.6))
+    parts.append((v, f, "fur"))
+    colours = {"fur": (0.72, 0.55, 0.38), "cord": (0.12, 0.06, 0.02)}
+    return _fit(_object("Hide", parts, colours, smooth=("fur", "cord")), spec)
+
+
+def _build_feather(spec):
+    """A feather: its quill up the middle and the vane either side of it,
+    curving a little - the vane painted for each bird (a plain one's grey, an
+    eagle's brown, a peacock's teal, a macaw's red, a flamingo's pink)."""
+    parts = []
+    quill = [(0.0, 0.0, 0.0), (0.002, 0.0, 0.06), (0.008, 0.0, 0.15), (0.02, 0.0, 0.24)]
+    v, f = _tube(quill, 0.0035, 8)
+    parts.append((v, f, "quill"))
+    v, f = _leaf((0.003, 0.0, 0.045), (0.07, 0.0, 1.0), 0.205, 0.055, thick=0.003, curl=0.0)
+    parts.append((v, f, "vane"))
+    colours = {"vane": (0.78, 0.08, 0.10), "quill": (0.92, 0.90, 0.84)}
+    return _fit(_object("Feather", parts, colours, smooth=("quill",)), spec)
+
+
+def _build_antler(spec):
+    """A shed antler: the beam curving up and back from its burr, three tines
+    off its front - painted for each (pale bone)."""
+    parts = []
+    beam = [(0.0, 0.0, 0.0), (0.03, 0.0, 0.08), (0.04, 0.0, 0.17), (0.02, 0.0, 0.26), (-0.02, 0.0, 0.32)]
+    v, f = _tube(beam, 0.013, 10)
+    parts.append((v, f, "antler"))
+    v, f = _ball((0.0, 0.0, 0.0), 0.022, n=12, stretch=(1.0, 1.0, 0.5))
+    parts.append((v, f, "antler"))
+    for (x, z), (dx, dz), ln in (((0.025, 0.06), (-1.0, 0.9), 0.09), ((0.04, 0.15), (-1.0, 1.1), 0.08),
+                                 ((0.03, 0.23), (-0.8, 1.2), 0.07)):
+        d = np.array([dx, 0.0, dz]) / math.hypot(dx, dz)
+        tip = np.array([x, 0.0, z]) + d * ln
+        v, f = _tube([(x, 0.0, z), tuple((np.array([x, 0.0, z]) + tip) / 2 + np.array([0.0, 0.01, 0.0])),
+                      tuple(tip)], 0.008, 8)
+        parts.append((v, f, "antler"))
+    colours = {"antler": (0.82, 0.72, 0.55)}
+    return _fit(_object("Antler", parts, colours, smooth=("antler",)), spec)
+
+
+def _build_wool(spec):
+    """A tuft of wool: soft round clumps heaped together - painted for each
+    (a sheep's white)."""
+    parts = []
+    rng = np.random.default_rng(20261105)
+    spots = [(0.0, 0.0, 0.035), (0.03, 0.01, 0.03), (-0.03, -0.005, 0.03), (0.01, -0.03, 0.03),
+             (-0.012, 0.03, 0.032), (0.012, 0.004, 0.065), (-0.016, -0.012, 0.062), (0.022, -0.02, 0.055),
+             (-0.026, 0.02, 0.058), (0.0, 0.006, 0.09)]
+    for c in spots:
+        v, f = _ball(c, 0.025 + rng.uniform(-0.004, 0.004), n=12)
+        parts.append((v, f, "wool"))
+    colours = {"wool": (0.93, 0.92, 0.88)}
+    return _fit(_object("Wool", parts, colours, smooth=("wool",)), spec)
+
+
 PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dye_bottle": _build_bottle,
            "forage_berries": _build_berries, "forage_sprig": _build_sprig, "forage_fruit": _build_fruit,
-           "forage_bloom": _build_bloom, "saddle": _build_saddle}
+           "forage_bloom": _build_bloom, "saddle": _build_saddle,
+           "hunt_meat": _build_meat, "hunt_drumstick": _build_drumstick, "hunt_hide": _build_hide,
+           "hunt_feather": _build_feather, "hunt_antler": _build_antler, "hunt_wool": _build_wool}
 
 
 def _box(c, size):
@@ -1114,6 +1245,32 @@ def _saddle_parts(L, C, h, x, y, z):
     return np.select([blanket, iron], [0, 2], 1)
 
 
+def _meat_parts(L, C, h, x, y, z):
+    # the painted red meat, the creamy fat, the pale grey bone
+    meat = (C > 0.08) & ((h < 60) | (h > 300))
+    fat = (C > 0.03) & ~meat
+    return np.select([meat, fat], [0, 1], 2)
+
+
+def _drumstick_parts(L, C, h, x, y, z):
+    # the painted meat, the pale bone
+    return np.where(C > 0.07, 0, 1)
+
+
+def _hide_parts(L, C, h, x, y, z):
+    # the painted fur, the dark leather thongs
+    return np.where(L < 0.55, 1, 0)
+
+
+def _feather_parts(L, C, h, x, y, z):
+    # the painted vane, the pale quill
+    return np.where(C > 0.08, 0, 1)
+
+
+def _one_part(L, C, h, x, y, z):
+    return np.zeros(np.shape(L), int)
+
+
 def _bottle_parts(L, C, h, x, y, z):
     # the red dye, the tan cork and cord, the pale glass
     liquid = C > 0.12
@@ -1142,6 +1299,13 @@ PARTS = {
     "forage_fruit": (["fruit", "leaf", "stem"], _forage_parts, [1, 1, 1]),
     "forage_bloom": (["petals", "stem", "heart"], _bloom_parts, [1, 1, 1]),
     "saddle": (["blanket", "leather", "fittings"], _saddle_parts, [1, 2, 1]),
+    # the part the game paints for each kind of thing hunted
+    "hunt_meat": (["meat", "fat", "bone"], _meat_parts, [1, 1, 1]),
+    "hunt_drumstick": (["meat", "bone"], _drumstick_parts, [1, 1]),
+    "hunt_hide": (["fur", "cord"], _hide_parts, [2, 1]),
+    "hunt_feather": (["vane", "quill"], _feather_parts, [1, 1]),
+    "hunt_antler": (["antler"], _one_part, [2]),
+    "hunt_wool": (["wool"], _one_part, [2]),
 }
 SHINY = {"blade", "fittings", "glass", "liquid", "fruit", "petals", "heart"}  # metal, crystal and glass: the parts with a glint
 GLINT = 0.9                        # how square to the light a shiny pixel faces for its glint
