@@ -224,6 +224,26 @@ def on_circle(mesh, cx, cy, r, deg):
     return mesh.moved(T(cx + r * math.cos(a), cy + r * math.sin(a), 0) @ Rz(deg + 90))
 
 
+def portal_door(b, place, out, w=1.0, h=2.0, arched=True, part="trim"):
+    """A door in a round tower's plinth: a stone surround standing `out` proud of the wall's face (as far as
+    the plinth at its foot, and a little more) with the door and its frame on its front, a step before it -
+    so the door comes down to the ground, square to the wall, never half hidden behind the plinth. `place`
+    puts a fitting built in a wall's frame (x along, the face at y = 0 facing -y) on the wall."""
+    P = out + 0.04
+    surround = box(-w / 2 - 0.32, w / 2 + 0.32, -P, 0.5, -0.3, h + (w / 2 if arched else 0) + 0.32)
+    b.add(part, place(surround))
+    d, fr = kit.door(w, h, arched=arched)
+    b.add("door", place(d.moved(T(0, -P, 0))))
+    b.add("trim", place(fr.moved(T(0, -P, 0))))
+    step = box(-w / 2 - 0.25, w / 2 + 0.25, -P - 0.5, -P, -0.3, 0.16)
+    b.add("foundation", place(step))
+    a = np.array(place(Mesh().poly([(-w / 2 - 0.25, -P - 0.5, 0), (w / 2 + 0.25, -P - 0.5, 0),
+                                    (w / 2 + 0.25, -P + 0.2, 0), (-w / 2 - 0.25, -P + 0.2, 0)])).v)
+    lo, hi = a.min(axis=0), a.max(axis=0)
+    b.step(lo[0], hi[0], lo[1], hi[1], 0.16)
+    return P
+
+
 def chimney(b, x, y, z0, z1, s=0.7, part="chimney"):
     b.add(part, box(x - s / 2, x + s / 2, y - s / 2, y + s / 2, z0, z1))
     b.add(part, box(x - s / 2 - 0.08, x + s / 2 + 0.08, y - s / 2 - 0.08, y + s / 2 + 0.08, z1, z1 + 0.16))
@@ -602,11 +622,9 @@ class RoundTower(CastlePiece):
             dark, dress = kit.slit(h=1.1, z0=z)
             self.add("slits", on_circle(dark, 0, 0, R, deg))
             self.add("trim", on_circle(dress, 0, 0, R, deg))
-        d, fr = kit.door(1.0, 2.0, arched=True)
-        self.add("door", on_circle(d, 0, 0, R, -90))
-        self.add("trim", on_circle(fr, 0, 0, R, -90))
-        self.footprint = [["circle", 0, 0, R + 0.1]]
-        self.door = [0.0, -R - 0.8]
+        P = portal_door(self, lambda m: on_circle(m, 0, 0, R, -90), 0.32, 1.0, 2.0)
+        self.footprint = [["circle", 0, 0, R + 0.1], ["box", 0, -R - P / 2 + 0.2, 1.64, P + 0.4]]
+        self.door = [0.0, -R - P - 0.8]
 
 
 @register
@@ -659,11 +677,9 @@ class Turret(CastlePiece):
         for deg in (-90 + 60, -90 - 60):
             self.add("windows", on_circle(g, 0, 0, R, deg))
             self.add("trim", on_circle(f, 0, 0, R, deg))
-        d, fr = kit.door(0.9, 1.9, arched=True)
-        self.add("door", on_circle(d, 0, 0, R, -90))
-        self.add("trim", on_circle(fr, 0, 0, R, -90))
-        self.footprint = [["circle", 0, 0, R + 0.1]]
-        self.door = [0.0, -R - 0.8]
+        P = portal_door(self, lambda m: on_circle(m, 0, 0, R, -90), 0.28, 0.9, 1.9)
+        self.footprint = [["circle", 0, 0, R + 0.1], ["box", 0, -R - P / 2 + 0.2, 1.54, P + 0.4]]
+        self.door = [0.0, -R - P - 0.8]
 
 
 @register
@@ -698,12 +714,10 @@ class Spire(CastlePiece):
                 M = T(R * ap * math.cos(math.radians(deg)), R * ap * math.sin(math.radians(deg)), 0) @ Rz(deg + 90)
                 self.add("windows", g.moved(M))
                 self.add("trim", f.moved(M))
-        d, fr = kit.door(0.9, 2.0, arched=True)
         M = T(0, -R * ap, 0)
-        self.add("door", d.moved(M))
-        self.add("trim", fr.moved(M))
-        self.footprint = [["circle", 0, 0, R + 0.1]]
-        self.door = [0.0, -R - 0.8]
+        P = portal_door(self, lambda m: m.moved(M), 0.25 + R * (1 - ap), 0.9, 2.0)
+        self.footprint = [["circle", 0, 0, R + 0.1], ["box", 0, -R * ap - P / 2 + 0.2, 1.54, P + 0.4]]
+        self.door = [0.0, -R * ap - P - 0.8]
 
 
 @register
