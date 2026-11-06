@@ -36,7 +36,7 @@ Two steps, as for the chest, so the look can change without rendering again:
     draw     (numpy, Pillow)  cel-shaded pixel art with a dark outline, the
                               colours snapped to the palette, into sheets
 
-    /opt/bpy52/bin/python creatures/critters.py passes CACHE [only=frog] [views=side_s]
+    /opt/bpy52/bin/python creatures/critters.py passes CACHE [only=frog] [views=side_s] [states=lie]
     /opt/bpy52/bin/python creatures/critters.py draw CACHE \\
         /path/to/Larsons-Game/assets/sprites/objects [preview=creatures/previews]
 """
@@ -314,7 +314,7 @@ def _matrix(M):
     return Matrix([list(r) for r in M])
 
 
-def passes(creature, cache, threads=0, views=None):
+def passes(creature, cache, threads=0, views=None, states=None):
     import bpy
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -365,6 +365,8 @@ def passes(creature, cache, threads=0, views=None):
             rig.view(elev, direction)
             n = 0
             for state, frames in creature.states.items():
+                if states and state not in states:
+                    continue
                 for f in range(frames):
                     out = os.path.join(out_dir, f"{view}_{state}_{f:02d}.npz")
                     if os.path.exists(out):
@@ -495,7 +497,7 @@ def write_sheet(frames, path):
     im.save(path, transparency=bytes(pal[:, 3].tolist()), optimize=True)
 
 
-def draw(creature, cache, out_root, preview=None, views=None):
+def draw(creature, cache, out_root, preview=None, views=None, states=None):
     src = os.path.join(cache, creature.name)
     with open(os.path.join(src, "parts.json")) as fh:
         parts = json.load(fh)["parts"]
@@ -533,13 +535,15 @@ def draw(creature, cache, out_root, preview=None, views=None):
                 return np.load(os.path.join(src, f"{view}_{state}_{f:02d}.npz"))
 
             for state in creature.states:
+                if states and state not in states:
+                    continue
                 frames = frames_for(creature, look, load, state)
                 used = {tuple(int(v) for v in c) for c in frames[frames[:, :, :, 3] > 0][:, :3]}
                 assert used <= allowed, f"{creature.name} {state} {view}: off-palette {used - allowed}"
                 write_sheet(frames, os.path.join(out_dir, "body", f"{state}_{view}.png"))
                 shots[(view, state)] = frames
     print(f"[{creature.name}] drew {out_dir}", flush=True)
-    if preview:
+    if preview and not states:
         os.makedirs(preview, exist_ok=True)
         contact_sheet(creature, shots, os.path.join(preview, f"{creature.name}.png"))
     return shots
@@ -587,11 +591,14 @@ def main(argv, creatures, doc):
     pos = [a for a in argv[1:] if "=" not in a]
     only = kw["only"].split(",") if "only" in kw else None
     views = kw["views"].split(",") if "views" in kw else None
+    states = kw["states"].split(",") if "states" in kw else None
     for c in creatures:
         if only and c.name not in only:
             continue
+        if states and not any(st in c.states for st in states):
+            continue
         if argv[0] == "passes":
-            passes(c, pos[0], int(kw.get("threads", 0)), views)
+            passes(c, pos[0], int(kw.get("threads", 0)), views, states)
         else:
-            draw(c, pos[0], pos[1], kw.get("preview"), views)
+            draw(c, pos[0], pos[1], kw.get("preview"), views, states)
     return 0

@@ -92,6 +92,7 @@ class Building:
         self.anim = OrderedDict()     # the turning parts' meshes, at rest
         self.anim_pivot = None        # (point, axis) it turns about
         self.footprint = []           # ["box", cx, cy, w, d] / ["circle", cx, cy, r]
+        self.steps = []               # ["box", cx, cy, w, d, top]: what she walks up onto - a porch, a step, stairs
         self.door = None              # [x, y]: where she stands to go in
         self.build()
         self.rescale(self.scale)
@@ -104,6 +105,7 @@ class Building:
         if self.anim_pivot is not None:
             self.anim_pivot = (tuple(float(c) * s for c in self.anim_pivot[0]), self.anim_pivot[1])
         self.footprint = [[f[0]] + [round(float(v) * s, 3) for v in f[1:]] for f in self.footprint]
+        self.steps = [[f[0]] + [round(float(v) * s, 3) for v in f[1:]] for f in self.steps]
         if self.door is not None:
             self.door = [round(float(v) * s, 3) for v in self.door]
         if self.flame is not None:
@@ -141,19 +143,39 @@ class Building:
     def part_index(self, key):
         return list(self.parts).index(key) + 1
 
+    def step(self, x0, x1, y0, y1, top):
+        """Something she walks up onto: the box x0..x1, y0..y1 (its own metres), its top `top` up."""
+        self.steps.append(["box", (x0 + x1) / 2, (y0 + y1) / 2, abs(x1 - x0), abs(y1 - y0), top])
+
+    def step_on_wall(self, side, W, D, along, x0, x1, y0, y1, top):
+        """A step built in a wall's frame (x along it, y out of it negative) on the side of a W x D block."""
+        M = kit.on_wall(Mesh().poly([(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)]), side, W, D, along)
+        a = np.array(M.v)
+        lo, hi = a.min(axis=0), a.max(axis=0)
+        self.step(lo[0], hi[0], lo[1], hi[1], top)
+
 
 # ------------------------------------------------------------------ shared pieces
 
 def house_block(b, W, D, eave, pitch, wall_t=0.3, over=0.4, gable_over=0.35, roof_thick=0.16,
                 walls="walls", sides="side_walls", plinth=0.35):
-    """Four walls with gables on the left and right, a roof over them and a plinth under."""
+    """Four walls with gables on the left and right, a roof over them and a plinth under.
+
+    The side walls' gables reach up into the roof's slab, half way through it - never up to its top,
+    where they would show through it (their faces and the roof's in the same place). b.roof_under(y)
+    then says how high the roof's underside is over y (metres from the ridge's line, either way) and
+    b.roof_top(y) its top, for what stands under the eaves."""
     b.add("foundation", box(-W / 2 - 0.08, W / 2 + 0.08, -D / 2 - 0.08, D / 2 + 0.08, -0.6, plinth))
     roof, zr = kit.gable_roof(W, D, eave, pitch, over=over, gable_over=gable_over, thick=roof_thick)
     b.add("roof", roof)
+    t = math.tan(math.radians(pitch))
+    k = roof_thick / math.cos(math.radians(pitch))
+    b.roof_top = lambda y: eave - (abs(y) - D / 2) * t
+    b.roof_under = lambda y: eave - k - (abs(y) - D / 2) * t
     b.add(walls, box(-W / 2 + wall_t, W / 2 - wall_t, -D / 2, -D / 2 + wall_t, 0, eave, skip=("bottom",)))
     b.add(walls, box(-W / 2 + wall_t, W / 2 - wall_t, D / 2 - wall_t, D / 2, 0, eave, skip=("bottom",)))
-    b.add(sides, kit.gable_wall(W / 2, D, eave, zr, wall_t, +1))
-    b.add(sides, kit.gable_wall(W / 2, D, eave, zr, wall_t, -1))
+    b.add(sides, kit.gable_wall(W / 2, D, eave - k / 2, zr - k / 2, wall_t, +1))
+    b.add(sides, kit.gable_wall(W / 2, D, eave - k / 2, zr - k / 2, wall_t, -1))
     # the ceiling under the roof, so nothing shows through from above
     b.add(walls, box(-W / 2 + wall_t, W / 2 - wall_t, -D / 2 + wall_t, D / 2 - wall_t, eave - 0.1, eave,
                      skip=("bottom",)))
@@ -161,7 +183,9 @@ def house_block(b, W, D, eave, pitch, wall_t=0.3, over=0.4, gable_over=0.35, roo
 
 
 def corner_boards(b, W, D, z0, z1, part="trim", w=0.16, out=0.04):
-    """A post on each corner, standing `out` proud of both walls."""
+    """A post on each corner, standing `out` proud of both walls - up into the roof's slab, not through it."""
+    if hasattr(b, "roof_under"):
+        z1 = min(z1, (b.roof_under(D / 2 + out) + b.roof_top(D / 2 + out)) / 2)
     for sx in (-1, 1):
         for sy in (-1, 1):
             xa, xb = sorted((sx * (W / 2 + out), sx * (W / 2 + out - w)))
@@ -185,6 +209,7 @@ def fit_door(b, side, W, D, along, w=1.0, h=2.05, arched=False, step=True, z=0.0
     if step:
         s = box(-w / 2 - 0.25, w / 2 + 0.25, -0.55, 0.0, -0.3, z + 0.16)
         b.add("foundation", kit.on_wall(s, side, W, D, along))
+        b.step_on_wall(side, W, D, along, -w / 2 - 0.25, w / 2 + 0.25, -0.55, 0.0, z + 0.16)
 
 
 def fit_slit(b, side, W, D, along, z0=2.0, h=1.0, part_dark="slits", part_dress="trim"):
@@ -276,17 +301,19 @@ class House(Building):
         # the timber frame on every face: sills, the floor's beam, the top plate, posts and braces
         for side, L in (("front", W), ("back", W), ("right", D), ("left", D)):
             fr = Mesh()
-            for z in (0.45, 2.75, E - 0.12):
+            # the top plate: under the eaves on the front and back (the roof comes down over them there)
+            top = E - 0.12 if side in ("right", "left") else min(E - 0.12, self.roof_under(D / 2 + 0.05) - 0.08)
+            for z in (0.45, 2.75, top):
                 fr.add(kit.beam((-L / 2, z), (L / 2, z)))
             n = 5 if L > 7 else 4
             xs = [-L / 2 + 0.08 + i * (L - 0.16) / (n - 1) for i in range(n)]
             for x in xs:
-                fr.add(kit.beam((x, 0.45), (x, E - 0.12)))
+                fr.add(kit.beam((x, 0.45), (x, top)))
             # braces in the end panels of each storey
             fr.add(kit.beam((xs[0], 0.45), (xs[1], 2.75), size=0.12))
             fr.add(kit.beam((xs[-1], 0.45), (xs[-2], 2.75), size=0.12))
-            fr.add(kit.beam((xs[0], 2.75), (xs[1], E - 0.12), size=0.12))
-            fr.add(kit.beam((xs[-1], 2.75), (xs[-2], E - 0.12), size=0.12))
+            fr.add(kit.beam((xs[0], 2.75), (xs[1], top), size=0.12))
+            fr.add(kit.beam((xs[-1], 2.75), (xs[-2], top), size=0.12))
             self.add("beams", kit.on_wall(fr, side, W, D))
         # the gables' king posts
         for side in ("right", "left"):
@@ -329,6 +356,9 @@ class Cabin(Building):
         # the logs' ends crossing at the corners: the front and back walls' logs and the side walls' by turns
         for k in range(8):
             z = 0.25 + k * 0.3
+            # (a log end the roof's slab would not cover, out past the eaves, is left off: none shows through it)
+            if z + 0.26 > self.roof_under(D / 2 + (0.14 if k % 2 == 0 else 0.32)) + 0.02:
+                continue
             for sx in (-1, 1):
                 for sy in (-1, 1):
                     x, y = sx * W / 2, sy * D / 2
@@ -338,10 +368,13 @@ class Cabin(Building):
                     else:
                         ya, yb = sorted((y - sy * 0.15, y + sy * 0.32))
                         self.add("side_walls", box(x - 0.14, x + 0.14, ya, yb, z, z + 0.26))
-        # the porch: a deck, posts, a roof of its own
+        # the porch: a deck she walks up onto, posts she goes round, a roof of its own
         self.add("porch", box(-W / 2 + 0.2, W / 2 - 0.2, -D / 2 - 1.9, -D / 2, -0.3, 0.32))
+        self.step(-W / 2 + 0.2, W / 2 - 0.2, -D / 2 - 1.9, -D / 2, 0.3)       # (a little under its boards: a step up)
+        posts = []
         for x in (-W / 2 + 0.4, 0.0, W / 2 - 0.4):
             self.add("trim", box(x - 0.1, x + 0.1, -D / 2 - 1.8, -D / 2 - 1.6, 0.32, 2.2))
+            posts.append(["box", x, -D / 2 - 1.7, 0.2, 0.2])
         self.add("trim", box(-W / 2 + 0.2, W / 2 - 0.2, -D / 2 - 1.85, -D / 2 - 1.55, 2.05, 2.25))
         pr = kit.extrude([(-D / 2 - 2.15, 2.12), (-D / 2, 2.55), (-D / 2, 2.68), (-D / 2 - 2.15, 2.25)],
                          (0, 1, 0), (0, 0, 1), (0, 0, 0), -W / 2 + 0.05, W / 2 - 0.05)
@@ -356,7 +389,7 @@ class Cabin(Building):
         self.add("chimney", kit.extrude([(-0.6, 1.6), (0.6, 1.6), (0.35, 2.1), (-0.35, 2.1)], (0, 1, 0), (0, 0, 1),
                                         (0, 0, 0), x0, x0 + 0.9))
         self.add("chimney", box(x0 + 0.1, x0 + 0.8, -0.35, 0.35, 2.1, zr + 0.7))
-        self.footprint = [["box", 0, 0, W, D], ["box", W / 2 + 0.77, 0, 0.9, 1.2]]
+        self.footprint = [["box", 0, 0, W, D], ["box", W / 2 + 0.77, 0, 0.9, 1.2]] + posts
         self.door = [-0.9, -D / 2 - 1.2]
 
 
@@ -713,6 +746,7 @@ class Keep(CastlePiece):
         fit_door(self, "front", W, W, 0.0, w=1.4, h=2.6, arched=True)
         for k in range(3):
             self.add("foundation", box(-1.5, 1.5, -W / 2 - 1.4 + k * 0.42, -W / 2, -0.3, 0.17 * (k + 1)))
+            self.step(-1.5, 1.5, -W / 2 - 1.4 + k * 0.42, -W / 2, 0.17 * (k + 1))
         self.footprint = [["box", 0, 0, W, W]]
         self.door = [0.0, -W / 2 - 1.9]
 
@@ -1180,7 +1214,7 @@ def write_mesh(b, out_root):
             "height": round(float(hi[2]), 3), "model": True,
             "parts": [{"key": k, "label": p.label, "colour": p.colour, "texture": p.texture, "glow": p.glow}
                       for k, p in b.parts.items()],
-            "footprint": b.footprint, "door": b.door, "interior": b.interior,
+            "footprint": b.footprint, "steps": b.steps, "door": b.door, "interior": b.interior,
             "anim": None if not b.anim_frames else {"frames": b.anim_frames, "degrees": b.anim_degrees,
                                                     "speed": b.anim_speed},
         }
@@ -1189,6 +1223,18 @@ def write_mesh(b, out_root):
             profile["stands"] = b.stands
         with open(os.path.join(out_dir, "profile.json"), "w") as fh:
             json.dump(profile, fh, indent=1)
+    else:
+        # drawn from its views too: what of it is solid, what she walks up onto and its door, as the model has
+        # them, into the profile its views wrote
+        path = os.path.join(out_dir, "profile.json")
+        if os.path.exists(path):
+            with open(path) as fh:
+                profile = json.load(fh, object_pairs_hook=OrderedDict)
+            profile["footprint"] = b.footprint
+            profile["steps"] = b.steps
+            profile["door"] = b.door
+            with open(path, "w") as fh:
+                json.dump(profile, fh, indent=1)
     return len(groups)
 
 
@@ -1571,7 +1617,7 @@ def draw(b, cache, out_root, preview=None, views=None):
         "depth": {"min": -reach, "step": 2 * reach / 254},
         "parts": [{"key": k, "label": p.label, "colour": p.colour, "texture": p.texture, "glow": p.glow}
                   for k, p in b.parts.items()],
-        "footprint": b.footprint, "door": b.door, "interior": b.interior,
+        "footprint": b.footprint, "steps": b.steps, "door": b.door, "interior": b.interior,
         "anim": None if not b.anim_frames else {"frames": b.anim_frames, "degrees": b.anim_degrees,
                                                 "speed": b.anim_speed},
     }
