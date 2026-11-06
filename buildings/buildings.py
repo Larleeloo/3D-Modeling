@@ -80,7 +80,7 @@ class Building:
     pixel = PIXEL                     # metres a pixel of its views (and a texel of its patterns)
     scale = SCALE                     # how much bigger than modelled it is made
     jump = 0.35                       # a step in depth this big (metres) is drawn as a line
-    group = "building"                # where the editor files it: "building", "furniture" (inside), "fixture"
+    group = "building"                # where the editor files it: "building", "town", "furniture" (inside), "fixture"
     mesh_only = False                 # only ever drawn as its 3D model (no views rendered)
     sprite_only = False               # only ever drawn from its views (she opens, fills and breaks it)
     flame = None                      # a light's fitting: where its flame is (its own metres, made bigger)
@@ -1014,6 +1014,741 @@ class Counter(Furniture):
         for x in (-W / 3, 0, W / 3):
             self.add("top", box(x - 0.02, x + 0.02, -D / 2 - 0.01, -D / 2, 0.05, H - 0.08))
         self.footprint = [["box", 0, 0, W, D]]
+
+
+# ------------------------------------------------------------------ the town: stalls, houses, steampunk works
+
+def sloped_slab(b, part, x0, x1, y_front, z_front, y_back, z_back, thick=0.06):
+    """A flat slab sloping from (y_front, z_front) to (y_back, z_back), x0..x1 along it: an awning, a canopy."""
+    b.add(part, kit.extrude([(y_front, z_front - thick), (y_back, z_back - thick), (y_back, z_back),
+                             (y_front, z_front)], (0, 1, 0), (0, 0, 1), (0, 0, 0), x0, x1))
+
+
+def striped_awning(b, x0, x1, y_front, z_front, y_back, z_back, n=8, parts=("awning", "awning2"), valance=0.16):
+    """An awning of n stripes along x, each stripe's part by turns, a scalloped edge hanging off its front."""
+    w = (x1 - x0) / n
+    for i in range(n):
+        part = parts[i % 2]
+        a, c = x0 + i * w, x0 + (i + 1) * w
+        sloped_slab(b, part, a, c, y_front, z_front, y_back, z_back)
+        b.add(part, box(a, c, y_front - 0.02, y_front + 0.01, z_front - valance - 0.04, z_front - 0.04))
+        b.add(part, kit.pyramid(a, c, y_front - 0.02, y_front + 0.01, z_front - valance - 0.04, -0.1))
+
+
+def stall(b, W, D, striped):
+    """A market stall: a counter across its front, a post at each corner, a canopy over, goods set out."""
+    b.part("counter", "Counter", "#7a4c2c", "boards")
+    b.part("top", "Counter top", "#a07040", "timber")
+    b.part("posts", "Posts", "#5a3a22", "timber")
+    if striped:
+        b.part("awning", "Awning", "#b03a2e", "woven")
+        b.part("awning2", "Awning stripes", "#e8dcc0", "woven")
+        b.part("sign", "Sign", "#8a5a34", "boards")
+        b.part("lettering", "Sign's picture", "#e0b040", "smooth")
+    else:
+        b.part("awning", "Canopy", "#d8c8a0", "woven")
+    b.part("goods", "Goods", "#c8a048", "woven")
+    b.part("goods2", "More goods", "#a83a3a", "smooth")
+    b.part("crates", "Crates", "#a07040", "boards")
+    H, fy = 0.95, -D / 2
+    b.add("counter", box(-W / 2 + 0.05, W / 2 - 0.05, fy, fy + 0.5, 0, H - 0.05))
+    b.add("top", box(-W / 2, W / 2, fy - 0.08, fy + 0.55, H - 0.05, H))
+    # a side board each end, the back open (the stall-holder's side), a shelf behind
+    for x in (-W / 2 + 0.05, W / 2 - 0.1):
+        b.add("counter", box(x, x + 0.05, fy + 0.5, D / 2 - 0.05, 0, 0.6))
+    b.add("counter", box(-W / 2 + 0.1, W / 2 - 0.1, D / 2 - 0.45, D / 2 - 0.05, 0.55, 0.6))
+    for x in (-W / 2 + 0.12, W / 2 - 0.12):
+        b.add("counter", box(x - 0.04, x + 0.04, D / 2 - 0.45, D / 2 - 0.05, 0, 0.55))
+    zf, zb = 2.45, 2.15
+    for x in (-W / 2 + 0.04, W / 2 - 0.04):
+        b.add("posts", cbox(x, fy + 0.04, zf / 2, 0.09, 0.09, zf))
+        b.add("posts", cbox(x, D / 2 - 0.04, zb / 2, 0.09, 0.09, zb))
+        b.add("posts", box(x - 0.04, x + 0.04, fy, D / 2, zb - 0.12, zb - 0.04))           # the side rails
+    b.add("posts", box(-W / 2, W / 2, fy, fy + 0.08, zf - 0.12, zf - 0.04))
+    b.add("posts", box(-W / 2, W / 2, D / 2 - 0.08, D / 2, zb - 0.12, zb - 0.04))
+    if striped:
+        striped_awning(b, -W / 2 - 0.15, W / 2 + 0.15, fy - 0.45, zf - 0.1, D / 2 + 0.2, zb + 0.05, n=8)
+        # the sign: a board hung off the front left post on a bracket
+        b.add("posts", box(-W / 2 - 0.5, -W / 2 + 0.04, fy - 0.02, fy + 0.04, 1.95, 2.01))
+        b.add("sign", box(-W / 2 - 0.46, -W / 2 - 0.02, fy - 0.03, fy + 0.03, 1.5, 1.9))
+        b.add("lettering", cbox(-W / 2 - 0.24, fy - 0.04, 1.7, 0.2, 0.01, 0.2))
+    else:
+        sloped_slab(b, "awning", -W / 2 - 0.15, W / 2 + 0.15, fy - 0.4, zf - 0.08, D / 2 + 0.2, zb + 0.06)
+        # its edge, hanging off the front
+        b.add("awning", box(-W / 2 - 0.15, W / 2 + 0.15, fy - 0.42, fy - 0.39, zf - 0.32, zf - 0.08))
+    # goods: sacks and baskets on the counter, a crate or two on the shelf and the ground behind
+    for x, r, h in ((-W / 2 + 0.35, 0.14, 0.28), (-W / 2 + 0.68, 0.12, 0.22)):
+        b.add("goods", kit.cylinder(x, fy + 0.25, r, r * 0.8, H, H + h, seg=10))
+    for k, x in enumerate((0.05, 0.3, 0.55)):
+        b.add("goods2", kit.cylinder(x, fy + 0.22, 0.09, 0.09, H, H + 0.09, seg=8))
+        b.add("goods2", kit.cone(x, fy + 0.22, 0.09, H + 0.09, 0.06, seg=8))
+    b.add("crates", box(W / 2 - 0.62, W / 2 - 0.2, fy + 0.08, fy + 0.45, H, H + 0.3))
+    b.add("crates", box(-0.4, 0.05, D / 2 - 0.42, D / 2 - 0.08, 0.6, 0.95))
+    b.add("crates", box(0.25, 0.75, D / 2 - 0.5, D / 2 - 0.05, 0.0, 0.45))
+    b.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class MarketStall(Building):
+    key, label = "market_stall", "Market stall"
+    interior = False
+    group = "town"
+    mesh_only = True
+
+    def build(self):
+        stall(self, 2.6, 1.5, striped=False)
+
+
+@register
+class MarketStallAwning(Building):
+    key, label = "market_stall_awning", "Market stall (striped awning)"
+    interior = False
+    group = "town"
+    mesh_only = True
+
+    def build(self):
+        stall(self, 2.8, 1.6, striped=True)
+
+
+def timber_frame(b, W, D, z0, z1, floors, part="beams", side_list=("front", "back", "right", "left"), top_of=None):
+    """Sills, floor beams, posts and braces on each of `side_list`'s faces of a W x D block, z0 to z1."""
+    for side in side_list:
+        L = W if side in ("front", "back") else D
+        top = z1 if top_of is None else top_of(side)
+        fr = Mesh()
+        for z in [z0] + list(floors) + [top]:
+            fr.add(kit.beam((-L / 2, z), (L / 2, z)))
+        n = 4 if L > 5 else 3
+        xs = [-L / 2 + 0.08 + i * (L - 0.16) / (n - 1) for i in range(n)]
+        for x in xs:
+            fr.add(kit.beam((x, z0), (x, top)))
+        levels = [z0] + list(floors) + [top]
+        for za, zb in zip(levels, levels[1:]):
+            fr.add(kit.beam((xs[0], za), (xs[1], zb), size=0.12))
+            fr.add(kit.beam((xs[-1], za), (xs[-2], zb), size=0.12))
+        b.add(part, kit.on_wall(fr, side, W, D))
+
+
+@register
+class RowHouse(Building):
+    key, label = "row_house", "Narrow town house"
+    group = "town"
+    mesh_only = True
+
+    def build(self):
+        W, D, E = 5.0, 6.0, 7.6
+        self.part("walls", "Front and back walls", "#e8dcc0", "plaster")
+        self.part("side_walls", "Side walls", "#e8dcc0", "plaster")
+        self.part("stone", "Ground floor", "#9a948a", "stone_blocks")
+        self.part("beams", "Beams", "#3e2a1c", "timber")
+        self.part("roof", "Roof", "#4e5874", "slate")
+        self.part("trim", "Trim", "#3e2a1c", "timber")
+        self.part("door", "Door", "#5a2e22", "boards")
+        self.part("shutters", "Shutters", "#7a2a2a", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.part("foundation", "Foundation", "#7e7a74", "stone_blocks")
+        self.part("chimney", "Chimney", "#8a4434", "brick")
+        zr = house_block(self, W, D, E, 56, over=0.35, gable_over=0.3, roof_thick=0.16)
+        # the ground floor in stone, a little proud of the plaster over it; a jetty's beam above
+        self.add("stone", box(-W / 2 - 0.06, W / 2 + 0.06, -D / 2 - 0.06, D / 2 + 0.06, 0.3, 2.7, skip=("bottom",)))
+        self.add("beams", box(-W / 2 - 0.12, W / 2 + 0.12, -D / 2 - 0.12, D / 2 + 0.12, 2.7, 2.88))
+        timber_frame(self, W, D, 2.88, E - 0.12, [5.2],
+                     top_of=lambda s: E - 0.12 if s in ("right", "left")
+                     else min(E - 0.12, self.roof_under(D / 2 + 0.05) - 0.08))
+        fit_door(self, "front", W, D, -1.2, h=2.1)
+        fit_window(self, "front", W, D, 1.2, sill=0.9)
+        for x in (-1.3, 1.3):
+            fit_window(self, "front", W, D, x, sill=3.5, w=0.7)
+            fit_window(self, "front", W, D, x, sill=5.8, w=0.7, h=0.9)
+            fit_window(self, "back", W, D, x, sill=3.5, w=0.7)
+        fit_window(self, "back", W, D, 0, sill=0.9)
+        # a little dormer-like window in each gable
+        for side in ("right", "left"):
+            fit_window(self, side, W, D, 0.0, sill=8.2, w=0.6, h=0.8, shutters=False)
+        chimney(self, W / 2 - 0.6, 1.2, 6.0, zr + 0.9, s=0.6)
+        self.footprint = [["box", 0, 0, W + 0.12, D + 0.12]]
+        self.door = [-1.2, -D / 2 - 0.8]
+
+
+@register
+class ShopHouse(Building):
+    key, label = "shop_house", "Shop house"
+    group = "town"
+    mesh_only = True
+
+    def build(self):
+        W, D, E = 7.0, 6.0, 5.6
+        self.part("walls", "Front and back walls", "#d8c8a8", "plaster")
+        self.part("side_walls", "Side walls", "#d8c8a8", "plaster")
+        self.part("beams", "Beams", "#4a3020", "timber")
+        self.part("roof", "Roof", "#a84a30", "clay_tiles")
+        self.part("trim", "Trim", "#2e4a3a", "timber")
+        self.part("door", "Door", "#2e4a3a", "boards")
+        self.part("shutters", "Shutters", "#2e4a3a", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.part("awning", "Awning", "#2e6a4a", "woven")
+        self.part("awning2", "Awning stripes", "#e8dcc0", "woven")
+        self.part("sign", "Sign", "#6a4026", "boards")
+        self.part("lettering", "Sign's picture", "#e0b040", "smooth")
+        self.part("foundation", "Foundation", "#8e8a82", "stone_blocks")
+        self.part("chimney", "Chimney", "#9a4a36", "brick")
+        zr = house_block(self, W, D, E, 45, over=0.45, gable_over=0.4, roof_thick=0.16)
+        timber_frame(self, W, D, 0.45, E - 0.12, [2.9], side_list=("right", "left", "back"))
+        # the shop front: a wide window of small panes either side of the door, under a striped awning
+        for x in (-2.0, 2.0):
+            glass, frame, _ = kit.window(2.0, 1.5, 0.75, shutters=False, cross=True)
+            self.add("windows", kit.on_wall(glass, "front", W, D, x))
+            self.add("trim", kit.on_wall(frame, "front", W, D, x))
+            for k in (-0.5, 0.5):                                                   # more glazing bars
+                self.add("trim", kit.on_wall(box(k - 0.02, k + 0.02, -0.045, 0, 0.75, 2.25), "front", W, D, x))
+        fit_door(self, "front", W, D, 0.0, h=2.15)
+        self.add("trim", box(-W / 2, W / 2, -D / 2 - 0.1, -D / 2, 2.55, 2.75))             # the fascia
+        self.add("sign", box(-1.3, 1.3, -D / 2 - 0.16, -D / 2 - 0.1, 2.8, 3.25))
+        self.add("lettering", box(-1.1, 1.1, -D / 2 - 0.18, -D / 2 - 0.16, 2.9, 3.15))
+        striped_awning(self, -W / 2 + 0.2, W / 2 - 0.2, -D / 2 - 1.3, 2.5, -D / 2 - 0.05, 2.75, n=10)
+        for x in (-2.0, 0.0, 2.0):
+            fit_window(self, "front", W, D, x, sill=3.6, w=0.75)
+            fit_window(self, "back", W, D, x, sill=3.6, w=0.75)
+        fit_window(self, "back", W, D, -1.8)
+        for side in ("right", "left"):
+            fit_window(self, side, W, D, 0.0, sill=3.6)
+        chimney(self, -W / 2 + 0.8, 1.0, 4.0, zr + 0.9, s=0.7)
+        self.footprint = [["box", 0, 0, W, D]]
+        self.door = [0.0, -D / 2 - 0.9]
+
+
+def gear(r, teeth, z0, z1, hub=0.2, tooth=0.14):
+    """A cog in the x-y plane, z0 to z1 thick: a rim of teeth round a disc, a hub through it."""
+    m = Mesh()
+    m.add(kit.cylinder(0, 0, r, r, z0, z1, seg=max(12, teeth)))
+    for i in range(teeth):
+        a = 360.0 * i / teeth
+        m.add(box(r - 0.02, r + tooth, -tooth * 0.55, tooth * 0.55, z0, z1).moved(Rz(a)))
+    m.add(kit.cylinder(0, 0, hub, hub, z0 - 0.04, z1 + 0.04, seg=8))
+    return m
+
+
+def pipe(b, part, pts, r=0.07, seg=8):
+    """A pipe through the points `pts` (each (x, y, z)), with a collar at each bend."""
+    for a, c in zip(pts, pts[1:]):
+        a, c = np.asarray(a, float), np.asarray(c, float)
+        d = c - a
+        L = float(np.linalg.norm(d))
+        if L < 1e-6:
+            continue
+        m = kit.cylinder(0, 0, r, r, 0, L, seg=seg, top=False, bottom=False)
+        z = d / L
+        # turn +z onto d
+        ref = np.array([1.0, 0, 0]) if abs(z[0]) < 0.9 else np.array([0, 1.0, 0])
+        x = np.cross(ref, z)
+        x /= np.linalg.norm(x)
+        y = np.cross(z, x)
+        M = np.eye(4)
+        M[:3, 0], M[:3, 1], M[:3, 2], M[:3, 3] = x, y, z, a
+        b.add(part, m.moved(M))
+    for p in pts:
+        b.add(part, kit.cylinder(p[0], p[1], r * 1.35, r * 1.35, p[2] - r * 1.35, p[2] + r * 1.35, seg=seg))
+
+
+@register
+class Workshop(Building):
+    key, label = "workshop", "Steam workshop"
+    group = "town"
+    mesh_only = True
+    anim_frames, anim_degrees, anim_speed = 8, 45.0, 18.0
+
+    def build(self):
+        W, D, E = 8.0, 6.0, 4.4
+        self.part("walls", "Front and back walls", "#9a4a36", "brick")
+        self.part("side_walls", "Side walls", "#9a4a36", "brick")
+        self.part("roof", "Roof", "#3e4458", "slate")
+        self.part("trim", "Trim", "#3a3a40", "metal")
+        self.part("door", "Doors", "#4a3a2a", "boards")
+        self.part("windows", "Windows", "#c8b070", "panes", glow=True)
+        self.part("pipes", "Pipes", "#b87333", "metal")
+        self.part("gears", "Gears", "#8a7a52", "metal")
+        self.part("stack", "Smokestack", "#5a3a30", "brick")
+        self.part("foundation", "Foundation", "#6e6a64", "stone_blocks")
+        zr = house_block(self, W, D, E, 28, over=0.35, gable_over=0.3, roof_thick=0.16)
+        string_course(self, W, D, E - 0.35, h=0.18, out=0.06)
+        # wide double doors, round-headed windows of many panes, iron lintels
+        for x in (-0.55, 0.55):
+            d, fr = kit.door(1.1, 2.6)
+            self.add("door", kit.on_wall(d, "front", W, D, x))
+        self.add("trim", kit.on_wall(box(-1.25, 1.25, -0.1, 0, 2.6, 2.8), "front", W, D))
+        self.add("trim", kit.on_wall(box(-1.25, -1.1, -0.1, 0, 0, 2.6), "front", W, D))
+        self.add("trim", kit.on_wall(box(1.1, 1.25, -0.1, 0, 0, 2.6), "front", W, D))
+        for x in (-2.9, 2.9):
+            fit_window(self, "front", W, D, x, sill=1.0, w=1.1, h=1.6, shutters=False)
+        for x in (-2.4, 0.0, 2.4):
+            fit_window(self, "back", W, D, x, sill=1.0, w=1.1, h=1.6, shutters=False)
+        fit_window(self, "left", W, D, 0.0, sill=1.0, w=1.2, h=1.6, shutters=False)
+        # the great gear in the left gable, turning; a smaller one meshing with it, still
+        hub = np.array([-W / 2 - 0.12, 0.0, E + 0.3])
+        g = gear(0.7, 12, -0.06, 0.06, hub=0.16)
+        self.add_anim("gears", g, T(*hub) @ Ry(90))
+        self.anim_pivot = (hub, "x")
+        self.add("gears", gear(0.38, 8, -0.05, 0.05, hub=0.1), T(-W / 2 - 0.12, 1.06, E - 0.2) @ Ry(90))
+        # pipes from the wall to the smokestack on the right, a stack of brick banded in iron
+        sx, sy = W / 2 + 0.8, 1.2
+        self.add("stack", kit.cylinder(sx, sy, 0.55, 0.45, 0, 9.5, seg=12))
+        for z in (2.5, 5.0, 7.5, 9.3):
+            self.add("trim", kit.cylinder(sx, sy, 0.5 + 0.06 * (1 - z / 9.5), 0.5 + 0.06 * (1 - z / 9.5),
+                                          z, z + 0.18, seg=12))
+        self.add("stack", kit.cylinder(sx, sy, 0.6, 0.6, 9.5, 9.9, seg=12))
+        pipe(self, "pipes", [(W / 2, -1.6, 2.2), (W / 2 + 0.35, -1.6, 2.2), (W / 2 + 0.35, -1.6, 3.6),
+                             (W / 2 + 0.35, 0.65, 3.6)], r=0.09)
+        pipe(self, "pipes", [(W / 2, -0.6, 1.2), (W / 2 + 0.3, -0.6, 1.2), (W / 2 + 0.3, 0.7, 1.2)], r=0.07)
+        pipe(self, "pipes", [(-W / 2 + 0.6, -D / 2, 3.6), (-W / 2 + 0.6, -D / 2 - 0.3, 3.6),
+                             (-W / 2 + 0.6, -D / 2 - 0.3, 0.4)], r=0.08)
+        self.footprint = [["box", 0, 0, W, D], ["circle", sx, sy, 0.6]]
+        self.door = [0.0, -D / 2 - 0.9]
+
+
+@register
+class ClockTower(Building):
+    key, label = "clocktower", "Clock tower"
+    group = "town"
+    mesh_only = True
+
+    def build(self):
+        S, H = 3.4, 13.0
+        self.part("walls", "Walls", "#a8a090", "stone_blocks")
+        self.part("trim", "Trim", "#7a746a", "stone_blocks")
+        self.part("roof", "Roof", "#3e4a5e", "slate")
+        self.part("door", "Door", "#5a3a22", "boards")
+        self.part("windows", "Windows", "#8aa8c0", "panes", glow=True)
+        self.part("clock", "Clock faces", "#efe6cc", "smooth", glow=True)
+        self.part("hands", "Hands and numerals", "#2a2a30", "metal")
+        self.part("brass", "Brass", "#c8a050", "metal")
+        self.part("foundation", "Foundation", "#7e7a74", "fieldstone")
+        self.add("foundation", box(-S / 2 - 0.2, S / 2 + 0.2, -S / 2 - 0.2, S / 2 + 0.2, -0.6, 0.6))
+        self.add("walls", box(-S / 2, S / 2, -S / 2, S / 2, 0.6, H, skip=("bottom",)))
+        for z in (4.4, 8.6):
+            string_course(self, S, S, z, h=0.24, out=0.08)
+        self.add("trim", box(-S / 2 - 0.25, S / 2 + 0.25, -S / 2 - 0.25, S / 2 + 0.25, H, H + 0.35))
+        # the clock stage: a little wider, the four faces on it
+        self.add("walls", box(-S / 2 - 0.15, S / 2 + 0.15, -S / 2 - 0.15, S / 2 + 0.15, H + 0.35, H + 2.6))
+        self.add("trim", box(-S / 2 - 0.3, S / 2 + 0.3, -S / 2 - 0.3, S / 2 + 0.3, H + 2.6, H + 2.85))
+        zc = H + 1.48
+        for side in ("front", "back", "right", "left"):
+            face = Mesh()
+            face.add(kit.cylinder(0, 0, 0.95, 0.95, 0, 0.06, seg=20).moved(T(0, 0, zc) @ Rx(90)))
+            ring_m = Mesh()
+            ring_m.add(kit.cylinder(0, 0, 1.08, 1.08, 0, 0.04, seg=20).moved(T(0, 0.02, zc) @ Rx(90)))
+            hands = Mesh()
+            hands.add(box(-0.04, 0.04, -0.1, -0.06, zc - 0.05, zc + 0.75))                     # twelve o'clock
+            hands.add(box(-0.04, 0.55, -0.1, -0.06, zc - 0.04, zc + 0.04).moved(
+                T(0, 0, zc) @ Ry(-30) @ T(0, 0, -zc)))                                         # about four
+            for k in range(12):
+                hands.add(box(-0.03, 0.03, -0.09, -0.06, zc + 0.78, zc + 0.9).moved(T(0, 0, zc) @ Ry(30 * k)
+                                                                                     @ T(0, 0, -zc)))
+            self.add("brass", kit.on_wall(ring_m, side, S + 0.3, S + 0.3))
+            self.add("clock", kit.on_wall(face, side, S + 0.3, S + 0.3))
+            self.add("hands", kit.on_wall(hands, side, S + 0.3, S + 0.3))
+        # the roof: a steep pyramid, a brass finial
+        self.add("roof", kit.pyramid(-S / 2 - 0.35, S / 2 + 0.35, -S / 2 - 0.35, S / 2 + 0.35, H + 2.85, 3.6))
+        self.add("brass", kit.cylinder(0, 0, 0.06, 0.06, H + 6.3, H + 7.2, seg=6))
+        self.add("brass", kit.cylinder(0, 0, 0.16, 0.16, H + 6.6, H + 6.8, seg=8))
+        fit_door(self, "front", S, S, 0.0, h=2.2, arched=True)
+        for z in (5.2, 9.4):
+            for side in ("front", "back", "right", "left"):
+                g, fr, _ = kit.window(0.5, 1.2, z, shutters=False, cross=False)
+                self.add("windows", kit.on_wall(g, side, S, S))
+                self.add("trim", kit.on_wall(fr, side, S, S))
+        self.footprint = [["box", 0, 0, S + 0.4, S + 0.4]]
+        self.door = [0.0, -S / 2 - 0.9]
+
+
+@register
+class Foundry(Building):
+    key, label = "foundry", "Foundry"
+    group = "town"
+    mesh_only = True
+
+    def build(self):
+        W, D, E = 10.0, 7.0, 5.2
+        self.part("walls", "Front and back walls", "#7a3a2e", "brick")
+        self.part("side_walls", "Side walls", "#7a3a2e", "brick")
+        self.part("roof", "Roof", "#4a4a52", "metal")
+        self.part("trim", "Trim", "#3a3a40", "metal")
+        self.part("door", "Doors", "#3e2e22", "boards")
+        self.part("windows", "Furnace glow", "#f09038", "panes", glow="always")
+        self.part("stacks", "Chimneys", "#5a3a30", "brick")
+        self.part("pipes", "Pipes", "#b87333", "metal")
+        self.part("foundation", "Foundation", "#6e6a64", "stone_blocks")
+        zr = house_block(self, W, D, E, 26, over=0.4, gable_over=0.35, roof_thick=0.14)
+        string_course(self, W, D, 3.0, h=0.2, out=0.06)
+        # a great arched doorway, tall arched windows glowing with the furnaces inside
+        d, fr = kit.door(2.4, 3.0, arched=True)
+        self.add("door", kit.on_wall(d, "front", W, D, 0.0))
+        self.add("trim", kit.on_wall(fr, "front", W, D, 0.0))
+        for x in (-3.4, -1.9, 1.9, 3.4):
+            g, f, _ = kit.window(0.8, 2.2, 1.2, shutters=False, cross=True)
+            self.add("windows", kit.on_wall(g, "front", W, D, x))
+            self.add("trim", kit.on_wall(f, "front", W, D, x))
+        for x in (-3.0, -1.0, 1.0, 3.0):
+            g, f, _ = kit.window(0.8, 2.2, 1.2, shutters=False, cross=True)
+            self.add("windows", kit.on_wall(g, "back", W, D, x))
+            self.add("trim", kit.on_wall(f, "back", W, D, x))
+        # a roof lantern along the ridge, its sides glowing
+        self.add("trim", box(-3.0, 3.0, -0.6, 0.6, zr - 0.2, zr + 0.6))
+        self.add("windows", box(-2.9, 2.9, -0.62, 0.62, zr + 0.05, zr + 0.45))
+        self.add("roof", kit.gable_roof(6.4, 1.4, zr + 0.6, 30, over=0.15, gable_over=0.1, thick=0.1)[0])
+        # two tall chimneys at the back, banded in iron
+        for x in (-3.2, 3.2):
+            self.add("stacks", box(x - 0.6, x + 0.6, D / 2 - 0.2, D / 2 + 1.0, 0, 11.5))
+            self.add("stacks", box(x - 0.72, x + 0.72, D / 2 - 0.32, D / 2 + 1.12, 11.5, 11.8))
+            for z in (4.0, 8.0):
+                self.add("trim", box(x - 0.66, x + 0.66, D / 2 - 0.26, D / 2 + 1.06, z, z + 0.16))
+        pipe(self, "pipes", [(W / 2, -2.0, 3.6), (W / 2 + 0.4, -2.0, 3.6), (W / 2 + 0.4, -2.0, 0.3)], r=0.12)
+        pipe(self, "pipes", [(W / 2, 1.5, 4.2), (W / 2 + 0.4, 1.5, 4.2), (W / 2 + 0.4, 2.8, 4.2),
+                             (W / 2 + 0.4, 2.8, 0.3)], r=0.1)
+        self.footprint = [["box", 0, 0, W, D], ["box", -3.2, D / 2 + 0.4, 1.2, 1.2],
+                          ["box", 3.2, D / 2 + 0.4, 1.2, 1.2]]
+        self.door = [0.0, -D / 2 - 1.0]
+
+
+# ------------------------------------------------------------------ a shop's counter, decor, lab gear, pots
+
+@register
+class ShopCounter(Furniture):
+    key, label = "shop_counter", "Shop counter"
+    mesh_only = True
+
+    def build(self):
+        self.part("body", "Counter", "#6a4026", "boards")
+        self.part("top", "Top", "#a07040", "timber")
+        self.part("shelves", "Shelves", "#5a3a22", "boards")
+        self.part("jars", "Jars and bottles", "#8ab8a8", "smooth")
+        self.part("jars2", "More jars", "#c87a3a", "smooth")
+        self.part("brass", "Scales", "#c8a050", "metal")
+        W, D, H = 2.2, 0.6, 1.0
+        y0 = -0.5
+        self.add("body", box(-W / 2, W / 2, y0 - D / 2, y0 + D / 2, 0, H - 0.05))
+        self.add("top", box(-W / 2 - 0.05, W / 2 + 0.05, y0 - D / 2 - 0.05, y0 + D / 2 + 0.02, H - 0.05, H))
+        for x in (-W / 3, 0, W / 3):
+            self.add("top", box(x - 0.02, x + 0.02, y0 - D / 2 - 0.01, y0 - D / 2, 0.05, H - 0.08))
+        # a pair of scales on the counter
+        self.add("brass", kit.cylinder(0.6, y0, 0.08, 0.06, H, H + 0.04, seg=8))
+        self.add("brass", box(0.585, 0.615, y0 - 0.015, y0 + 0.015, H + 0.04, H + 0.36))
+        self.add("brass", box(0.38, 0.82, y0 - 0.012, y0 + 0.012, H + 0.34, H + 0.37))
+        for x in (0.4, 0.8):
+            self.add("brass", kit.cylinder(x, y0, 0.08, 0.1, H + 0.14, H + 0.17, seg=8))
+        # the shelves behind, against the wall, jars and bottles along them
+        SW, SD, SH, yb = 2.2, 0.36, 2.0, 0.55
+        self.add("shelves", box(-SW / 2, -SW / 2 + 0.04, yb - SD / 2, yb + SD / 2, 0, SH))
+        self.add("shelves", box(SW / 2 - 0.04, SW / 2, yb - SD / 2, yb + SD / 2, 0, SH))
+        self.add("shelves", box(-SW / 2, SW / 2, yb + SD / 2 - 0.03, yb + SD / 2, 0, SH))
+        rnd = np.random.RandomState(11)
+        for z in (0.05, 0.6, 1.1, 1.6, SH - 0.04):
+            self.add("shelves", box(-SW / 2 + 0.04, SW / 2 - 0.04, yb - SD / 2, yb + SD / 2 - 0.03, z - 0.04, z))
+            if z > SH - 0.1:
+                continue
+            x = -SW / 2 + 0.14
+            while x < SW / 2 - 0.14:
+                r = rnd.uniform(0.05, 0.08)
+                h = rnd.uniform(0.14, 0.3)
+                part = "jars" if rnd.rand() < 0.55 else "jars2"
+                self.add(part, kit.cylinder(x, yb, r, r, z, z + h, seg=8))
+                if rnd.rand() < 0.5:
+                    self.add(part, kit.cylinder(x, yb, r * 0.45, r * 0.45, z + h, z + h + 0.07, seg=6))
+                x += 2 * r + rnd.uniform(0.03, 0.09)
+        self.footprint = [["box", 0, y0, W, D], ["box", 0, yb, SW, SD]]
+
+
+@register
+class Rug(Furniture):
+    key, label = "rug", "Rug"
+    mesh_only = True
+
+    def build(self):
+        self.part("rug", "Rug", "#8a2a2a", "woven")
+        self.part("border", "Border", "#d8b050", "woven")
+        W, D = 2.2, 1.5
+        self.add("rug", box(-W / 2 + 0.14, W / 2 - 0.14, -D / 2 + 0.14, D / 2 - 0.14, 0, 0.012))
+        self.add("border", box(-W / 2, W / 2, -D / 2, -D / 2 + 0.14, 0, 0.012))
+        self.add("border", box(-W / 2, W / 2, D / 2 - 0.14, D / 2, 0, 0.012))
+        self.add("border", box(-W / 2, -W / 2 + 0.14, -D / 2 + 0.14, D / 2 - 0.14, 0, 0.012))
+        self.add("border", box(W / 2 - 0.14, W / 2, -D / 2 + 0.14, D / 2 - 0.14, 0, 0.012))
+        self.add("border", box(-0.3, 0.3, -0.2, 0.2, 0.012, 0.016))                    # a medallion in the middle
+        # fringes at the ends
+        for x in (-W / 2 - 0.06, W / 2):
+            for k in range(9):
+                y = -D / 2 + 0.12 + k * (D - 0.24) / 8
+                self.add("border", box(x, x + 0.06, y - 0.015, y + 0.015, 0, 0.008))
+
+
+@register
+class Painting(Furniture):
+    key, label = "painting", "Painting (on a wall)"
+    mesh_only = True
+
+    def build(self):
+        self.part("frame", "Frame", "#c8a050", "metal")
+        self.part("canvas", "Canvas", "#4e7a5a", "smooth")
+        self.part("canvas2", "Its sky", "#9ab8d0", "smooth")
+        W, H, z0 = 0.9, 0.7, 1.4
+        self.add("frame", box(-W / 2, W / 2, -0.05, 0.0, z0, z0 + H))
+        self.add("canvas", box(-W / 2 + 0.07, W / 2 - 0.07, -0.06, -0.05, z0 + 0.07, z0 + H * 0.5))
+        self.add("canvas2", box(-W / 2 + 0.07, W / 2 - 0.07, -0.06, -0.05, z0 + H * 0.5, z0 + H - 0.07))
+        self.add("canvas", kit.pyramid(-0.25, 0.15, -0.065, -0.06, z0 + H * 0.5, 0.18))   # a hill against the sky
+
+
+@register
+class GrandfatherClock(Furniture):
+    key, label = "grandfather_clock", "Tall clock"
+    mesh_only = True
+
+    def build(self):
+        self.part("case", "Case", "#5a3220", "timber")
+        self.part("face", "Face", "#efe6cc", "smooth")
+        self.part("brass", "Brass", "#c8a050", "metal")
+        W, D, H = 0.52, 0.36, 2.1
+        self.add("case", box(-W / 2, W / 2, -D / 2, D / 2, 0, 0.32))
+        self.add("case", box(-W / 2 + 0.06, W / 2 - 0.06, -D / 2 + 0.04, D / 2, 0.32, 1.45))
+        self.add("case", box(-W / 2, W / 2, -D / 2, D / 2, 1.45, H - 0.08))
+        self.add("case", kit.pyramid(-W / 2 - 0.02, W / 2 + 0.02, -D / 2 - 0.02, D / 2 + 0.02, H - 0.08, 0.16))
+        self.add("face", kit.cylinder(0, 0, 0.18, 0.18, 0, 0.02, seg=16).moved(T(0, -D / 2, 1.75) @ Rx(90)))
+        self.add("brass", box(-0.012, 0.012, -D / 2 - 0.03, -D / 2 - 0.02, 1.75, 1.9))
+        self.add("brass", box(-0.012, 0.1, -D / 2 - 0.03, -D / 2 - 0.02, 1.74, 1.765))
+        # the pendulum behind its glass
+        self.add("brass", box(-0.01, 0.01, -D / 2 + 0.02, -D / 2 + 0.03, 0.75, 1.4))
+        self.add("brass", kit.cylinder(0, 0, 0.07, 0.07, 0, 0.02, seg=10).moved(T(0, -D / 2 + 0.02, 0.72) @ Rx(90)))
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class Banner(Furniture):
+    key, label = "banner", "Banner (on a wall)"
+    mesh_only = True
+
+    def build(self):
+        self.part("pole", "Pole", "#5a3a22", "timber")
+        self.part("cloth", "Cloth", "#8a2a2a", "woven")
+        self.part("emblem", "Emblem", "#e0b040", "smooth")
+        W, top, bot = 0.8, 2.7, 1.1
+        self.add("pole", kit.cylinder(0, 0, 0.025, 0.025, -W / 2 - 0.12, W / 2 + 0.12, seg=6).moved(
+            T(0, -0.06, top) @ Ry(90)))
+        for x in (-W / 2 - 0.12, W / 2 + 0.12):
+            self.add("pole", kit.cylinder(x, -0.06, 0.045, 0.045, top - 0.045, top + 0.045, seg=8))
+        self.add("pole", box(-0.02, 0.02, -0.06, 0.0, top, top + 0.1))                     # its hook on the wall
+        # the cloth, ending in a point
+        self.add("cloth", box(-W / 2, W / 2, -0.05, -0.04, bot + 0.3, top - 0.03))
+        self.add("cloth", kit.extrude([(-W / 2, bot + 0.3), (W / 2, bot + 0.3), (0.0, bot)],
+                                      (1, 0, 0), (0, 0, 1), (0, 0, 0), 0.04, 0.05))
+        self.add("emblem", box(-0.18, 0.18, -0.055, -0.05, 1.85, 2.25))
+        self.add("emblem", kit.pyramid(-0.18, 0.18, -0.056, -0.05, 2.25, 0.14).moved(T(0, 0, 0)))
+
+
+@register
+class PottedPlant(Furniture):
+    key, label = "potted_plant", "Potted plant"
+    mesh_only = True
+
+    def build(self):
+        self.part("pot", "Pot", "#a85a3a", "smooth")
+        self.part("soil", "Soil", "#4a3020", "smooth")
+        self.part("leaves", "Leaves", "#4e8a3a", "smooth")
+        self.part("leaves2", "Lighter leaves", "#7ab04a", "smooth")
+        self.add("pot", kit.cylinder(0, 0, 0.15, 0.2, 0, 0.36, seg=12, top=False))
+        self.add("pot", kit.cylinder(0, 0, 0.22, 0.22, 0.32, 0.4, seg=12, top=False))
+        self.add("soil", kit.cylinder(0, 0, 0.19, 0.19, 0.34, 0.35, seg=12, bottom=False))
+        rnd = np.random.RandomState(3)
+        for k in range(9):
+            a = 360.0 * k / 9 + rnd.uniform(-15, 15)
+            tilt = rnd.uniform(25, 55)
+            L = rnd.uniform(0.45, 0.75)
+            part = "leaves" if k % 2 == 0 else "leaves2"
+            leaf = kit.extrude([(0.0, 0.0), (0.06, L * 0.4), (0.0, L), (-0.06, L * 0.4)], (1, 0, 0), (0, 0, 1),
+                               (0, 0, 0), -0.005, 0.005)
+            self.add(part, leaf.moved(T(0, 0, 0.35) @ Rz(a) @ Rx(-tilt)))
+        self.footprint = [["circle", 0, 0, 0.22]]
+
+
+@register
+class AlchemyTable(Furniture):
+    key, label = "alchemy_table", "Alchemy table"
+    mesh_only = True
+
+    def build(self):
+        self.part("wood", "Table", "#5a3a22", "boards")
+        self.part("glass", "Glass", "#a8d0d8", "smooth")
+        self.part("potion", "Potions", "#58d068", "smooth", glow="always")
+        self.part("potion2", "More potions", "#c050d0", "smooth", glow="always")
+        self.part("brass", "Brass", "#c8a050", "metal")
+        self.part("flame", "Burner's flame", "#60a0ff", "smooth", glow="always")
+        W, D, H = 1.7, 0.8, 0.86
+        self.add("wood", box(-W / 2, W / 2, -D / 2, D / 2, H - 0.06, H))
+        self.add("wood", legs((-W / 2 + 0.08, W / 2 - 0.08), (-D / 2 + 0.08, D / 2 - 0.08), H - 0.06, 0.08))
+        self.add("wood", box(-W / 2 + 0.1, W / 2 - 0.1, -D / 2 + 0.1, D / 2 - 0.1, 0.18, 0.22))  # a shelf under
+        # flasks: round-bellied, conical, tall; a retort over a burner
+        self.add("glass", kit.cylinder(-0.6, -0.1, 0.1, 0.1, H, H + 0.14, seg=10))
+        self.add("potion", kit.cylinder(-0.6, -0.1, 0.095, 0.095, H, H + 0.09, seg=10))
+        self.add("glass", kit.cylinder(-0.6, -0.1, 0.03, 0.03, H + 0.14, H + 0.3, seg=6))
+        self.add("glass", kit.cone(-0.32, 0.12, 0.11, H, 0.24, seg=10))
+        self.add("potion2", kit.cone(-0.32, 0.12, 0.1, H, 0.12, seg=10, tip=(-0.32, 0.12, H + 0.1)))
+        self.add("glass", kit.cylinder(-0.32, 0.12, 0.025, 0.025, H + 0.2, H + 0.32, seg=6))
+        for x, y, h in ((0.05, 0.22, 0.26), (0.16, 0.25, 0.2)):
+            self.add("glass", kit.cylinder(x, y, 0.04, 0.04, H, H + h, seg=8))
+            self.add("potion", kit.cylinder(x, y, 0.036, 0.036, H, H + h * 0.6, seg=8))
+        self.add("brass", kit.cylinder(0.45, -0.05, 0.08, 0.08, H, H + 0.12, seg=8))       # the burner
+        self.add("flame", kit.cone(0.45, -0.05, 0.035, H + 0.12, 0.08, seg=6))
+        for k in range(3):                                                                  # its stand
+            a = math.radians(90 + 120 * k)
+            self.add("brass", box(-0.008, 0.008, -0.008, 0.008, 0, 0.32).moved(
+                T(0.45 + 0.1 * math.cos(a), -0.05 + 0.1 * math.sin(a), H)))
+        self.add("brass", kit.cylinder(0.45, -0.05, 0.12, 0.12, H + 0.3, H + 0.32, seg=10))
+        self.add("glass", kit.cylinder(0.45, -0.05, 0.11, 0.13, H + 0.32, H + 0.46, seg=10))
+        self.add("potion2", kit.cylinder(0.45, -0.05, 0.12, 0.125, H + 0.32, H + 0.4, seg=10))
+        self.add("glass", kit.cylinder(0, 0, 0.022, 0.022, 0, 0.42, seg=6).moved(
+            T(0.45, -0.05, H + 0.44) @ Ry(55)))                                            # the retort's neck
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class Boiler(Furniture):
+    key, label = "boiler", "Steam boiler"
+    mesh_only = True
+
+    def build(self):
+        self.part("copper", "Boiler", "#b87333", "metal")
+        self.part("iron", "Iron", "#44444c", "metal")
+        self.part("gauge", "Gauge", "#efe6cc", "smooth")
+        self.part("fire", "Firebox", "#f08030", "smooth", glow="always")
+        r, H = 0.5, 1.7
+        self.add("iron", box(-0.62, 0.62, -0.62, 0.62, 0, 0.5))                           # the firebox
+        self.add("fire", box(-0.25, 0.25, -0.63, -0.62, 0.1, 0.38))
+        self.add("iron", box(-0.3, 0.3, -0.66, -0.63, 0.08, 0.4))
+        self.add("fire", box(-0.22, 0.22, -0.67, -0.66, 0.12, 0.36))
+        self.add("copper", kit.cylinder(0, 0, r, r, 0.5, H, seg=16))
+        self.add("copper", kit.cone(0, 0, r, H, 0.32, seg=16))
+        for z in (0.62, 1.0, 1.38, H - 0.04):
+            self.add("iron", kit.cylinder(0, 0, r + 0.025, r + 0.025, z, z + 0.05, seg=16))
+        self.add("gauge", kit.cylinder(0, 0, 0.11, 0.11, 0, 0.03, seg=12).moved(T(0, -r - 0.02, 1.2) @ Rx(90)))
+        self.add("iron", kit.cylinder(0, 0, 0.13, 0.13, 0, 0.02, seg=12).moved(T(0, -r + 0.01, 1.2) @ Rx(90)))
+        self.add("iron", box(-0.008, 0.008, -r - 0.06, -r - 0.05, 1.2, 1.29))
+        self.add("copper", kit.cylinder(0, 0, 0.06, 0.06, H + 0.25, H + 0.7, seg=8))        # the steam pipe
+        pipe(self, "copper", [(0, 0, H + 0.7), (0, 0.6, H + 0.7), (0, 0.6, 0.2)], r=0.05)
+        self.add("iron", kit.cylinder(0.25, -0.3, 0.035, 0.035, H - 0.1, H + 0.15, seg=6))    # a valve
+        self.add("iron", kit.cylinder(0.25, -0.3, 0.08, 0.08, H + 0.15, H + 0.18, seg=8))
+        self.footprint = [["box", 0, 0, 1.24, 1.24]]
+
+
+@register
+class TeslaCoil(Furniture):
+    key, label = "tesla_coil", "Lightning coil"
+    mesh_only = True
+
+    def build(self):
+        self.part("base", "Base", "#3a3a40", "metal")
+        self.part("coil", "Coil", "#b87333", "metal")
+        self.part("core", "Core", "#d8d0c0", "smooth")
+        self.part("ring", "Top ring", "#a8a8b0", "metal")
+        self.part("spark", "Sparks", "#a0d0ff", "smooth", glow="always")
+        self.add("base", box(-0.4, 0.4, -0.4, 0.4, 0, 0.3))
+        self.add("base", box(-0.3, 0.3, -0.3, 0.3, 0.3, 0.4))
+        self.add("core", kit.cylinder(0, 0, 0.12, 0.12, 0.4, 1.9, seg=10))
+        for k in range(14):
+            z = 0.5 + k * 0.095
+            self.add("coil", kit.cylinder(0, 0, 0.15, 0.15, z, z + 0.05, seg=10))
+        self.add("ring", ring(0.32, 1.95, w=0.14, h=0.14, seg=14))
+        self.add("ring", kit.cylinder(0, 0, 0.26, 0.26, 1.95, 2.06, seg=12))
+        for a in (20, 140, 260):
+            self.add("spark", box(0.0, 0.32, -0.012, 0.012, -0.012, 0.012).moved(
+                T(0, 0, 2.02) @ Rz(a) @ T(0.42, 0, 0) @ Ry(-25)))
+        self.footprint = [["box", 0, 0, 0.8, 0.8]]
+
+
+@register
+class Distiller(Furniture):
+    key, label = "distiller", "Copper still"
+    mesh_only = True
+
+    def build(self):
+        self.part("copper", "Copper", "#b87333", "metal")
+        self.part("bricks", "Hearth", "#8a4434", "brick")
+        self.part("wood", "Barrel", "#7a5030", "boards")
+        self.part("fire", "Fire", "#f08030", "smooth", glow="always")
+        self.add("bricks", box(-0.45, 0.45, -0.45, 0.45, 0, 0.45))
+        self.add("fire", box(-0.18, 0.18, -0.46, -0.45, 0.06, 0.3))
+        self.add("copper", kit.cylinder(0, 0, 0.36, 0.4, 0.45, 0.95, seg=14))
+        self.add("copper", kit.cylinder(0, 0, 0.4, 0.22, 0.95, 1.15, seg=14))
+        self.add("copper", kit.cylinder(0, 0, 0.22, 0.12, 1.15, 1.3, seg=12))
+        self.add("copper", kit.cylinder(0, 0, 0.12, 0.05, 1.3, 1.45, seg=10))
+        pipe(self, "copper", [(0, 0, 1.45), (0.25, 0, 1.6), (0.75, 0, 1.25), (0.85, 0, 0.9)], r=0.035)
+        self.add("wood", kit.cylinder(0.85, 0, 0.24, 0.26, 0, 0.8, seg=12))                 # the condenser's tub
+        self.add("copper", kit.cylinder(0.85, 0, 0.27, 0.27, 0.15, 0.2, seg=12))
+        self.add("copper", kit.cylinder(0.85, 0, 0.27, 0.27, 0.6, 0.65, seg=12))
+        pipe(self, "copper", [(1.1, 0, 0.3), (1.25, 0, 0.3), (1.25, 0, 0.18)], r=0.025)
+        self.footprint = [["box", 0, 0, 0.9, 0.9], ["circle", 0.85, 0, 0.27]]
+
+
+@register
+class Cauldron(Furniture):
+    key, label = "cauldron", "Cauldron"
+    mesh_only = True
+
+    def build(self):
+        self.part("iron", "Iron", "#3a3a40", "metal")
+        self.part("brew", "Brew", "#6ad040", "smooth", glow="always")
+        self.part("logs", "Logs", "#5a3a22", "logs")
+        self.part("fire", "Fire", "#f0a030", "smooth", glow="always")
+        # a round-bellied pot on three legs over a fire
+        for z0, z1, r0, r1 in ((0.25, 0.35, 0.18, 0.34), (0.35, 0.55, 0.34, 0.42), (0.55, 0.75, 0.42, 0.4),
+                               (0.75, 0.82, 0.4, 0.36)):
+            self.add("iron", kit.cylinder(0, 0, r0, r1, z0, z1, seg=16, top=False, bottom=z0 == 0.25))
+        self.add("iron", kit.cylinder(0, 0, 0.4, 0.4, 0.82, 0.86, seg=16, top=False, bottom=False))
+        self.add("brew", kit.cylinder(0, 0, 0.35, 0.35, 0.74, 0.76, seg=16, bottom=False))
+        for k in range(3):
+            a = math.radians(90 + 120 * k)
+            self.add("iron", cbox(0.3 * math.cos(a), 0.3 * math.sin(a), 0.16, 0.05, 0.05, 0.32))
+        for a in (-25, 35):
+            self.add("logs", kit.cylinder(0, 0, 0.05, 0.05, -0.25, 0.25, seg=8).moved(T(0, 0, 0.05) @ Rz(a) @ Ry(90)))
+        for x, h in ((-0.06, 0.22), (0.07, 0.18)):
+            self.add("fire", kit.cone(x, 0.0, 0.08, 0.08, h, seg=6))
+        self.footprint = [["circle", 0, 0, 0.42]]
+
+
+@register
+class Pot(Furniture):
+    key, label = "pot", "Pot"
+    sprite_only = True
+
+    def build(self):
+        self.part("clay", "Clay", "#b0643c", "smooth", cyl=(0, 0, 0.2))
+        self.part("band", "Painted band", "#5a2e1e", "smooth", cyl=(0, 0, 0.21))
+        prof = [(0.0, 0.13), (0.06, 0.17), (0.16, 0.2), (0.28, 0.19), (0.36, 0.14), (0.42, 0.11), (0.46, 0.125),
+                (0.48, 0.125)]
+        for (z0, r0), (z1, r1) in zip(prof, prof[1:]):
+            self.add("clay", kit.cylinder(0, 0, r0, r1, z0, z1, seg=14, top=False, bottom=z0 == 0.0))
+        self.add("band", kit.cylinder(0, 0, 0.202, 0.2, 0.2, 0.26, seg=14, top=False, bottom=False))
+        self.add("band", kit.cylinder(0, 0, 0.1, 0.1, 0.38, 0.47, seg=14, bottom=False))    # inside the mouth, dark
+        self.footprint = [["circle", 0, 0, 0.2]]
+
+
+@register
+class LargePot(Furniture):
+    key, label = "large_pot", "Large pot"
+    sprite_only = True
+
+    def build(self):
+        self.part("clay", "Clay", "#c07848", "smooth", cyl=(0, 0, 0.28))
+        self.part("band", "Painted bands", "#3a2a24", "smooth", cyl=(0, 0, 0.29))
+        prof = [(0.0, 0.12), (0.08, 0.2), (0.25, 0.28), (0.45, 0.28), (0.6, 0.22), (0.7, 0.13), (0.8, 0.11),
+                (0.86, 0.14), (0.88, 0.14)]
+        for (z0, r0), (z1, r1) in zip(prof, prof[1:]):
+            self.add("clay", kit.cylinder(0, 0, r0, r1, z0, z1, seg=16, top=False, bottom=z0 == 0.0))
+        for z0, z1 in ((0.3, 0.34), (0.42, 0.45)):
+            self.add("band", kit.cylinder(0, 0, 0.283, 0.283, z0, z1, seg=16, top=False, bottom=False))
+        self.add("band", kit.cylinder(0, 0, 0.12, 0.12, 0.8, 0.87, seg=14, bottom=False))   # its mouth, dark
+        # two handles, each a loop from the neck out and down to the shoulder
+        for sx in (-1, 1):
+            xa, xb = sorted((sx * 0.1, sx * 0.27))
+            self.add("clay", box(xa, xb, -0.025, 0.025, 0.74, 0.78))
+            xa, xb = sorted((sx * 0.23, sx * 0.27))
+            self.add("clay", box(xa, xb, -0.025, 0.025, 0.56, 0.78))
+        self.footprint = [["circle", 0, 0, 0.28]]
 
 
 # ------------------------------------------------------------------ passes (Blender)
