@@ -301,13 +301,20 @@ class Quadruped(Creature):
         return stride / 2 - stride * ease(s), lift * math.sin(math.pi * s), math.sin(math.pi * s)
 
     def frame(self, bob=0.0, pitch=0.0, neck_up=None, neck_yaw=0.0, head_pitch=0.0, tail=(0.0, 0.0),
-              feet=None, ears=0.0, breathe=1.0, shoulders=0.0, roll=0.0, splay=0.0):
+              feet=None, ears=0.0, breathe=1.0, shoulders=0.0, roll=0.0, splay=0.0, still_legs=False):
         bw, bl, bh = self.BODY
         out = {}
         B = place((0, 0, self.HEIGHT + bob), pitch, roll, 0)
+        B_legs = B                      # what the legs hang from
         if breathe != 1.0:
             S = np.diag([breathe, 1.0, breathe, 1.0])
             B = B @ S
+            if still_legs:
+                # lying down the legs are folded still under it: only its body breathes (a folded leg's knee
+                # swings far for the shoulder's least movement, so they would seem to paddle)
+                B_legs = place((0, 0, self.HEIGHT + bob), pitch, roll, 0)
+            else:
+                B_legs = B
         out["body"] = B
         a = math.radians(self.NECK_UP if neck_up is None else neck_up)
         yaw = math.radians(neck_yaw)
@@ -334,7 +341,7 @@ class Quadruped(Creature):
             front = leg[0] == "f"
             s = -1 if leg[1] == "l" else 1
             at = self.SHOULDER if front else self.HIP
-            top = apply(B, (s * at[0], at[1], at[2]))
+            top = apply(B_legs, (s * at[0], at[1], at[2]))
             l1, l2, l3 = self.FRONT if front else self.HIND
             fy, fz, fold = feet.get(leg, (0.0, 0.0, 0.0))
             toe = np.array([s * (at[0] + 0.01), at[1] + fy, fz])
@@ -391,7 +398,7 @@ class Quadruped(Creature):
             feet = {"fl": (-0.32 * l_f, 0.02, 1.0), "fr": (-0.26 * l_f, 0.02, 1.0),
                     "hl": (-0.05 * l_h, 0.02, 1.0), "hr": (0.02 * l_h, 0.02, 1.0)}
             return self.frame(bob=-drop, feet=feet, neck_up=self.NECK_UP * 0.55, head_pitch=4 * math.sin(w),
-                              breathe=1.0 + 0.025 * math.sin(w), tail=(6 * math.sin(w), 12))
+                              breathe=1.0 + 0.025 * math.sin(w), tail=(6 * math.sin(w), 12), still_legs=True)
         if state == "fall":
             # struck down: over onto its side, the legs out, the head going down - the last frame held
             k = [0.0, 0.2, 0.5, 0.8, 0.97, 1.0][f]

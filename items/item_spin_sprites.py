@@ -132,6 +132,18 @@ ITEMS = {
     "hunt_feather": dict(src="pickup", length=0.26, pose="upright", rotate=(0, 0, 0), lie="x"),
     "hunt_antler": dict(src="pickup", length=0.32, pose="upright", rotate=(0, 0, 0), lie="x"),
     "hunt_wool": dict(src="pickup", length=0.12, pose="upright", rotate=(0, 0, 0)),
+    # her supplies (built below too), which the game paints for each: a weapon's ammunition - the
+    # whetstone, the iron wedges, the mace studs, a crystal (small for a wand, large for a staff),
+    # a bundle of arrows, a bundle of bolts - the upgrade ingot, the reshuffle scroll, the coins
+    "supply_whetstone": dict(src="pickup", length=0.16, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "supply_wedge": dict(src="pickup", length=0.14, pose="upright", rotate=(0, 0, 0)),
+    "supply_studs": dict(src="pickup", length=0.14, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "supply_crystal": dict(src="pickup", length=0.16, pose="upright", rotate=(0, 0, 0)),
+    "supply_arrows": dict(src="pickup", length=0.42, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "supply_bolts": dict(src="pickup", length=0.30, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "supply_ingot": dict(src="pickup", length=0.035, pose="level", rotate=(0, 0, 0)),
+    "supply_scroll": dict(src="pickup", length=0.22, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "supply_coins": dict(src="pickup", length=0.04, pose="level", rotate=(0, 0, 0)),
 }
 
 
@@ -868,11 +880,188 @@ def _build_wool(spec):
     return _fit(_object("Wool", parts, colours, smooth=("wool",)), spec)
 
 
+def _build_whetstone(spec):
+    """A whetstone: a long, flattened, rounded bar of grey stone, standing on
+    end, a leather strap round its middle - the stone painted the game's grey."""
+    parts = []
+    v, f = _ball((0.0, 0.0, 0.08), 0.08, n=20, stretch=(0.32, 0.16, 1.0))
+    parts.append((v, f, "stone"))
+    ring = [(0.0275 * math.cos(a), 0.0145 * math.sin(a), 0.07) for a in np.linspace(0, 2 * math.pi, 25)]
+    v, f = _tube(ring, 0.0045, 6)
+    parts.append((v, f, "leather"))
+    ring = [(0.0275 * math.cos(a), 0.0145 * math.sin(a), 0.09) for a in np.linspace(0, 2 * math.pi, 25)]
+    v, f = _tube(ring, 0.0045, 6)
+    parts.append((v, f, "leather"))
+    colours = {"stone": (0.42, 0.43, 0.46), "leather": (0.30, 0.15, 0.05)}
+    return _fit(_object("Whetstone", parts, colours, smooth=("stone", "leather")), spec)
+
+
+def _prism(tri, depth, y0=0.0):
+    """A triangular prism: the triangle `tri` (x, z) given depth along y."""
+    v = [(x, y0 - depth / 2, z) for x, z in tri] + [(x, y0 + depth / 2, z) for x, z in tri]
+    f = [(0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)]
+    return v, f
+
+
+def _build_wedge(spec):
+    """A pair of iron splitting wedges, edge down, leaning together - the
+    iron painted the game's colour."""
+    parts = []
+    for dx, lean in ((-0.022, -0.12), (0.022, 0.12)):
+        tri = [(-0.018, 0.14), (0.018, 0.14), (0.0, 0.0)]
+        tri = [(x * math.cos(lean) - (z - 0.07) * math.sin(lean) + dx, x * math.sin(lean) + (z - 0.07) * math.cos(lean)
+                + 0.07) for x, z in tri]
+        v, f = _prism(tri, 0.05)
+        parts.append((v, f, "iron"))
+    colours = {"iron": (0.33, 0.35, 0.38)}
+    return _fit(_object("Wedges", parts, colours), spec)
+
+
+def _build_studs(spec):
+    """A strip of leather with five domed mace studs riveted along it."""
+    parts = []
+    v, f = _box((0.0, 0.004, 0.07), (0.03, 0.006, 0.14))
+    parts.append((v, f, "leather"))
+    for k in range(5):
+        z = 0.014 + 0.028 * k
+        prof = [(0.011 * math.cos(a) + 0.0002, 0.011 * math.sin(a)) for a in np.linspace(0, math.pi / 2, 7)]
+        prof = [(max(r, 0.0002), h) for r, h in prof]
+        vv, ff = _lathe(prof, 14)
+        # the dome's axis along -y, out of the strip's face
+        vv = [(x, -h, y + z) for x, y, h in vv]
+        parts.append((vv, ff, "metal"))
+    colours = {"metal": (0.62, 0.62, 0.64), "leather": (0.30, 0.15, 0.05)}
+    return _fit(_object("Studs", parts, colours, smooth=("metal",)), spec)
+
+
+def _crystal_spike(base, axis, length, r):
+    """A six-sided crystal: a prism of radius r along `axis` from `base`, pointed at its end."""
+    axis = np.asarray(axis, float)
+    axis /= np.linalg.norm(axis)
+    a = np.cross(axis, [0.0, 1.0, 0.0])
+    if np.linalg.norm(a) < 1e-6:
+        a = np.cross(axis, [1.0, 0.0, 0.0])
+    a /= np.linalg.norm(a)
+    b = np.cross(axis, a)
+    base = np.asarray(base, float)
+    v = []
+    for z in (0.0, length * 0.75):
+        for i in range(6):
+            w = 2 * math.pi * i / 6
+            v.append(tuple(base + axis * z + r * (math.cos(w) * a + math.sin(w) * b)))
+    v.append(tuple(base + axis * length))
+    f = [tuple(range(5, -1, -1))]
+    for i in range(6):
+        j = (i + 1) % 6
+        f.append((i, j, 6 + j, 6 + i))
+        f.append((6 + i, 6 + j, 12))
+    return v, f
+
+
+def _build_crystal(spec):
+    """A cluster of three six-sided crystals growing out of a lump of rock -
+    the crystal painted the game's colour (a wand's small blue, a staff's
+    large violet)."""
+    parts = []
+    v, f = _ball((0.0, 0.0, 0.018), 0.035, n=10, stretch=(1.2, 1.0, 0.55))
+    parts.append((v, f, "rock"))
+    for base, axis, ln, r in (((0.0, 0.0, 0.02), (0.0, 0.0, 1.0), 0.14, 0.017),
+                              ((0.018, 0.004, 0.02), (0.5, 0.1, 1.0), 0.09, 0.012),
+                              ((-0.016, -0.004, 0.02), (-0.55, -0.15, 1.0), 0.08, 0.011)):
+        v, f = _crystal_spike(base, axis, ln, r)
+        parts.append((v, f, "crystal"))
+    colours = {"crystal": (0.15, 0.30, 0.95), "rock": (0.32, 0.30, 0.28)}
+    return _fit(_object("Crystal", parts, colours), spec)
+
+
+def _build_bundle(spec, n, length, shaft, head_len, fletch_len):
+    """A bundle of arrows (or bolts) tied with cord: wooden shafts, iron
+    heads at the top, the fletching at the bottom painted the game's colour."""
+    parts = []
+    spots = [(0.0, 0.0)] + [(0.016 * math.cos(2 * math.pi * k / (n - 1)), 0.016 * math.sin(2 * math.pi * k / (n - 1)))
+                            for k in range(n - 1)]
+    for k, (x, y) in enumerate(spots):
+        lift = 0.012 * ((k * 7) % 3)
+        v, f = _tube([(x, y, lift), (x, y, lift + length)], shaft, 6)
+        parts.append((v, f, "wood"))
+        tip = [(x, y, lift + length), (x, y, lift + length + head_len)]
+        prof = [(shaft * 2.4, 0.0), (0.0002, head_len)]
+        vv, ff = _lathe(prof, 4)
+        vv = [(vx + x, vy + y, vz + lift + length) for vx, vy, vz in vv]
+        parts.append((vv, ff, "iron"))
+        for a in (0.0, 2.1, 4.2):
+            dx, dy = math.cos(a + k), math.sin(a + k)
+            vv = [(x, y, lift + 0.01), (x + dx * 0.014, y + dy * 0.014, lift + 0.016),
+                  (x + dx * 0.014, y + dy * 0.014, lift + 0.01 + fletch_len), (x, y, lift + 0.01 + fletch_len + 0.01)]
+            parts.append((vv, [(0, 1, 2, 3), (3, 2, 1, 0)], "fletching"))
+    for z in (length * 0.35, length * 0.62):
+        ring = [(0.03 * math.cos(a), 0.03 * math.sin(a), z) for a in np.linspace(0, 2 * math.pi, 17)]
+        v, f = _tube(ring, 0.004, 6)
+        parts.append((v, f, "cord"))
+    colours = {"fletching": (0.80, 0.05, 0.08), "wood": (0.45, 0.28, 0.12), "iron": (0.40, 0.41, 0.44),
+               "cord": (0.10, 0.06, 0.03)}
+    return _fit(_object("Bundle", parts, colours, smooth=("wood", "cord")), spec)
+
+
+def _build_arrows(spec):
+    return _build_bundle(spec, 6, 0.36, 0.0035, 0.035, 0.07)
+
+
+def _build_bolts(spec):
+    return _build_bundle(spec, 5, 0.24, 0.0045, 0.03, 0.045)
+
+
+def _build_ingot(spec):
+    """An ingot: a bar wider at its foot than its top, its edges chamfered -
+    painted the game's gold."""
+    lo, hi = (0.05, 0.022), (0.04, 0.014)
+    v = [(-lo[0], -lo[1], 0.0), (lo[0], -lo[1], 0.0), (lo[0], lo[1], 0.0), (-lo[0], lo[1], 0.0),
+         (-hi[0], -hi[1], 0.03), (hi[0], -hi[1], 0.03), (hi[0], hi[1], 0.03), (-hi[0], hi[1], 0.03)]
+    f = [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    colours = {"metal": (0.85, 0.60, 0.10)}
+    return _fit(_object("Ingot", [(v, f, "metal")], colours), spec)
+
+
+def _build_scroll(spec):
+    """A scroll of parchment rolled up, a ribbon tied round its middle - the
+    ribbon painted the game's violet."""
+    parts = []
+    prof = [(0.0002, 0.0), (0.024, 0.0), (0.026, 0.004), (0.024, 0.2), (0.0002, 0.2)]
+    v, f = _lathe(prof, 20)
+    parts.append((v, f, "paper"))
+    for z in (0.09, 0.11):
+        ring = [(0.027 * math.cos(a), 0.027 * math.sin(a), z) for a in np.linspace(0, 2 * math.pi, 21)]
+        v, f = _tube(ring, 0.006, 6)
+        parts.append((v, f, "ribbon"))
+    v, f = _tube([(0.027, 0.0, 0.1), (0.05, -0.01, 0.07), (0.055, -0.014, 0.045)], 0.005, 6)
+    parts.append((v, f, "ribbon"))
+    colours = {"paper": (0.86, 0.78, 0.58), "ribbon": (0.40, 0.08, 0.70)}
+    return _fit(_object("Scroll", parts, colours, smooth=("paper", "ribbon")), spec)
+
+
+def _build_coins(spec):
+    """A little stack of gold coins and two more lying by it."""
+    parts = []
+    prof = [(0.0002, 0.0), (0.016, 0.0), (0.0165, 0.002), (0.016, 0.004), (0.0002, 0.004)]
+    for k in range(5):
+        v, f = _lathe(prof, 20)
+        dx, dy = 0.0015 * math.cos(k * 2.3), 0.0015 * math.sin(k * 2.3)
+        parts.append(([(x + dx, y + dy, z + 0.0042 * k) for x, y, z in v], f, "gold"))
+    for (cx, cy) in ((0.03, 0.012), (0.012, 0.03)):
+        v, f = _lathe(prof, 20)
+        parts.append(([(x + cx, y + cy, z) for x, y, z in v], f, "gold"))
+    colours = {"gold": (0.85, 0.62, 0.10)}
+    return _fit(_object("Coins", parts, colours), spec)
+
+
 PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dye_bottle": _build_bottle,
            "forage_berries": _build_berries, "forage_sprig": _build_sprig, "forage_fruit": _build_fruit,
            "forage_bloom": _build_bloom, "saddle": _build_saddle,
            "hunt_meat": _build_meat, "hunt_drumstick": _build_drumstick, "hunt_hide": _build_hide,
-           "hunt_feather": _build_feather, "hunt_antler": _build_antler, "hunt_wool": _build_wool}
+           "hunt_feather": _build_feather, "hunt_antler": _build_antler, "hunt_wool": _build_wool,
+           "supply_whetstone": _build_whetstone, "supply_wedge": _build_wedge, "supply_studs": _build_studs,
+           "supply_crystal": _build_crystal, "supply_arrows": _build_arrows, "supply_bolts": _build_bolts,
+           "supply_ingot": _build_ingot, "supply_scroll": _build_scroll, "supply_coins": _build_coins}
 
 
 def _box(c, size):
@@ -1267,6 +1456,35 @@ def _feather_parts(L, C, h, x, y, z):
     return np.where(C > 0.08, 0, 1)
 
 
+def _whetstone_parts(L, C, h, x, y, z):
+    # the grey stone (the game's), the brown leather strap
+    return np.where(C > 0.04, 1, 0)
+
+
+def _studs_parts(L, C, h, x, y, z):
+    # the grey metal domes (the game's), the brown leather strip
+    return np.where(C > 0.04, 1, 0)
+
+
+def _crystal_parts(L, C, h, x, y, z):
+    # the saturated crystal (the game's), the grey rock
+    return np.where(C > 0.06, 0, 1)
+
+
+def _bundle_parts(L, C, h, x, y, z):
+    # the red fletching (the game's), the brown shafts, the grey iron heads, the dark cord
+    fletch = (C > 0.1) & ((h < 45) | (h > 320))
+    iron = (C < 0.035) & (L > 0.3)
+    cord = (L < 0.3) & ~fletch & ~iron
+    return np.select([fletch, iron, cord], [0, 2, 3], 1)
+
+
+def _scroll_parts(L, C, h, x, y, z):
+    # the violet ribbon (the game's), the pale parchment
+    ribbon = (C > 0.08) & (h > 260)
+    return np.where(ribbon, 0, 1)
+
+
 def _one_part(L, C, h, x, y, z):
     return np.zeros(np.shape(L), int)
 
@@ -1306,8 +1524,18 @@ PARTS = {
     "hunt_feather": (["vane", "quill"], _feather_parts, [1, 1]),
     "hunt_antler": (["antler"], _one_part, [2]),
     "hunt_wool": (["wool"], _one_part, [2]),
+    # the part the game paints for each supply
+    "supply_whetstone": (["stone", "leather"], _whetstone_parts, [2, 1]),
+    "supply_wedge": (["iron"], _one_part, [2]),
+    "supply_studs": (["metal", "leather"], _studs_parts, [1, 1]),
+    "supply_crystal": (["crystal", "rock"], _crystal_parts, [2, 1]),
+    "supply_arrows": (["fletching", "wood", "iron", "cord"], _bundle_parts, [1, 1, 1, 1]),
+    "supply_bolts": (["fletching", "wood", "iron", "cord"], _bundle_parts, [1, 1, 1, 1]),
+    "supply_ingot": (["metal"], _one_part, [2]),
+    "supply_scroll": (["ribbon", "paper"], _scroll_parts, [1, 1]),
+    "supply_coins": (["gold"], _one_part, [2]),
 }
-SHINY = {"blade", "fittings", "glass", "liquid", "fruit", "petals", "heart"}  # metal, crystal and glass: the parts with a glint
+SHINY = {"blade", "fittings", "glass", "liquid", "fruit", "petals", "heart", "iron", "metal", "crystal", "gold"}  # metal, crystal and glass: the parts with a glint
 GLINT = 0.9                        # how square to the light a shiny pixel faces for its glint
 LIGHT_ABOVE, SHADOW_BELOW = 0.62, -0.05  # a face turned to the viewer stays mid; turned to the light, light
 SAME_TONE = 0.045                  # shades of a part closer than this (OKLab) are one

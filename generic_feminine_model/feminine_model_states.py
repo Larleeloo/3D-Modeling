@@ -207,6 +207,18 @@ TABLE = [
     # her clothes fall over it
     ("ride", 24, True, "free", 0.0, "crouch_idle"),
     ("ride_run", 18, True, "free", 0.0, "ride"),
+    # --- the jump attack (feminine_model_jump_attack.py), played in every stance
+    # with whatever is in her hands: a plunging strike from the air - the weapon
+    # drawn up over her head, driven down as she falls (the game holds its
+    # PLUNGE_HOLD frame while she drops) and struck into the ground as she lands
+    # in a crouch, then up ready
+    ("jump_attack", 24, False, "all", 0.0, "jump"),
+    # --- swimming (feminine_model_swim.py), empty hands (the weapon stowed):
+    # treading water upright, the breaststroke on the surface, the head up, and
+    # under the water, lying flat - in place, the game moving her
+    ("swim_idle", 32, True, "free", 0.0, "idle"),
+    ("swim", 28, True, "free", 1.2, "swim_idle"),
+    ("swim_under", 32, True, "free", 1.0, "swim"),
 ]
 # the states played on the horse: rendered with it as a holdout, baked with it as a collider
 MOUNTED = ("ride", "ride_run")
@@ -234,7 +246,7 @@ WAND = [r[0] for r in TABLE if r[3] == "wand" and r[0] not in AIM_UP]
 MACE = [r[0] for r in TABLE if r[3] == "mace"]
 DAGGER = [r[0] for r in TABLE if r[3] == "dagger"]
 # The dodges (feminine_model_dodge.py, made after the one-handed weapons: one version)
-DODGE = [r[0] for r in TABLE if r[3] == "all"]
+DODGE = [r[0] for r in TABLE if r[3] == "all" and r[0] in ("dash", "roll")]
 # the frames the roll shares with the dash: the push-off (the game decides
 # dash or roll by then)
 DODGE_SHARED = 5
