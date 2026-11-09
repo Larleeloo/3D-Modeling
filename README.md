@@ -1290,6 +1290,9 @@ the biomes it grows in, `"biomes": [...]`; the crystals shine at night,
 | `dead_tree` | 48 of 128 x 160 | a dead tree (waste): a twisted grey trunk, bare crooked limbs, a few withered leaves |
 | `snowy_pine` | 48 of 128 x 160 | the pine with snow on its pads (mountains) |
 | `crystal_tree` | 48 of 128 x 160 | a birch of crystal (crystal): violet-white stems, a crown of blue crystal leaves, glowing at night |
+| `great_oak` | 48 of 288 x 288 (10.8 m across) | an oak 10 m tall and 9.5 m across, as tall as the buildings round it |
+| `tall_pine` | 48 of 272 x 368 (10.2 m across) | a pine 13 m tall |
+| `tall_birch` | 48 of 192 x 304 (7.2 m across) | a silver birch 11 m tall |
 | `tall_grass_a`, `_b`, `reeds`, `fern`, `wildflowers` | 24 of 64 x 64 | tall meadow grass (bends), reeds with bulrush heads (bend; marsh, river), a fern (jungle, plains), wildflowers (plains, jungle, marsh) |
 | `dry_grass_tuft`, `tall_dry_grass`, `beach_grass`, `thorn_bush`, `crystal_grass` | 24 of 64 x 64 | the savannah's dry grass short and tall (bends), the shore's beach grass, the waste's black thorn bush, the crystal biome's crystal blades |
 | `snow_boulder`, `river_stones`, `beach_rock`, `termite_mound` | 1 of 128 x 128 | a boulder capped with snow, rounded stones in a bed, a pale weathered shore rock, a savannah termite mound |
@@ -1301,7 +1304,8 @@ the biomes it grows in, `"biomes": [...]`; the crystals shine at night,
 ![The oak's wind loop](scenery/previews/oak_tree.gif)
 ![The three tufts in the breeze](scenery/previews/grass_tufts.gif)
 
-![The trees: oak, pine, birch, autumn, and the biomes' willow, palm, jungle giant, acacia, dead tree, snowy pine and crystal tree](scenery/previews/trees.png)
+![The trees: oak, pine, birch, autumn, the biomes' willow, palm, jungle giant, acacia, dead tree, snowy pine and crystal tree, and the tall great oak, pine and birch](scenery/previews/trees.png)
+![The great oak's wind loop](scenery/previews/great_oak.gif)
 
 ![The pine's wind loop](scenery/previews/pine_tree.gif)
 ![The birch's wind loop](scenery/previews/birch_tree.gif)
@@ -1326,10 +1330,18 @@ built by the scripts, so there are no `.blend` files), sharing
 /opt/bpy52/bin/python scenery/oak_tree_sprites.py draw /tmp/oak_cache \
     /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
 # the same for grass_tuft_sprites.py and rock_sprites.py; tree_species.py does the pine, the birch,
-# the autumn tree and the biomes' seven, a folder of cache each (only=pine_tree,... for some of them)
+# the autumn tree, the biomes' seven and the three tall trees, a folder of cache each (only=pine_tree,... for
+# some of them)
 python3 scenery/grass_ground.py /path/to/Larsons-Game/assets/scenery [seed=7] [preview=scenery/previews]
 python3 scenery/ground_textures.py /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
 ```
+
+The **tall trees** (`great_oak`, `tall_pine`, `tall_birch`) are the oak, the
+pine and the birch grown 2 to 2.3 times as big (`grand()`): the whole
+skeleton, its wood and its clumps scaled, the leaves a little bigger and more
+of them, drawn at the same 3.75 cm a pixel as every other tree - not the small
+tree blown up - so they stand as tall as the buildings and keep the art's
+pixel. A frame of one takes 6-17 s in software Blender.
 
 `tree_species.py` builds its trees on `oak_tree_sprites.py`'s: the same leaf
 clumps round hidden cores, the same wind rig and the same drawing, each
@@ -1554,6 +1566,38 @@ python buildings/buildings.py draw /tmp/bld_cache /path/to/Larsons-Game/assets/b
 A building's own `pixel`, `scale`, `jump` (how far a depth step is to be a
 line) and `group` are class attributes, so a new piece of furniture is a
 `Furniture` subclass with its parts, meshes and footprint.
+
+### 3D models (`mesh`) and the furniture's shelves
+
+```bash
+python buildings/buildings.py mesh /path/to/Larsons-Game/assets/buildings [only=barrel,crate]
+```
+
+writes each kind's model as `mesh.bin` beside its `profile.json` (pure numpy,
+no Blender): its faces, each corner's part and texel. The game draws a kind
+with a `mesh.bin` as a 3D model, coloured and patterned part by part as the
+views are. A class with `mesh_only = True` is only ever a model: `mesh` writes
+its `profile.json` too (`"model": true`), and it has no views to render. The
+barrel, the crate, the pot, the large pot and the **storage chest** are models
+now (still opened, filled and broken in the game); so is the **water wheel**,
+standing on its own on two piers, its wheel turning about its axle.
+
+A piece of furniture's `shelf` files it in the editor: none for
+**Furniture**, `"kitchen"` (**Kitchen, bath**), `"decor"`, `"plants"`,
+`"farm"`, `"clutter"`. What there is:
+
+| Shelf | Pieces |
+|---|---|
+| Furniture | side table, nightstand, armchair, settee, rocking chair, footstool, chest of drawers, writing desk, tall shelves, a shelf on a wall, coat rack |
+| Kitchen, bath | iron stove, bread oven, sink and pump, butcher's block, pots and pans (wall), pantry shelves, plate rack (wall), bathtub, washstand, privy seat, towel rail, mirror |
+| Decor | mounted deer, boar and bear heads, shield and swords, weapon rack (the game stands its weapons on the pegs), armour stand, vase of flowers |
+| Plants | small potted plant, pot of flowers, cactus, fern in an urn, little tree in a tub, hanging planter, window box |
+| Farm | hay bale, round bale, haystack, water trough, animal pen, fields of wheat, cabbages and pumpkins, scarecrow, chicken coop, beehive, hand cart |
+| Clutter | books, plates and cups, bottles, sacks of grain, basket of apples, firewood, bucket, broom, farm tools, keg on a stand, pile of gems, bowl of berries, meat on a board |
+| Town and buildings | stable, outhouse, wishing well, fountain, statue, notice board, stocks, market cross, stone flower bed, water wheel |
+
+The row house's ground floor doors and windows are cut a little proud of its
+base, so they show through it.
 
 ## The turning items (`items/item_spin_sprites.py`)
 
