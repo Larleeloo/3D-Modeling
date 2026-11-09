@@ -486,7 +486,58 @@ SPECIES = {
     "crystal_tree": dict(build=lambda: Birch(20261107, 4.8), size=(128, 160), world=4.8, ao=0.5,
                          leaf=CRYSTAL_LEAF, bark=CRYSTAL_BARK, bands=[0.34, 0.50, 0.66, 0.85], marks="#3711a4",
                          radius=0.2, shadow=1.2, biomes=["crystal"], glow="#9CB8FF"),
+    # ------------------------------------------------------------ as tall as the buildings
+    "great_oak": dict(build=lambda: fitted_oak(grand(oak.Tree, 2.3), 20261109, 4.4, 4.0), size=(288, 288),
+                      world=10.8, ao=1.2, leaf=oak.LEAF_RAMP, bark=oak.BARK_RAMP, bands=[0.30, 0.46, 0.62, 0.80],
+                      marks=None, radius=0.65, shadow=3.6),
+    "tall_pine": dict(build=lambda: grand(Pine, 2.3)(20261110, 5.5), size=(272, 368), world=10.2, ao=1.1,
+                      leaf=PINE_LEAF, bark=PINE_BARK, bands=[0.30, 0.47, 0.63, 0.82], marks=None,
+                      radius=0.5, shadow=3.0),
+    "tall_birch": dict(build=lambda: grand(Birch, 2.0)(20261111, 5.3), size=(192, 304), world=7.2, ao=1.0,
+                       leaf=BIRCH_LEAF, bark=BIRCH_BARK, bands=[0.34, 0.50, 0.66, 0.85], marks=BIRCH_MARKS,
+                       radius=0.35, shadow=2.4),
 }
+
+
+# ================================================================== the tall trees
+
+def grand(base, scale):
+    """`base` (a tree's class) grown `scale` times as big - its wood, its
+    clumps, its height - for a tree as tall as the buildings round it, drawn
+    at the same 3.75 cm a pixel as every other tree (not the small one
+    blown up). Its leaves are a little bigger and there are more of them
+    (as many as `scale` times; each sqrt(scale) times as long), so its
+    crown is as full as the small one's without a million leaves."""
+
+    class Grand(base):
+        LEAF_DENSITY = base.LEAF_DENSITY / scale
+        LEAF_SIZE = tuple(x * scale ** 0.5 for x in base.LEAF_SIZE)
+
+        def _build_meshes(self, rng):
+            for br in self.branches:
+                br.pts = br.pts * scale
+                br.radii = br.radii * scale
+                br.s = oak.arclength(br.pts)
+                br.length = br.s[-1]
+            for cl in self.clumps:
+                cl.c = cl.c * scale
+                cl.r = cl.r * scale
+            self.top = self.top * scale
+            super()._build_meshes(rng)
+
+    Grand.__name__ = "Grand" + base.__name__
+    return Grand
+
+
+def fitted_oak(cls, seed, top, width):
+    """An oak (oak_tree_sprites.fitted_tree) from `seed`, of class `cls`."""
+    sx = sz = 1.0
+    for _ in range(4):
+        tr = oak.Tree(seed, sx, sz, top)
+        x0, x1, t = tr.extents()
+        sx *= 1 + ((width / (x1 - x0)) - 1) * 1.4
+        sz *= 1 + (((top - oak.FORK_Z) / (t - oak.FORK_Z)) - 1) * 1.25
+    return cls(seed, sx, sz, top)
 
 
 # ================================================================== passes (Blender)
