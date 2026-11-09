@@ -1,10 +1,11 @@
 """
-More ground for Larson's Game, beside the grass: twelve 512 x 512 pixel-art
+More ground for Larson's Game, beside the grass: sixteen 512 x 512 pixel-art
 tiles that repeat without a seam, drawn here with numpy in the game's
 128-colour palette, the same size and scale as grass_ground.py's grass (a
 tile 9.6 m across, a texel 1.875 cm - a pixel of the characters' sprites).
 
     python scenery/ground_textures.py /path/to/Larsons-Game/assets/scenery [preview=scenery/previews]
+                                      [only=cobbles,flagstones]
 
 What it writes (Larson's Game assets/scenery/ground/, beside grass.png; see
 the game's assets/scenery/README.md):
@@ -34,6 +35,13 @@ and the biomes' (the game's world/Biome paints them):
                        charred twigs, a bleached bone
     crystal.png        the crystal biome: violet stone whose grain shifts
                        through blue, mint and rose, crystal shards
+
+and the roads and paths Creative Mode paints:
+
+    cobbles.png        a cobbled road: rounded setts in rows, dark joints
+    flagstones.png     big squarish slabs of sandstone and slate, mossy joints
+    brick_path.png     red and brown bricks in a running bond, pale mortar
+    packed_path.png    pale trodden earth and gravel
 
 The game blends them into the grass by area - a path is drawn with dirt, a
 grove stands on forest floor, a rock bed on gravel - with ragged, pixel-hard
@@ -618,6 +626,176 @@ def crystal(rng, pal):
     return canvas
 
 
+# ================================================================== roads and paths
+
+def cells(rng, pts, stretch=(1.0, 1.0), wobble=0.0, manhattan=0.0):
+    """A wrap-around Voronoi of `pts`: for each pixel its nearest point, the
+    next nearest, and how far each is (stretched, wobbled; `manhattan` 0..1
+    squares the cells off)."""
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float64)
+    wob = wobble * gg.periodic_noise(rng, N, 6) if wobble else 0.0
+    best = np.full((N, N), np.inf)
+    second = np.full((N, N), np.inf)
+    owner = np.zeros((N, N), np.int64)
+    for i, (px, py) in enumerate(pts):
+        dx = np.abs((xx - px + N / 2) % N - N / 2) * stretch[0]
+        dy = np.abs((yy - py + N / 2) % N - N / 2) * stretch[1]
+        d = (1 - manhattan) * np.sqrt(dx * dx + dy * dy) + manhattan * np.maximum(dx, dy) + wob
+        closer = d < best
+        second = np.where(closer, best, np.minimum(second, d))
+        owner = np.where(closer, i, owner)
+        best = np.where(closer, d, best)
+    return owner, best, second
+
+
+def rims(canvas, solid, lit, shade):
+    """Each stone's upper-left rim lit and its lower-right shaded, where
+    `solid` (a stone, not a gap) meets a gap."""
+    gap = ~solid
+    canvas[solid & np.roll(gap, 1, 0) | solid & np.roll(gap, 1, 1)] = lit
+    canvas[solid & (np.roll(gap, -1, 0) | np.roll(gap, -1, 1))] = shade
+
+
+def cobbles(rng, pal):
+    """A cobbled road: rounded grey and buff setts in rows, each lit on its
+    upper left and shaded on its lower right, set in dark gritty joints with
+    a weed here and there."""
+    rows, per = 46, 40                                    # 512 / 46 ≈ 11 px (20 cm) a row
+    pts = []
+    for r in range(rows):
+        off = (r % 2) * 0.5
+        for c in range(per):
+            pts.append(((c + off + rng.uniform(-0.18, 0.18)) * N / per,
+                        (r + 0.5 + rng.uniform(-0.15, 0.15)) * N / rows))
+    owner, best, second = cells(rng, pts, stretch=(1.0, 1.1), wobble=0.9)
+    joint, joint2 = cols(pal, "#3e3631", "#2b2522")
+    tones = [cols(pal, "#909094", "#c2c4cd", "#5d5d62"), cols(pal, "#918780", "#b8a28c", "#665d56"),
+             cols(pal, "#b8a28c", "#e0be8f", "#918780"), cols(pal, "#5f6977", "#909094", "#324661"),
+             cols(pal, "#665d56", "#918780", "#3e3631")]
+    pick = np.array([rng.choice(len(tones), p=[0.34, 0.26, 0.14, 0.14, 0.12]) for _ in pts])
+    base = np.array([t[0] for t in tones])[pick][owner].astype(np.float64)
+    # rounded: the joint wider at the cells' corners, where three meet
+    solid = (second - best) > 1.6 + 0.9 * (best > 5.2)
+    canvas = np.where(solid[..., None], base, joint).astype(np.float64)
+    canvas[~solid & (gg.periodic_noise(rng, N, 2) > 0.35)] = joint2
+    lit = np.array([t[1] for t in tones])[pick][owner]
+    shade = np.array([t[2] for t in tones])[pick][owner]
+    gap = ~solid
+    up = solid & (np.roll(gap, 1, 0) | np.roll(gap, 1, 1))
+    down = solid & (np.roll(gap, -1, 0) | np.roll(gap, -1, 1))
+    canvas[up] = lit[up]
+    canvas[down] = shade[down]
+    specks(canvas, rng, 2500, joint, None, where=solid & ~up & ~down)
+    # a few worn, polished ones and a weed or two in the joints
+    g1, g2 = cols(pal, "#355316", "#7ea644")
+    for _ in range(40):
+        x, y = rng.integers(N), rng.integers(N)
+        if solid[y, x]:
+            continue
+        paint(canvas, x, y, g1)
+        paint(canvas, x - 1, y - 1, g2)
+    return canvas
+
+
+def flagstones(rng, pal):
+    """Flagstone paving: big, flat, squarish slabs of sandstone and slate,
+    each its own tone, in narrow joints of earth and moss, a crack or two."""
+    k = 12                                                # ≈ 43 px (80 cm) a slab
+    pts = [((gx + rng.uniform(0.25, 0.75)) * N / k, (gy + rng.uniform(0.25, 0.75)) * N / k)
+           for gy in range(k) for gx in range(k)]
+    owner, best, second = cells(rng, pts, wobble=1.5, manhattan=0.75)
+    tones = [cols(pal, "#b8a28c", "#e0be8f", "#918780"), cols(pal, "#909094", "#c2c4cd", "#5d5d62"),
+             cols(pal, "#918780", "#b8a28c", "#665d56"), cols(pal, "#bea777", "#e0be8f", "#918780")]
+    pick = np.array([rng.integers(len(tones)) for _ in pts])
+    base = np.array([t[0] for t in tones])[pick][owner].astype(np.float64)
+    solid = (second - best) > 1.8
+    earth, moss = cols(pal, "#4e2507", "#355316")
+    canvas = np.where(solid[..., None], base, earth).astype(np.float64)
+    canvas[~solid & (patches(rng, 10, 4) > 0.1)] = moss
+    lit = np.array([t[1] for t in tones])[pick][owner]
+    shade = np.array([t[2] for t in tones])[pick][owner]
+    gap = ~solid
+    up = solid & (np.roll(gap, 1, 0) | np.roll(gap, 1, 1))
+    down = solid & (np.roll(gap, -1, 0) | np.roll(gap, -1, 1))
+    canvas[up] = lit[up]
+    canvas[down] = shade[down]
+    # the stone's grain and wear
+    grain = (gg.periodic_noise(rng, N, 3) > 0.5) & solid & ~up & ~down
+    canvas[grain] = shade[grain]
+    specks(canvas, rng, 3000, cols(pal, "#665d56")[0], None, where=solid)
+    # cracks across a few slabs
+    crack = cols(pal, "#3e3631")[0]
+    for _ in range(30):
+        x, y = rng.uniform(0, N, 2)
+        a = rng.uniform(0, 2 * math.pi)
+        for _ in range(rng.integers(6, 18)):
+            if not solid[int(y) % N, int(x) % N]:
+                break
+            paint(canvas, x, y, crack)
+            a += rng.uniform(-0.6, 0.6)
+            x, y = x + math.cos(a), y + math.sin(a)
+    return canvas
+
+
+def brick_path(rng, pal):
+    """A brick path: red and brown bricks in a running bond, half a brick
+    over row to row, in pale mortar, each brick lit on its top edge."""
+    bw, bh = 16, 8                                        # 30 x 15 cm
+    yy, xx = np.mgrid[0:N, 0:N]
+    row = yy // bh
+    col = (xx + (row % 2) * (bw // 2)) // bw
+    mortar = ((yy % bh) == 0) | (((xx + (row % 2) * (bw // 2)) % bw) == 0)
+    tones = [cols(pal, "#9a4a36", "#b8664a", "#6e3328"), cols(pal, "#80562f", "#a8763e", "#5a3a22"),
+             cols(pal, "#a8553c", "#c97a52", "#7a3a2a"), cols(pal, "#6e3328", "#9a4a36", "#4e2507")]
+    nb = (N // bh) * (N // bw)
+    pick = rng.integers(len(tones), size=nb)
+    idx = (row % (N // bh)) * (N // bw) + col % (N // bw)
+    canvas = np.array([t[0] for t in tones])[pick][idx].astype(np.float64)
+    lit = np.array([t[1] for t in tones])[pick][idx]
+    shade = np.array([t[2] for t in tones])[pick][idx]
+    top = ((yy % bh) == 1) & ~mortar
+    bottom = ((yy % bh) == bh - 1) & ~mortar
+    canvas[top] = lit[top]
+    canvas[bottom] = shade[bottom]
+    m1, m2 = cols(pal, "#b8a28c", "#918780")
+    canvas[mortar] = m1
+    canvas[mortar & (gg.periodic_noise(rng, N, 2) > 0.2)] = m2
+    specks(canvas, rng, 4000, cols(pal, "#4e2507")[0], None, where=~mortar & ~top)
+    # moss and grit in some of the joints
+    moss = cols(pal, "#355316")[0]
+    canvas[mortar & (patches(rng, 12, 4) > 0.45)] = moss
+    return canvas
+
+
+def packed_path(rng, pal):
+    """A packed earth and gravel path: pale, hard-trodden ground, fine grit
+    and small stones pressed into it, a few darker damp patches."""
+    damp, earth, pale, light = cols(pal, "#80562f", "#98774a", "#b8a28c", "#e0be8f")
+    n = patches(rng, 22, 8)
+    tone = np.where(n > 0.38, 0, np.where(n < -0.25, 2, 1))
+    canvas = np.array([damp, earth, pale])[tone].astype(np.float64)
+    marks = [(cols(pal, "#64412b")[0], earth), (damp, pale), (earth, light)]
+    for _ in range(12000):
+        x, y = rng.integers(N), rng.integers(N)
+        dark, lit = marks[tone[y, x]]
+        paint(canvas, x, y, dark)
+        if rng.uniform() < 0.4:
+            paint(canvas, x - 1, y - 1, lit)
+    canvas = gg.clean(canvas)
+    grit, glint = cols(pal, "#665d56", "#e0be8f")
+    specks(canvas, rng, 7000, grit, glint)
+    specks(canvas, rng, 3000, cols(pal, "#80562f")[0], None)
+    tones = [cols(pal, "#909094", "#c2c4cd", "#5d5d62"), cols(pal, "#918780", "#b8a28c", "#665d56"),
+             cols(pal, "#b8a28c", "#e0be8f", "#918780")]
+    line = cols(pal, "#3e3631")[0]
+    for _ in range(1500):
+        x, y = rng.integers(N), rng.integers(N)
+        mid, hi, dark = tones[rng.integers(len(tones))]
+        blob(canvas, x, y, rng.uniform(0.9, 2.3), rng.uniform(0.8, 1.7), rng.uniform(0, math.pi), mid, hi, dark)
+        paint(canvas, x + 1, y + 2, line)
+    return canvas
+
+
 # ================================================================== writing
 
 TILES = {
@@ -633,9 +811,14 @@ TILES = {
     "dry_grass": dry_grass,
     "ash": ash,
     "crystal": crystal,
+    "cobbles": cobbles,
+    "flagstones": flagstones,
+    "brick_path": brick_path,
+    "packed_path": packed_path,
 }
 SEEDS = {"dirt": 11, "forest_floor": 13, "gravel": 17, "meadow": 19, "sand": 23, "mud": 29, "snow": 31,
-         "stone": 37, "jungle_floor": 41, "dry_grass": 43, "ash": 47, "crystal": 53}
+         "stone": 37, "jungle_floor": 41, "dry_grass": 43, "ash": 47, "crystal": 53, "cobbles": 59,
+         "flagstones": 61, "brick_path": 67, "packed_path": 71}
 
 
 def make(name):
@@ -653,7 +836,8 @@ def main(argv):
     args = [a for a in argv if "=" not in a]
     folder = os.path.join(args[0], "ground")
     tiles = {}
-    for name in TILES:
+    only = opts.get("only", "").split(",") if opts.get("only") else list(TILES)
+    for name in only:
         rgb = make(name)
         gg.write(rgb, os.path.join(folder, f"{name}.png"))
         tiles[name] = rgb
