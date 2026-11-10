@@ -144,6 +144,17 @@ ITEMS = {
     "supply_ingot": dict(src="pickup", length=0.035, pose="level", rotate=(0, 0, 0)),
     "supply_scroll": dict(src="pickup", length=0.22, pose="upright", rotate=(0, 0, 0), lie="x"),
     "supply_coins": dict(src="pickup", length=0.04, pose="level", rotate=(0, 0, 0)),
+    # what is crafted, brewed, fished and found (built below too), which the game paints for each kind:
+    # a potion's round flask (its liquid), a door's key (its metal), an egg (its shell and speckles), a
+    # crystal ball on its brass stand, a drinking horn, a fishing rod, a fish, a backpack
+    "craft_potion": dict(src="pickup", length=0.24, pose="upright", rotate=(0, 0, 0)),
+    "craft_key": dict(src="pickup", length=0.22, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "craft_egg": dict(src="pickup", length=0.20, pose="upright", rotate=(0, 0, 0)),
+    "craft_orb": dict(src="pickup", length=0.24, pose="upright", rotate=(0, 0, 0)),
+    "craft_horn": dict(src="pickup", length=0.30, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "craft_rod": dict(src="pickup", length=1.20, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "craft_fish": dict(src="pickup", length=0.14, pose="upright", rotate=(0, 0, 0), lie="x"),
+    "craft_backpack": dict(src="pickup", length=0.44, pose="upright", rotate=(0, 0, 0)),
 }
 
 
@@ -1054,6 +1065,205 @@ def _build_coins(spec):
     return _fit(_object("Coins", parts, colours), spec)
 
 
+def _bend(verts, length, angle):
+    """Bend what stands up z (from 0 to `length`) round an arc of `angle` radians, towards +x."""
+    R = length / angle
+    out = []
+    for x, y, z in verts:
+        a = z / length * angle
+        r = R - x
+        out.append((R - r * math.cos(a), y, r * math.sin(a)))
+    return out
+
+
+def _along_y(verts, at=(0.0, 0.0, 0.0)):
+    """A lathed shape laid on its side: its axis along y, at `at`."""
+    return [(x + at[0], z + at[1], y + at[2]) for x, y, z in verts]
+
+
+def _build_potion(spec):
+    """A potion: a round-bellied flask full to its shoulder, a glass neck with a lip and a cork."""
+    R = 0.062
+    body = [(max(R * math.cos(a), 0.0002), 0.066 + R * math.sin(a)) for a in np.linspace(-math.pi / 2, 1.18, 15)]
+    body += [(0.02, 0.135), (0.019, 0.175), (0.027, 0.181), (0.027, 0.189), (0.017, 0.192)]
+    level = 0.088
+    parts = []
+    lo = [p for p in body if p[1] <= level] + [(0.0585, level), (0.0002, level)]
+    hi = [(0.059, level)] + [p for p in body if p[1] > level]
+    for prof, mat in ((lo, "liquid"), (hi, "glass")):
+        v, f = _lathe(prof, 28)
+        parts.append((v, f, mat))
+    v, f = _lathe([(0.0002, 0.186), (0.0175, 0.186), (0.02, 0.214), (0.0165, 0.226), (0.0002, 0.227)], 20)
+    parts.append((v, f, "cork"))
+    colours = {"liquid": (0.60, 0.02, 0.02), "glass": (0.62, 0.78, 0.86), "cork": (0.45, 0.25, 0.10)}
+    return _fit(_object("Potion", parts, colours, smooth=("liquid", "glass", "cork")), spec)
+
+
+def _build_key(spec):
+    """An old door key: a ring of a bow with a stone set in it, a collared shaft and a two-toothed bit."""
+    parts = []
+    v, f = _lathe([(0.0002, 0.0), (0.0075, 0.0), (0.0075, 0.12), (0.011, 0.123), (0.011, 0.131), (0.0075, 0.134),
+                   (0.0075, 0.146), (0.0002, 0.146)], 14)
+    parts.append((v, f, "metal"))
+    ring = [(0.032 * math.cos(a), 0.0, 0.176 + 0.032 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 29)]
+    v, f = _tube(ring, 0.0075, 8)
+    parts.append((v, f, "metal"))
+    for a in (math.radians(35), math.radians(145), math.radians(90)):
+        v, f = _ball((0.036 * math.cos(a), 0.0, 0.176 + 0.036 * math.sin(a)), 0.011, 10)
+        parts.append((v, f, "metal"))
+    v, f = _ball((0.0, 0.0, 0.176), 0.013, 12, stretch=(1.0, 0.7, 1.0))
+    parts.append((v, f, "gem"))
+    for z, w in ((0.012, 0.03), (0.034, 0.022)):
+        v, f = _box((0.0075 + w / 2, 0.0, z), (w, 0.007, 0.014))
+        parts.append((v, f, "metal"))
+    v, f = _box((0.0075 + 0.016, 0.0, 0.023), (0.012, 0.007, 0.012))
+    parts.append((v, f, "metal"))
+    colours = {"metal": (0.85, 0.62, 0.10), "gem": (0.70, 0.04, 0.06)}
+    return _fit(_object("Key", parts, colours, smooth=("metal", "gem")), spec)
+
+
+def _build_egg(spec):
+    """A creature's egg: a big speckled egg, its shell and its speckles the game's to paint."""
+    prof = []
+    for a in np.linspace(-math.pi / 2, math.pi / 2, 17):
+        z = math.sin(a)
+        r = math.cos(a) * (0.062 - 0.012 * z)              # fuller below its middle
+        prof.append((max(r, 0.0002), 0.09 + 0.09 * z))
+    parts = []
+    v, f = _lathe(prof, 28)
+    parts.append((v, f, "shell"))
+    rng = np.random.RandomState(7)
+    for _ in range(16):
+        a, z = rng.uniform(0, 2 * math.pi), rng.uniform(-0.75, 0.8)
+        r = math.cos(math.asin(z)) * (0.062 - 0.012 * z)
+        c = (r * math.cos(a), r * math.sin(a), 0.09 + 0.09 * z)
+        v, f = _ball(c, rng.uniform(0.007, 0.014), 8, stretch=(1.0, 1.0, 1.0))
+        parts.append((v, f, "spots"))
+    colours = {"shell": (0.10, 0.60, 0.60), "spots": (0.45, 0.10, 0.60)}
+    return _fit(_object("Egg", parts, colours, smooth=("shell", "spots")), spec)
+
+
+def _build_orb(spec):
+    """A crystal ball in a brass stand: three claws up from a turned foot."""
+    parts = []
+    v, f = _ball((0.0, 0.0, 0.135), 0.075, 24)
+    parts.append((v, f, "crystal"))
+    v, f = _lathe([(0.0002, 0.0), (0.062, 0.0), (0.066, 0.008), (0.05, 0.016), (0.03, 0.022), (0.026, 0.04),
+                   (0.04, 0.052), (0.044, 0.06), (0.0002, 0.06)], 24)
+    parts.append((v, f, "metal"))
+    for k in range(3):
+        a = k * 2 * math.pi / 3 + 0.5
+        path = [(0.04 * math.cos(a), 0.04 * math.sin(a), 0.056)]
+        for t in np.linspace(-0.75, 0.35, 6):
+            rr = 0.081 * math.cos(t)
+            path.append((rr * math.cos(a), rr * math.sin(a), 0.135 + 0.081 * math.sin(t)))
+        v, f = _tube(path, 0.0065, 6)
+        parts.append((v, f, "metal"))
+    colours = {"crystal": (0.20, 0.35, 0.85), "metal": (0.85, 0.62, 0.10)}
+    return _fit(_object("Orb", parts, colours, smooth=("crystal", "metal")), spec)
+
+
+def _build_horn(spec):
+    """A drinking horn: a curved horn, a brass band at its mouth and a cap on its point, a leather strap."""
+    L, angle = 0.34, 1.25
+    parts = []
+    prof = [(0.0002, 0.0), (0.006, 0.0), (0.014, 0.05), (0.024, 0.12), (0.034, 0.2), (0.043, 0.29), (0.046, L),
+            (0.04, L), (0.036, L - 0.02), (0.0002, L - 0.03)]
+    v, f = _lathe(prof, 20)
+    parts.append((_bend(v, L, angle), f, "horn"))
+    for z0, z1, extra in ((L - 0.03, L + 0.004, 0.004), (0.0, 0.03, 0.003), (0.15, 0.17, 0.003)):
+        r0 = float(np.interp(z0, [p[1] for p in prof[:7]], [p[0] for p in prof[:7]])) + extra
+        r1 = float(np.interp(z1, [p[1] for p in prof[:7]], [p[0] for p in prof[:7]])) + extra
+        v, f = _lathe([(0.0002, z0), (r0, z0), (r1, z1), (0.0002, z1)] if z0 == 0.0
+                      else [(r0 - 0.008, z0), (r0, z0), (r1, z1), (r1 - 0.008, z1)], 20)
+        parts.append((_bend(v, L, angle), f, "metal"))
+    strap = _bend([(-0.05, 0.0, 0.16), (-0.11, 0.0, 0.2), (-0.12, 0.0, 0.26), (-0.055, 0.0, L - 0.012)], L, angle)
+    v, f = _tube(strap, 0.005, 6)
+    parts.append((v, f, "leather"))
+    colours = {"horn": (0.86, 0.80, 0.66), "metal": (0.85, 0.62, 0.10), "leather": (0.30, 0.16, 0.07)}
+    return _fit(_object("Horn", parts, colours, smooth=("horn", "metal", "leather")), spec)
+
+
+def _build_rod(spec):
+    """A fishing rod: a tapering rod with a wound grip, a brass reel, guide rings and its line to a hook."""
+    L = 1.2
+    parts = []
+    v, f = _lathe([(0.0002, 0.0), (0.014, 0.0), (0.015, 0.02), (0.012, 0.22), (0.0085, 0.5), (0.005, 0.9),
+                   (0.003, L), (0.0002, L)], 10)
+    parts.append((v, f, "wood"))
+    v, f = _lathe([(0.0002, 0.03), (0.019, 0.03), (0.02, 0.05), (0.02, 0.2), (0.017, 0.22), (0.0002, 0.22)], 12)
+    parts.append((v, f, "grip"))
+    v, f = _lathe([(0.0002, -0.012), (0.026, -0.012), (0.03, -0.006), (0.03, 0.006), (0.026, 0.012),
+                   (0.0002, 0.012)], 16)
+    parts.append((_along_y(v, (0.0, 0.034, 0.27)), f, "metal"))
+    v, f = _tube([(0.0, 0.012, 0.27), (0.0, 0.022, 0.27)], 0.008, 8)
+    parts.append((v, f, "metal"))
+    v, f = _tube([(0.0, 0.046, 0.27), (0.0, 0.058, 0.27), (0.0, 0.058, 0.25)], 0.004, 6)
+    parts.append((v, f, "metal"))
+    for z in (0.5, 0.78, 1.0, L - 0.01):
+        ring = [(0.0, 0.014 + 0.009 * math.cos(a), z + 0.009 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 13)]
+        v, f = _tube(ring, 0.002, 5)
+        parts.append((v, f, "metal"))
+    line = [(0.0, 0.034, 0.3), (0.0, 0.014, 0.5), (0.0, 0.014, 0.78), (0.0, 0.014, 1.0), (0.0, 0.014, L - 0.01),
+            (0.0, 0.05, 1.0), (0.0, 0.07, 0.72)]
+    v, f = _tube(line, 0.0018, 5)
+    parts.append((v, f, "string"))
+    hook = [(0.0, 0.07, 0.72), (0.0, 0.07, 0.68), (0.0, 0.082, 0.668), (0.0, 0.092, 0.68), (0.0, 0.09, 0.695)]
+    v, f = _tube(hook, 0.003, 5)
+    parts.append((v, f, "metal"))
+    v, f = _ball((0.0, 0.07, 0.735), 0.014, 10)
+    parts.append((v, f, "float"))
+    colours = {"wood": (0.45, 0.25, 0.10), "grip": (0.16, 0.10, 0.06), "metal": (0.85, 0.62, 0.10),
+               "string": (0.78, 0.78, 0.78), "float": (0.70, 0.04, 0.06)}
+    return _fit(_object("Rod", parts, colours, smooth=("wood", "grip", "metal", "string", "float")), spec)
+
+
+def _build_fish(spec):
+    """A fish, on its side as it turns: a deep body, a forked tail, a fin on its back and one below."""
+    parts = []
+    v, f = _ball((0.0, 0.0, 0.0), 0.05, 18, stretch=(2.4, 0.5, 1.0))
+    parts.append((v, f, "body"))
+    for tri in ([(-0.10, 0.0), (-0.19, 0.06), (-0.165, 0.0)], [(-0.10, 0.0), (-0.19, -0.06), (-0.165, 0.0)],
+                [(0.03, 0.045), (-0.05, 0.085), (-0.06, 0.04)], [(0.0, -0.045), (-0.045, -0.075), (-0.05, -0.04)]):
+        v, f = _prism(tri, 0.008)
+        parts.append((v, f, "fins"))
+    for y in (-0.024, 0.024):
+        v, f = _ball((0.075, y, 0.012), 0.008, 8)
+        parts.append((v, f, "eye"))
+    colours = {"body": (0.15, 0.40, 0.80), "fins": (0.85, 0.50, 0.12), "eye": (0.03, 0.03, 0.03)}
+    return _fit(_object("Fish", parts, colours, smooth=("body", "eye")), spec)
+
+
+def _build_backpack(spec):
+    """A leather backpack: its sack, a flap buckled over it, a pocket, two shoulder straps and a bedroll on top."""
+    parts = []
+    for c, size in (((0.0, 0.0, 0.17), (0.30, 0.17, 0.34)), ((0.0, -0.105, 0.11), (0.2, 0.05, 0.14))):
+        v, f = _box(c, size)
+        parts.append((v, f, "leather"))
+    v, f = _box((0.0, -0.012, 0.3), (0.32, 0.2, 0.1))
+    parts.append((v, f, "flap"))
+    v, f = _box((0.0, -0.092, 0.24), (0.32, 0.016, 0.12))
+    parts.append((v, f, "flap"))
+    for x in (-0.085, 0.085):
+        v, f = _box((x, -0.102, 0.21), (0.03, 0.012, 0.11))
+        parts.append((v, f, "strap"))
+        v, f = _box((x, -0.11, 0.185), (0.042, 0.01, 0.034))
+        parts.append((v, f, "metal"))
+        path = [(x, 0.085, 0.33), (x, 0.13, 0.26), (x, 0.13, 0.1), (x, 0.085, 0.03)]
+        v, f = _tube(path, 0.014, 6)
+        parts.append((v, f, "strap"))
+    v, f = _lathe([(0.0002, -0.18), (0.052, -0.18), (0.056, -0.17), (0.056, 0.17), (0.052, 0.18), (0.0002, 0.18)], 16)
+    roll = [(z, y, x + 0.405) for x, y, z in v]
+    parts.append((roll, f, "cloth"))
+    for x in (-0.1, 0.1):
+        ring = [(x, 0.06 * math.cos(a), 0.405 + 0.06 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 17)]
+        v, f = _tube(ring, 0.008, 5)
+        parts.append((v, f, "strap"))
+    colours = {"leather": (0.45, 0.25, 0.10), "flap": (0.36, 0.19, 0.08), "strap": (0.16, 0.10, 0.06),
+               "metal": (0.85, 0.62, 0.10), "cloth": (0.20, 0.45, 0.22)}
+    return _fit(_object("Backpack", parts, colours, smooth=("cloth", "strap")), spec)
+
+
 PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dye_bottle": _build_bottle,
            "forage_berries": _build_berries, "forage_sprig": _build_sprig, "forage_fruit": _build_fruit,
            "forage_bloom": _build_bloom, "saddle": _build_saddle,
@@ -1061,7 +1271,10 @@ PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dy
            "hunt_feather": _build_feather, "hunt_antler": _build_antler, "hunt_wool": _build_wool,
            "supply_whetstone": _build_whetstone, "supply_wedge": _build_wedge, "supply_studs": _build_studs,
            "supply_crystal": _build_crystal, "supply_arrows": _build_arrows, "supply_bolts": _build_bolts,
-           "supply_ingot": _build_ingot, "supply_scroll": _build_scroll, "supply_coins": _build_coins}
+           "supply_ingot": _build_ingot, "supply_scroll": _build_scroll, "supply_coins": _build_coins,
+           "craft_potion": _build_potion, "craft_key": _build_key, "craft_egg": _build_egg,
+           "craft_orb": _build_orb, "craft_horn": _build_horn, "craft_rod": _build_rod,
+           "craft_fish": _build_fish, "craft_backpack": _build_backpack}
 
 
 def _box(c, size):
@@ -1496,6 +1709,52 @@ def _bottle_parts(L, C, h, x, y, z):
     return np.select([liquid, cork], [0, 2], 1)
 
 
+def _key_parts(L, C, h, x, y, z):
+    # the gold of the key (the game's), the red stone in its bow
+    return np.where((C > 0.1) & ((h < 50) | (h > 300)), 1, 0)
+
+
+def _egg_parts(L, C, h, x, y, z):
+    # the teal shell (the game's), the purple speckles (the game's too)
+    return np.where((C > 0.05) & (h > 250), 1, 0)
+
+
+def _orb_parts(L, C, h, x, y, z):
+    # the blue crystal (the game's), the brass stand
+    return np.where((C > 0.06) & (h > 200) & (h < 320), 0, 1)
+
+
+def _horn_parts(L, C, h, x, y, z):
+    # the pale horn (the game's), the brass bands, the dark strap
+    metal = (C > 0.1) & (L > 0.55)
+    strap = (L < 0.5) & ~metal
+    return np.select([metal, strap], [1, 2], 0)
+
+
+def _rod_parts(L, C, h, x, y, z):
+    # the brown rod (the game's), the brass reel and rings, the pale line, the dark grip, the red float
+    red = (C > 0.1) & ((h < 45) | (h > 320))
+    metal = (C > 0.1) & (L > 0.55) & ~red
+    string = (C < 0.03) & (L > 0.6)
+    grip = (L < 0.32) & ~red & ~metal
+    return np.select([metal, string, grip, red], [1, 2, 3, 4], 0)
+
+
+def _fish_parts(L, C, h, x, y, z):
+    # the blue body (the game's), the orange fins (the game's too), the dark eye
+    fins = (C > 0.06) & (h < 120)
+    eye = (C < 0.03) & (L < 0.3)
+    return np.select([fins, eye], [1, 2], 0)
+
+
+def _backpack_parts(L, C, h, x, y, z):
+    # the leather sack and its darker flap (the game's), the green bedroll, the brass buckles, the dark straps
+    metal = (C > 0.1) & (L > 0.55)
+    cloth = (C > 0.05) & (h > 110) & (h < 190)
+    strap = (L < 0.3) & ~metal & ~cloth
+    return np.select([cloth, metal, strap], [1, 2, 3], 0)
+
+
 # id: (its parts, the rule, how many shades of its own colour each part keeps)
 PARTS = {
     "sword": (["blade", "fittings", "handle"], _sword_parts, [1, 1, 1]),
@@ -1534,8 +1793,18 @@ PARTS = {
     "supply_ingot": (["metal"], _one_part, [2]),
     "supply_scroll": (["ribbon", "paper"], _scroll_parts, [1, 1]),
     "supply_coins": (["gold"], _one_part, [2]),
+    # the part the game paints for each thing crafted, brewed, fished or found
+    "craft_potion": (["liquid", "glass", "cork"], _bottle_parts, [1, 1, 1]),
+    "craft_key": (["metal", "gem"], _key_parts, [2, 1]),
+    "craft_egg": (["shell", "spots"], _egg_parts, [2, 1]),
+    "craft_orb": (["crystal", "metal"], _orb_parts, [2, 1]),
+    "craft_horn": (["horn", "metal", "leather"], _horn_parts, [2, 1, 1]),
+    "craft_rod": (["wood", "metal", "string", "grip", "float"], _rod_parts, [1, 1, 1, 1, 1]),
+    "craft_fish": (["body", "fins", "eye"], _fish_parts, [2, 1, 1]),
+    "craft_backpack": (["leather", "cloth", "metal", "strap"], _backpack_parts, [2, 1, 1, 1]),
 }
-SHINY = {"blade", "fittings", "glass", "liquid", "fruit", "petals", "heart", "iron", "metal", "crystal", "gold"}  # metal, crystal and glass: the parts with a glint
+SHINY = {"blade", "fittings", "glass", "liquid", "fruit", "petals", "heart", "iron", "metal", "crystal", "gold",
+         "gem", "shell", "body"}  # metal, crystal and glass: the parts with a glint
 GLINT = 0.9                        # how square to the light a shiny pixel faces for its glint
 LIGHT_ABOVE, SHADOW_BELOW = 0.62, -0.05  # a face turned to the viewer stays mid; turned to the light, light
 SAME_TONE = 0.045                  # shades of a part closer than this (OKLab) are one
