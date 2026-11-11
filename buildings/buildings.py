@@ -4102,7 +4102,7 @@ class Signpost(Building):
         self.part("post", "Post", "#6a4026", "timber")
         self.part("arms", "Arms", "#a07040", "boards")
         self.part("cap", "Cap", "#b87333", "metal")
-        self.part("stones", "Stones", "#8a8a90", "stone")
+        self.part("stones", "Stones", "#8a8a90", "fieldstone")
         self.add("post", cbox(0, 0, 1.25, 0.14, 0.14, 2.5))
         self.add("cap", kit.pyramid(-0.11, 0.11, -0.11, 0.11, 2.5, 0.16))
         # two arms pointing different ways, each cut to a point
@@ -4156,7 +4156,7 @@ class SummonStation(Furniture):
     shelf = "clutter"
 
     def build(self):
-        self.part("stone", "Stone", "#6a6a74", "stone")
+        self.part("stone", "Stone", "#6a6a74", "stone_blocks")
         self.part("brass", "Brass", "#b87333", "metal")
         self.part("button", "Button", "#d8283c", "smooth", glow="always")
         self.part("runes", "Runes", "#b060ff", "smooth", glow="always")
@@ -4186,7 +4186,7 @@ class LockedDoor(Building):
     mesh_only = True
 
     def build(self):
-        self.part("stone", "Frame", "#7a7a84", "stone")
+        self.part("stone", "Frame", "#7a7a84", "stone_blocks")
         self.part("door", "Door", "#6a4026", "boards")
         self.part("iron", "Ironwork", "#3a3a40", "metal")
         self.part("lock", "Lock", "#d6aa5c", "metal")
@@ -4215,10 +4215,10 @@ class IronGate(Building):
     mesh_only = True
 
     def build(self):
-        self.part("stone", "Pillars", "#7a7a84", "stone")
+        self.part("stone", "Pillars", "#7a7a84", "stone_blocks")
         self.part("iron", "Bars", "#3a3a40", "metal")
         self.part("lock", "Lock", "#d6aa5c", "metal")
-        self.part("caps", "Caps", "#8a8a90", "stone")
+        self.part("caps", "Caps", "#8a8a90", "stone_blocks")
         W, H = 2.4, 2.2
         for x in (-W / 2 - 0.25, W / 2 + 0.25):
             self.add("stone", cbox(x, 0, (H + 0.2) / 2, 0.5, 0.5, H + 0.2))
