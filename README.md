@@ -8,7 +8,7 @@ Blender characters for a video game.
 | [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: four animated trees (an oak, a pine, a birch, an autumn tree), three grass tufts blowing in the breeze and six rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 ground tiles (grass, dirt, forest floor, gravel, flower meadow) - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
-| [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy). |
+| [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy) - and the **enemies that are creatures of their own**: the wild boar, the buffalo, the Vérnees (a flying serpent) and ten Bortzal, see [Enemy creatures](#enemy-creatures-creaturesenemiespy). |
 | [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, and the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part; and twelve pieces of furniture for their insides - see [Buildings](#buildings-buildings). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
 
@@ -1490,6 +1490,35 @@ python creatures/animals.py mount creatures/mount/horse_mount.npz /path/to/Larso
   stands the rider's sprite there, `SEAT_Z` (0.92 m) below the seat, so she
   rises and falls with its back.
 
+## Enemy creatures (`creatures/enemies.py`)
+
+The foes of Larson's Game that are not people in the character's sheets,
+modelled and drawn as the animals are (rigid parts on a small skeleton,
+posed frame by frame, 24 views, the game's 128 colours):
+
+| Creature | What it is | States |
+|---|---|---|
+| `boar` | the wild boar: a pig's build, heavier in the shoulder, a ridge of bristles down its back, tusks | the animals' (idle, walk, run, eat, swim, lie, fall) |
+| `buffalo` | a shaggy, humped buffalo with swept horns | the animals' |
+| `vernees` | the Vérnees: a serpent of another world, five metres of it, that flies as a ribbon does | `fly` (the wave running down its body), `attack` (the head drawn back and thrown forward, jaws wide), `fall` (limp, rolling over) |
+| `bortzal_m1` ... `m5`, `bortzal_f1` ... `f5` | the Bortzal: a mad scientist's brutes - hunched, long in the arm, big in the ear and the tusk, bolts in their necks - in five ragged outfits for each sex; outfits 2 and 4 carry a bow, the others a club | idle, walk, run, attack (the club brought down from overhead, or the bow drawn and loosed: the blow lands, the arrow leaves, at frame 4 of 7), hurt, fall |
+
+```bash
+/opt/bpy52/bin/python creatures/enemies.py passes /tmp/enemy_cache [only=boar,vernees] [threads=4]
+/opt/bpy52/bin/python creatures/enemies.py draw /tmp/enemy_cache \
+    /path/to/Larsons-Game/assets/sprites/objects [preview=creatures/previews]
+```
+
+Each one's `profile.json` has a `tint`: the game recolours the boar's and the
+buffalo's coat, the Vérnees' skin (red, burgundy, mauve, grey-green, forest
+green) and the Bortzal's (goblin yellow or ashy purple), and draws each
+larger or smaller (a Bortzal from half a person's height to half as tall
+again). The other peoples the game fights - Drurineans, Half Drurineans,
+Khorigale, bandits and the Risen - are the characters' own sheets, dressed
+and coloured by the game; a Khorigale's horns and tail are layers the game
+draws onto those sheets itself (`tools/sprites/make_khorigale.py` in
+Larsons-Game).
+
 ## Buildings (`buildings/`)
 
 Twelve buildings for the game, each built in code from `buildings/kit.py`
@@ -1599,6 +1628,20 @@ A piece of furniture's `shelf` files it in the editor: none for
 The row house's ground floor doors and windows are cut a little proud of its
 base, so they show through it.
 
+**The story's and the horde's props** are eight more models of the same kind
+(`mesh_only`: the game draws them in 3D, a colour and a pattern to each
+part): a **signpost** (a level's way out to the map), a **workbench** (the
+crafting station), a **summoning station** (a brass drum with a great red
+button on a stepped stone plinth ringed with glowing runes, where the
+editor's foes come from), a **locked door** and an
+**iron gate** (opened by a key of their name), and for the horde game a
+**mystery box**, a **wall-buy** board and a boarded **barricade**:
+
+```bash
+python buildings/buildings.py mesh /path/to/Larsons-Game/assets/buildings \
+    only=signpost,workbench,summon_station,locked_door,iron_gate,mystery_box,wall_buy,barricade
+```
+
 ## The turning items (`items/item_spin_sprites.py`)
 
 The eight weapons the character holds - the sword, the battle axe, the
@@ -1666,4 +1709,26 @@ beside the game's old `icon.png`:
 To add an item (a piece of armour): give it a line in
 `ITEMS` (its model, length and how it stands) and a rule in `PARTS` (its
 parts and which pixel is which), then run both steps with `items=<id>`.
+
+**The crafting pickups** are eight items built in the script itself
+(`src="pickup"`), each one shape that the game recolours part by part into
+the many goods of its kind:
+
+| Item | What it is | Parts the game colours |
+|---|---|---|
+| `craft_potion` | a round-bellied flask with a glass neck and a cork - every potion | liquid, glass, cork |
+| `craft_key` | an old door key, a stone set in its bow - the mysterious keys | metal, gem |
+| `craft_egg` | a big speckled egg - the spawner eggs and the dragon's | shell, spots |
+| `craft_orb` | a crystal ball in a brass stand of three claws | crystal, metal |
+| `craft_horn` | a drinking horn, banded and capped in brass, on a leather strap | horn, metal, leather |
+| `craft_rod` | a fishing rod with a wound grip, a brass reel, guide rings and its line | wood, metal, string, grip, float |
+| `craft_fish` | a fish on its side - every catch | body, fins, eye |
+| `craft_backpack` | a leather backpack with a buckled flap, a pocket and a bedroll - the satchel and the packs a shop sells | leather, cloth, metal, strap |
+
+```bash
+python items/item_spin_sprites.py passes /tmp/spin_cache \
+    items=craft_potion,craft_key,craft_egg,craft_orb,craft_horn,craft_rod,craft_fish,craft_backpack
+python items/item_spin_sprites.py draw /tmp/spin_cache /path/to/Larsons-Game/assets/sprites/items \
+    items=craft_potion,craft_key,craft_egg,craft_orb,craft_horn,craft_rod,craft_fish,craft_backpack
+```
 
