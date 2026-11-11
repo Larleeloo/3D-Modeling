@@ -4089,6 +4089,234 @@ class MeatBoard(Clutter):
         self.footprint = [["box", 0, 0, 0.5, 0.32]]
 
 
+# ------------------------------------------------------------------ the story's and the horde's props
+
+@register
+class Signpost(Building):
+    key, label = "signpost", "Signpost"
+    group = "town"
+    interior = False
+    mesh_only = True
+
+    def build(self):
+        self.part("post", "Post", "#6a4026", "timber")
+        self.part("arms", "Arms", "#a07040", "boards")
+        self.part("cap", "Cap", "#b87333", "metal")
+        self.part("stones", "Stones", "#8a8a90", "fieldstone")
+        self.add("post", cbox(0, 0, 1.25, 0.14, 0.14, 2.5))
+        self.add("cap", kit.pyramid(-0.11, 0.11, -0.11, 0.11, 2.5, 0.16))
+        # two arms pointing different ways, each cut to a point
+        for z, a, L in ((2.1, 12, 0.95), (1.72, 168, 0.8)):
+            arm = kit.extrude([(0.0, -0.13), (L - 0.16, -0.13), (L, 0.0), (L - 0.16, 0.13), (0.0, 0.13)],
+                              (1, 0, 0), (0, 0, 1), (0, 0, 0), -0.03, 0.03)
+            self.add("arms", arm.moved(T(0, -0.1, z) @ Rz(a)))
+        for k in range(5):
+            a = math.radians(72 * k + 10)
+            self.add("stones", cbox(0.2 * math.cos(a), 0.2 * math.sin(a), 0.07, 0.17, 0.15, 0.14))
+        self.footprint = [["circle", 0, 0, 0.22]]
+
+
+@register
+class Workbench(Furniture):
+    key, label = "workbench", "Workbench"
+    mesh_only = True
+    shelf = "clutter"
+
+    def build(self):
+        self.part("top", "Top", "#a07040", "boards")
+        self.part("frame", "Frame", "#6a4026", "timber")
+        self.part("iron", "Iron", "#4a4a52", "metal")
+        self.part("brass", "Brass", "#b87333", "metal")
+        self.part("tools", "Tool handles", "#7a5030", "boards")
+        W, D, H = 1.7, 0.75, 0.92
+        self.add("top", box(-W / 2, W / 2, -D / 2, D / 2, H - 0.08, H))
+        self.add("frame", legs((-W / 2 + 0.08, W / 2 - 0.08), (-D / 2 + 0.08, D / 2 - 0.08), H - 0.08, size=0.1))
+        self.add("frame", box(-W / 2 + 0.08, W / 2 - 0.08, -D / 2 + 0.05, D / 2 - 0.05, 0.2, 0.25))
+        # a back board with tools hung on it
+        self.add("frame", box(-W / 2, W / 2, D / 2 - 0.05, D / 2, H, H + 0.7))
+        for x, h in ((-0.6, 0.42), (-0.4, 0.32), (-0.2, 0.46)):
+            self.add("tools", cbox(x, D / 2 - 0.07, H + 0.18 + h / 2, 0.04, 0.03, h))
+            self.add("iron", cbox(x, D / 2 - 0.07, H + 0.2 + h, 0.14, 0.04, 0.08))
+        # a vice at one end, an anvil at the other, a gear and a mallet lying about
+        self.add("iron", box(W / 2 - 0.3, W / 2 - 0.06, -D / 2 - 0.04, -D / 2 + 0.2, H, H + 0.16))
+        self.add("iron", box(W / 2 - 0.24, W / 2 - 0.12, -D / 2 - 0.16, -D / 2 - 0.04, H + 0.06, H + 0.1))
+        self.add("iron", box(0.05, 0.5, -0.12, 0.12, H, H + 0.07))
+        self.add("iron", box(0.12, 0.43, -0.07, 0.07, H + 0.07, H + 0.16))
+        self.add("iron", box(0.0, 0.6, -0.1, 0.1, H + 0.16, H + 0.25))
+        self.add("brass", gear(0.13, 8, H, H + 0.04).moved(T(-0.45, -0.12, 0)))
+        self.add("tools", box(-0.85, -0.55, -0.3, -0.25, H, H + 0.05))
+        self.add("frame", cbox(-0.52, -0.275, H + 0.06, 0.12, 0.16, 0.12))
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class SummonStation(Furniture):
+    key, label = "summon_station", "Summoning station"
+    mesh_only = True
+    shelf = "clutter"
+
+    def build(self):
+        self.part("stone", "Stone", "#6a6a74", "stone_blocks")
+        self.part("brass", "Brass", "#b87333", "metal")
+        self.part("button", "Button", "#d8283c", "smooth", glow="always")
+        self.part("runes", "Runes", "#b060ff", "smooth", glow="always")
+        self.part("pipes", "Pipes", "#4a4a52", "metal")
+        # a stepped stone plinth, a brass drum on it, a great red button on top
+        self.add("stone", kit.cylinder(0, 0, 0.55, 0.5, 0, 0.16, seg=8))
+        self.add("stone", kit.cylinder(0, 0, 0.4, 0.36, 0.16, 0.5, seg=8))
+        self.add("brass", kit.cylinder(0, 0, 0.3, 0.3, 0.5, 0.92, seg=12))
+        for z in (0.52, 0.86):
+            self.add("pipes", kit.cylinder(0, 0, 0.32, 0.32, z, z + 0.05, seg=12))
+        self.add("brass", kit.cylinder(0, 0, 0.34, 0.26, 0.92, 1.0, seg=12))
+        self.add("button", kit.cylinder(0, 0, 0.16, 0.13, 1.0, 1.1, seg=12))
+        # runes round the plinth, and a pipe up its back to a little valve
+        for k in range(8):
+            a = 45 * k + 22.5
+            self.add("runes", box(0.365, 0.385, -0.05, 0.05, 0.24, 0.42).moved(Rz(a)))
+        pipe(self, "pipes", [(0.0, 0.42, 0.0), (0.0, 0.42, 0.7), (0.0, 0.3, 0.8)], r=0.04)
+        self.add("brass", kit.cylinder(0, 0.42, 0.07, 0.07, 0.68, 0.74, seg=8))
+        self.footprint = [["circle", 0, 0, 0.5]]
+
+
+@register
+class LockedDoor(Building):
+    key, label = "locked_door", "Locked door"
+    group = "town"
+    interior = False
+    mesh_only = True
+
+    def build(self):
+        self.part("stone", "Frame", "#7a7a84", "stone_blocks")
+        self.part("door", "Door", "#6a4026", "boards")
+        self.part("iron", "Ironwork", "#3a3a40", "metal")
+        self.part("lock", "Lock", "#d6aa5c", "metal")
+        W, H, Dp = 1.5, 2.3, 0.4
+        # two stone jambs and a lintel, a heavy boarded door between, strap hinges and a great lock
+        for x in (-W / 2 - 0.2, W / 2 + 0.2):
+            self.add("stone", cbox(x, 0, (H + 0.3) / 2, 0.4, Dp, H + 0.3))
+        self.add("stone", box(-W / 2 - 0.4, W / 2 + 0.4, -Dp / 2, Dp / 2, H, H + 0.35))
+        self.add("stone", kit.extrude([(-W / 2 - 0.4, H + 0.35), (0.0, H + 0.7), (W / 2 + 0.4, H + 0.35)],
+                                      (1, 0, 0), (0, 0, 1), (0, 0, 0), -Dp / 2, Dp / 2).moved(Rz(0)))
+        self.add("door", box(-W / 2, W / 2, -0.07, 0.07, 0.03, H))
+        for z in (0.45, 1.15, 1.85):
+            for y in (-0.09, 0.07):
+                self.add("iron", box(-W / 2, W / 2 - 0.25, y, y + 0.02, z - 0.05, z + 0.05))
+        for y in (-0.12, 0.08):
+            self.add("lock", box(W / 2 - 0.34, W / 2 - 0.08, y, y + 0.04, 1.0, 1.3))
+            self.add("iron", box(W / 2 - 0.23, W / 2 - 0.19, y - 0.005, y + 0.045, 1.08, 1.2))
+        self.footprint = [["box", 0, 0, W + 0.8, Dp]]
+
+
+@register
+class IronGate(Building):
+    key, label = "iron_gate", "Iron gate"
+    group = "town"
+    interior = False
+    mesh_only = True
+
+    def build(self):
+        self.part("stone", "Pillars", "#7a7a84", "stone_blocks")
+        self.part("iron", "Bars", "#3a3a40", "metal")
+        self.part("lock", "Lock", "#d6aa5c", "metal")
+        self.part("caps", "Caps", "#8a8a90", "stone_blocks")
+        W, H = 2.4, 2.2
+        for x in (-W / 2 - 0.25, W / 2 + 0.25):
+            self.add("stone", cbox(x, 0, (H + 0.2) / 2, 0.5, 0.5, H + 0.2))
+            self.add("caps", kit.pyramid(x - 0.32, x + 0.32, -0.32, 0.32, H + 0.2, 0.3))
+        n = 11
+        for k in range(n):
+            x = -W / 2 + W * (k + 0.5) / n
+            top = H - 0.25 + 0.3 * math.sin(math.pi * (k + 0.5) / n)
+            self.add("iron", cbox(x, 0, top / 2 + 0.05, 0.05, 0.05, top))
+            self.add("iron", kit.cone(x, 0, 0.05, top + 0.05, 0.16, seg=4))
+        for z in (0.3, 1.2, H - 0.45):
+            self.add("iron", box(-W / 2, W / 2, -0.035, 0.035, z, z + 0.07))
+        for y in (-0.09, 0.05):
+            self.add("lock", box(-0.16, 0.16, y, y + 0.04, 1.0, 1.36))
+        self.footprint = [["box", 0, 0, W + 1.0, 0.5]]
+
+
+@register
+class MysteryBox(Furniture):
+    key, label = "mystery_box", "Mystery box"
+    mesh_only = True
+    shelf = "clutter"
+
+    def build(self):
+        self.part("wood", "Wood", "#4a2f5a", "boards")
+        self.part("brass", "Brass", "#d6aa5c", "metal")
+        self.part("glow", "Light", "#ffe08a", "smooth", glow="always")
+        self.part("marks", "Marks", "#7fe8ff", "smooth", glow="always")
+        W, D, H = 1.3, 0.7, 0.55
+        self.add("wood", box(-W / 2, W / 2, -D / 2, D / 2, 0.08, H))
+        # the lid thrown half open, light pouring out of the gap
+        lid = box(-W / 2, W / 2, -D, 0, 0, 0.16)
+        self.add("wood", lid.moved(T(0, D / 2, H) @ Rx(38)))
+        self.add("glow", box(-W / 2 + 0.06, W / 2 - 0.06, -D / 2 + 0.06, D / 2 - 0.06, H - 0.02, H + 0.02))
+        for x in (-W / 2, -0.02, W / 2 - 0.06):
+            self.add("brass", box(x, x + 0.06, -D / 2 - 0.015, D / 2 + 0.015, 0.08, H + 0.01))
+        self.add("brass", box(-W / 2 - 0.02, W / 2 + 0.02, -D / 2 - 0.02, D / 2 + 0.02, 0, 0.08))
+        self.add("brass", gear(0.16, 8, 0, 0.04).moved(T(0, -D / 2 - 0.02, 0.32) @ Rx(90)))
+        # a question mark either side of the gear
+        for sx in (-0.38, 0.38):
+            y = -D / 2 - 0.02
+            for (x0, x1, z0, z1) in ((-0.07, 0.07, 0.42, 0.46), (0.04, 0.08, 0.34, 0.44), (-0.02, 0.07, 0.3, 0.34),
+                                     (-0.02, 0.02, 0.24, 0.3), (-0.02, 0.02, 0.15, 0.19)):
+                self.add("marks", box(sx + x0, sx + x1, y - 0.01, y, z0, z1))
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class WallBuy(Furniture):
+    key, label = "wall_buy", "Weapon board"
+    mesh_only = True
+    shelf = "clutter"
+
+    def build(self):
+        self.part("board", "Board", "#6a4026", "boards")
+        self.part("frame", "Frame", "#3a3a40", "metal")
+        self.part("chalk", "Chalk outline", "#f0f0e8", "smooth", glow="always")
+        self.part("pegs", "Pegs", "#d6aa5c", "metal")
+        W, H, z0 = 1.5, 1.1, 0.75
+        for x in (-W / 2 + 0.08, W / 2 - 0.08):
+            self.add("board", cbox(x, 0.03, (z0 + H) / 2, 0.1, 0.08, z0 + H))
+        self.add("board", box(-W / 2, W / 2, -0.03, 0.03, z0, z0 + H))
+        for (x0, x1, a, b) in ((-W / 2, W / 2, z0, z0 + 0.05), (-W / 2, W / 2, z0 + H - 0.05, z0 + H)):
+            self.add("frame", box(x0, x1, -0.045, 0.045, a, b))
+        for x in (-W / 2, W / 2 - 0.05):
+            self.add("frame", box(x, x + 0.05, -0.045, 0.045, z0, z0 + H))
+        # the chalk outline of a weapon, as on a wall where one may be had
+        cz = z0 + H / 2
+        for (x0, x1, a, b) in ((-0.5, 0.42, cz - 0.03, cz + 0.03), (0.42, 0.56, cz - 0.015, cz + 0.015),
+                               (-0.36, -0.32, cz - 0.16, cz + 0.16), (-0.6, -0.5, cz - 0.045, cz + 0.045)):
+            self.add("chalk", box(x0, x1, -0.045, -0.03, a, b).moved(T(0, 0, 0) @ Ry(-18)))
+        for x in (-0.3, 0.3):
+            self.add("pegs", cbox(x, -0.07, cz - 0.2, 0.04, 0.08, 0.04))
+        self.footprint = [["box", 0, 0, W, 0.2]]
+
+
+@register
+class Barricade(Furniture):
+    key, label = "barricade", "Barricade"
+    mesh_only = True
+    shelf = "clutter"
+
+    def build(self):
+        self.part("boards", "Boards", "#8a5a30", "boards")
+        self.part("posts", "Posts", "#5a3a22", "timber")
+        self.part("nails", "Nails", "#4a4a52", "metal")
+        W, H = 2.0, 1.5
+        for x in (-W / 2 + 0.07, W / 2 - 0.07):
+            self.add("posts", cbox(x, 0, H / 2, 0.14, 0.14, H))
+        # boards nailed across anyhow
+        for z, a, y in ((0.3, 3, -0.08), (0.62, -6, -0.09), (0.95, 5, -0.08), (1.25, -3, -0.09), (0.78, 28, -0.11)):
+            self.add("boards", box(-W / 2 - 0.05, W / 2 + 0.05, -0.02, 0.02, -0.09, 0.09).moved(T(0, y, z) @ Ry(a)))
+            for x in (-W / 2 + 0.07, W / 2 - 0.07):
+                self.add("nails", cbox(x, y - 0.03, z + x * math.tan(math.radians(-a)), 0.03, 0.02, 0.03))
+        self.footprint = [["box", 0, 0, W, 0.3]]
+
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
