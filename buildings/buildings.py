@@ -4295,26 +4295,60 @@ class WallBuy(Furniture):
         self.footprint = [["box", 0, 0, W, 0.2]]
 
 
+# the boards of a barricade, in the order they go up: low and high, then across, then a second layer behind
+# (z: how high its middle is; a: its tilt, degrees; y: how far out; along: its slide sideways)
+BARRICADE_BOARDS = [(0.30, 3, -0.08, 0.0), (0.95, 5, -0.08, 0.0), (0.62, -6, -0.09, 0.0), (1.25, -3, -0.09, 0.0),
+                    (0.78, 28, -0.11, 0.0), (0.45, -24, -0.12, 0.0), (1.42, 2, -0.08, 0.0), (0.12, -2, -0.09, 0.0),
+                    (1.08, -30, -0.13, 0.0), (0.55, 33, -0.14, 0.05), (1.32, 22, -0.13, -0.04), (0.85, -14, -0.15, 0.0)]
+BARRICADE_W, BARRICADE_H = 2.0, 1.5
+
+
+def barricade(b, boards):
+    """A barricade's frame - two posts and a lintel across a gap - and the first {@code boards} of its boards."""
+    b.part("boards", "Boards", "#8a5a30", "boards")
+    b.part("posts", "Posts", "#5a3a22", "timber")
+    b.part("nails", "Nails", "#4a4a52", "metal")
+    W, H = BARRICADE_W, BARRICADE_H
+    for x in (-W / 2 + 0.07, W / 2 - 0.07):
+        b.add("posts", cbox(x, 0, (H + 0.25) / 2, 0.14, 0.14, H + 0.25))
+    b.add("posts", box(-W / 2, W / 2, -0.07, 0.07, H + 0.16, H + 0.3))
+    for (z, a, y, along) in BARRICADE_BOARDS[:boards]:
+        # a board nailed across anyhow, a hand's width wide, its ends past the posts
+        b.add("boards", box(-W / 2 - 0.05, W / 2 + 0.05, -0.02, 0.02, -0.09, 0.09).moved(T(along, y, z) @ Ry(a)))
+        for x in (-W / 2 + 0.07, W / 2 - 0.07):
+            b.add("nails", cbox(x + along, y - 0.03, z + x * math.tan(math.radians(-a)), 0.03, 0.02, 0.03))
+    if boards:
+        b.footprint = [["box", 0, 0, W, 0.3]]
+    else:
+        # the frame alone: only its posts are in the way, the gap between them is open
+        b.footprint = [["box", -W / 2 + 0.07, 0, 0.16, 0.18], ["box", W / 2 - 0.07, 0, 0.16, 0.18]]
+
+
 @register
 class Barricade(Furniture):
+    """Six boards across a gap: what the editor shows (the game builds it board by board, barricade_0 .. _12)."""
     key, label = "barricade", "Barricade"
     mesh_only = True
     shelf = "clutter"
 
     def build(self):
-        self.part("boards", "Boards", "#8a5a30", "boards")
-        self.part("posts", "Posts", "#5a3a22", "timber")
-        self.part("nails", "Nails", "#4a4a52", "metal")
-        W, H = 2.0, 1.5
-        for x in (-W / 2 + 0.07, W / 2 - 0.07):
-            self.add("posts", cbox(x, 0, H / 2, 0.14, 0.14, H))
-        # boards nailed across anyhow
-        for z, a, y in ((0.3, 3, -0.08), (0.62, -6, -0.09), (0.95, 5, -0.08), (1.25, -3, -0.09), (0.78, 28, -0.11)):
-            self.add("boards", box(-W / 2 - 0.05, W / 2 + 0.05, -0.02, 0.02, -0.09, 0.09).moved(T(0, y, z) @ Ry(a)))
-            for x in (-W / 2 + 0.07, W / 2 - 0.07):
-                self.add("nails", cbox(x, y - 0.03, z + x * math.tan(math.radians(-a)), 0.03, 0.02, 0.03))
-        self.footprint = [["box", 0, 0, W, 0.3]]
+        barricade(self, 6)
 
+
+def _barricade_stage(n):
+    class Stage(Furniture):
+        key, label = f"barricade_{n}", f"Barricade, {n} board" + ("" if n == 1 else "s")
+        mesh_only = True
+        shelf = "hidden"
+
+        def build(self):
+            barricade(self, n)
+    Stage.__name__ = f"Barricade{n}"
+    return register(Stage)
+
+
+for _n in range(len(BARRICADE_BOARDS) + 1):
+    _barricade_stage(_n)
 
 
 def main(argv):
