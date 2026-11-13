@@ -2743,7 +2743,7 @@ class IronBridge(CityBuilding):
         self.part("railings", "Parapet", "#2a3a34", "metal")
         self.part("lamps", "Lamps", "#ffd890", "smooth", glow=True)
         self.part("gilt", "Gilding", "#d8b050", "metal")
-        top = lambda y: 0.35 + RISE * math.cos(math.pi * y / L) ** 2  # noqa: E731
+        top = lambda y: 0.18 + RISE * math.cos(math.pi * y / L) ** 2  # noqa: E731   (0.18: stepped up onto from the bank)
         deck_slab(self, "road", -3.0, 3.0, -L / 2, L / 2, top, 22)
         for s in (-1, 1):
             xa, xb = sorted((s * 3.0, s * Wd / 2))
@@ -2816,7 +2816,7 @@ class TowerBridge(CityBuilding):
         self.part("railings", "Railings", "#22282a", "metal")
         self.part("piers", "Piers", "#8e8a82", "stone_blocks")
         Z0 = 1.8
-        top = lambda y: (0.35 + (Z0 - 0.35) * min(1.0, (L / 2 - abs(y)) / (L / 2 - TY - 5.0))  # noqa: E731
+        top = lambda y: (0.18 + (Z0 - 0.18) * min(1.0, (L / 2 - abs(y)) / (L / 2 - TY - 5.0))  # noqa: E731
                          if abs(y) > TY + 5.0 else Z0)
         # the roadway, its pavements, walkable end to end
         deck_slab(self, "road", -Rw / 2, Rw / 2, -L / 2, L / 2, top, 36, thick=0.9)
@@ -3697,6 +3697,52 @@ class DrinkingFountain(CityProp):
             self.add("bronze", kit.on_wall(box(-0.15, 0.15, -0.02, 0.0, 1.2, 1.5), side, 0.8, 0.8, 0))
         self.add("bronze", kit.cylinder(0, 0, 0.08, 0.04, 2.35, 2.6, seg=6))
         self.footprint = [["box", 0, 0, 1.4, 1.4]]
+
+
+@register
+class RailTrack(CityProp):
+    key, label = "rail_track", "Railway track (12 m)"
+
+    def build(self):
+        self.part("ballast", "Ballast", "#6e6a62", "cobble")
+        self.part("sleepers", "Sleepers", "#4a3626", "boards")
+        self.part("rails", "Rails", "#8a8c92", "metal")
+        self.add("ballast", box(-1.6, 1.6, -6.0, 6.0, -0.2, 0.0))
+        self.add("ballast", box(-1.35, 1.35, -6.0, 6.0, 0.0, 0.06))
+        track(self, "rails", "sleepers", 0.0, -6.0, 6.0, z=0.02)
+        self.footprint = []
+
+
+@register
+class RiverWall(CityProp):
+    key, label = "river_wall", "Embankment wall (5 m)"
+
+    def build(self):
+        """A length of granite river wall: from the river's bed to a parapet a metre over the bank.
+
+        It stands on the lowest ground under it, so set on the edge of a river cut 2.9 m down (as Old
+        London's Thames is) it reaches the bed and rises a metre over the street behind."""
+        self.part("granite", "Granite", "#8e8a82", "ashlar")
+        self.part("coping", "Coping", "#b4ae9e", "ashlar")
+        self.part("bronze", "Lion heads", "#5a6a4a", "metal")
+        self.part("weed", "Waterline", "#3e4a36", "smooth")
+        L, TH, H = 4.0, 0.9, 2.95
+        self.add("granite", box(-L / 2, L / 2, -TH / 2, TH / 2, 0.0, H))
+        self.add("weed", box(-L / 2 - 0.01, L / 2 + 0.01, -TH / 2 - 0.02, -TH / 2 + 0.02, 0.0, 0.62))
+        self.add("granite", box(-L / 2, L / 2, -TH / 2 - 0.08, -TH / 2, 0.0, 0.25))           # the footing
+        self.add("coping", box(-L / 2 - 0.004, L / 2 + 0.004, -TH / 2 - 0.1, TH / 2 + 0.06, H, H + 0.17))
+        self.add("coping", box(-L / 2, L / 2, -TH / 2 - 0.05, -TH / 2, 1.7, 1.78))               # a string course
+        # a lion's head with a mooring ring in its jaws, in the middle of the length
+        self.add("bronze", kit.cylinder(0, -TH / 2 - 0.06, 0.2, 0.2, 1.1, 1.5, seg=8))
+        self.add("bronze", box(-0.22, 0.22, -TH / 2 - 0.1, -TH / 2, 1.16, 1.48))
+        ring = Mesh()
+        for k in range(10):
+            a0, a1 = 2 * math.pi * k / 10, 2 * math.pi * (k + 1) / 10
+            r = 0.17
+            ring.add(box(-0.025, 0.025, -0.025, 0.025, -0.025, 0.025).moved(
+                T(r * math.sin(a0), 0, -r * math.cos(a0))))
+        self.add("bronze", ring.moved(T(0, -TH / 2 - 0.16, 1.0)))
+        self.footprint = [["box", 0, 0, L, TH + 0.2]]
 
 
 @register
