@@ -4373,4 +4373,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    # run as the module "buildings", so the city's buildings (city.py) register where main() reads them
+    import buildings as _buildings
+    import city  # noqa: F401
+    _buildings.main(sys.argv[1:])

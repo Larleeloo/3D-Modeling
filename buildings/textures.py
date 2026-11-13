@@ -389,6 +389,98 @@ def metal(r):
     return t
 
 
+# --- the city's: dressed stone, riveted iron, glazed tiles, copper sheeting, corrugated iron
+
+@texture("ashlar", "Ashlar (dressed stone)", "banks, churches, grand fronts")
+def ashlar(r):
+    # big smooth blocks of pale stone - 60 x 30 cm, a thin joint - in courses, each a little different
+    t = np.full((N, N), 2, np.int8)
+    bh, bw = 8, 16
+    for row in range(N // bh):
+        off = (bw // 2) * (row % 2)
+        y0 = row * bh
+        t[y0 % N, :] = 0                                     # the bed joint
+        for col in range(-1, N // bw + 1):
+            x0 = col * bw + off
+            t[y0:y0 + bh, x0 % N] = 0                        # the head joint
+            tone = int(r.choice([2, 2, 2, 3]))
+            for y in range(y0 + 1, y0 + bh):
+                for x in range(x0 + 1, x0 + bw):
+                    t[y % N, x % N] = tone
+            for x in range(x0 + 1, x0 + bw):                 # its top catches the light
+                t[(y0 + 1) % N, x % N] = 3
+            for _ in range(2):                              # a speck of weather
+                t[(y0 + int(r.integers(2, bh))) % N, (x0 + int(r.integers(2, bw))) % N] = 1
+    return t
+
+
+@texture("riveted", "Riveted iron", "steam works, boilers, bridges")
+def riveted(r):
+    # iron plates 60 cm square, lapped, a row of rivets along each seam
+    t = np.full((N, N), 2, np.int8)
+    yy, xx = np.mgrid[0:N, 0:N]
+    t[(yy % 16 == 0) | (xx % 16 == 0)] = 0
+    t[(yy % 16 == 1) & (xx % 16 != 0)] = 3
+    t[(xx % 16 == 1) & (yy % 16 != 0)] = 1
+    rivets = ((yy % 16 == 3) | (yy % 16 == 13)) & (xx % 4 == 2)
+    rivets |= ((xx % 16 == 3) | (xx % 16 == 13)) & (yy % 4 == 2)
+    t[rivets] = 3
+    t[np.roll(rivets, 1, axis=0) & (t == 2)] = 1             # each rivet's little shadow under it
+    for _ in range(18):                                     # streaks of rust
+        y, x = r.integers(0, N, 2)
+        for k in range(int(r.integers(2, 6))):
+            if t[(y + k) % N, x] == 2:
+                t[(y + k) % N, x] = 1
+    return t
+
+
+@texture("glazed_tiles", "Glazed tiles", "taverns, shop fronts, stations")
+def glazed_tiles(r):
+    # small glossy tiles, 15 x 7.5 cm, each with a glint at its corner
+    t = np.full((N, N), 2, np.int8)
+    yy, xx = np.mgrid[0:N, 0:N]
+    t[(yy % 2 == 0) & (yy % 4 == 0)] = 0
+    t[(xx % 4 == 0)] = 0
+    t[(yy % 4 == 1) & (xx % 4 == 1)] = 3
+    t[(yy % 4 == 3) & (xx % 4 == 3)] = 1
+    for _ in range(14):                                     # a tile of another glaze here and there
+        y, x = r.integers(0, N // 4, 2)
+        blk = t[y * 4 + 1:y * 4 + 4, x * 4 + 1:x * 4 + 4]
+        blk[blk == 2] = int(r.choice([1, 3]))
+    return t
+
+
+@texture("standing_seam", "Copper sheeting", "domes, spires, steam roofs")
+def standing_seam(r):
+    # sheets of copper with a raised seam every 45 cm, a cross joint here and there, weathering
+    t = np.full((N, N), 2, np.int8)
+    yy, xx = np.mgrid[0:N, 0:N]
+    t[xx % 12 == 0] = 3
+    t[xx % 12 == 1] = 1
+    for col in range(N // 12 + 1):
+        y = int(r.integers(0, N))
+        t[y, col * 12 + 2:col * 12 + 12] = 1
+    noise = r.random((N // 4, N // 4))
+    patch = np.kron(noise, np.ones((4, 4)))[:N, :N]
+    t[(patch > 0.8) & (t == 2)] = 3
+    t[(patch < 0.12) & (t == 2)] = 1
+    return t
+
+
+@texture("corrugated", "Corrugated iron", "sheds, factories, gas works")
+def corrugated(r):
+    t = np.full((N, N), 2, np.int8)
+    yy, xx = np.mgrid[0:N, 0:N]
+    w = xx % 4
+    t[w == 0] = 3
+    t[w == 2] = 1
+    t[yy % 32 == 0] = 0                                     # where one sheet laps the next
+    for _ in range(10):
+        y, x = r.integers(0, N, 2)
+        t[y:y + int(r.integers(2, 5)), x] = 1
+    return t
+
+
 def build():
     out = {}
     for name, (label, suits, fn) in TEXTURES.items():
@@ -411,7 +503,8 @@ PREVIEW_RAMP = {"brick": "red", "clay_tiles": "red", "thatch": "straw", "logs": 
                 "boards": "wood", "clapboard": "warm", "floorboards": "wood", "shingles": "wood",
                 "slate": "slate", "plaster": "warm", "stone_blocks": "stone", "fieldstone": "stone",
                 "cobble": "stone", "flagstones": "stone", "checker": "stone", "woven": "red",
-                "panes": "slate", "metal": "slate", "smooth": "smooth"}
+                "panes": "slate", "metal": "slate", "smooth": "smooth", "ashlar": "stone", "riveted": "slate",
+                "glazed_tiles": "red", "standing_seam": "warm", "corrugated": "stone"}
 
 
 def preview(tex, path):
