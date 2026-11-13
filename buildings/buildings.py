@@ -1974,6 +1974,8 @@ def write_mesh(b, out_root):
             profile["stands"] = b.stands
         if b.shelf:
             profile["shelf"] = b.shelf
+        if getattr(b, "spans", False):
+            profile["spans"] = True          # a bridge: set on the ground at its two ends
         with open(os.path.join(out_dir, "profile.json"), "w") as fh:
             json.dump(profile, fh, indent=1)
     else:

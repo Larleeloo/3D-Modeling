@@ -2585,7 +2585,7 @@ class AirshipTower(CityBuilding):
 
 @register
 class Foundry(CityBuilding):
-    key, label = "foundry", "Ironworks foundry"
+    key, label = "ironworks", "Ironworks foundry"
 
     def build(self):
         W, D, H = 18.0, 14.0, 7.0
@@ -2705,3 +2705,1023 @@ class WaterTower(CityBuilding):
         self.add("brass", kit.cylinder(w / 2 + 0.2, 1.4, 0.3, 0.3, 2.0, 2.3, seg=8))
         self.footprint = [["box", 0, 0, w + 0.4, w + 0.4]]
         self.door = [0.0, -w / 2 - 1.0]
+
+
+def deck_steps(b, x0, x1, y0, y1, top_at, n):
+    """A walkable deck from y0 to y1, n steps along it, each step's top what top_at(y) says at its middle."""
+    for i in range(n):
+        a = y0 + (y1 - y0) * i / n
+        c = y0 + (y1 - y0) * (i + 1) / n
+        b.step(x0, x1, a, c, round(top_at((a + c) / 2), 3))
+
+
+def deck_slab(b, part, x0, x1, y0, y1, top_at, n, thick=0.6):
+    """The deck's slab itself, following top_at(y), n pieces along y."""
+    ys = np.linspace(y0, y1, n + 1)
+    for a, c in zip(ys, ys[1:]):
+        za, zc = top_at(a), top_at(c)
+        prof = [(a, za - thick), (c, zc - thick), (c, zc), (a, za)]
+        b.add(part, kit.extrude(prof, (0, 1, 0), (0, 0, 1), (0, 0, 0), x0, x1))
+
+
+# ------------------------------------------------------------------ bridges, the market, the park
+
+@register
+class IronBridge(CityBuilding):
+    key, label = "iron_bridge", "Iron arch bridge"
+    interior = False
+    spans = True
+
+    def build(self):
+        L, Wd, RISE = 44.0, 10.0, 1.4
+        self.part("road", "Roadway", "#5a5a5e", "cobble")
+        self.part("pavement", "Pavements", "#9a948a", "flagstones")
+        self.part("arches", "Iron arches", "#3a5a4a", "riveted")
+        self.part("spandrels", "Spandrel rings", "#4a6a5a", "metal")
+        self.part("piers", "Piers and abutments", "#8e8a82", "stone_blocks")
+        self.part("dressing", "Cutwaters and copings", "#b4ae9e", "ashlar")
+        self.part("railings", "Parapet", "#2a3a34", "metal")
+        self.part("lamps", "Lamps", "#ffd890", "smooth", glow=True)
+        self.part("gilt", "Gilding", "#d8b050", "metal")
+        top = lambda y: 0.35 + RISE * math.cos(math.pi * y / L) ** 2  # noqa: E731
+        deck_slab(self, "road", -3.0, 3.0, -L / 2, L / 2, top, 22)
+        for s in (-1, 1):
+            xa, xb = sorted((s * 3.0, s * Wd / 2))
+            deck_slab(self, "pavement", xa, xb, -L / 2, L / 2, lambda y: top(y) + 0.15, 22, thick=0.75)
+        deck_steps(self, -Wd / 2 + 0.3, Wd / 2 - 0.3, -L / 2, L / 2, top, 44)
+        # the abutments at either end, three spans between two piers in the river
+        for y in (-L / 2, L / 2):
+            self.add("piers", box(-Wd / 2 - 0.6, Wd / 2 + 0.6, y - 2.0, y + 2.0, -6.0, 0.25))
+        piers = (-L / 6, L / 6)
+        for y in piers:
+            self.add("piers", box(-Wd / 2 - 0.3, Wd / 2 + 0.3, y - 1.2, y + 1.2, -6.0, top(y) - 0.9))
+            for s in (-1, 1):
+                self.add("dressing", kit.cylinder(s * (Wd / 2 + 0.3), y, 1.2, 1.2, -6.0, top(y) - 1.6, seg=12))
+                self.add("dressing", kit.cone(s * (Wd / 2 + 0.3), y, 1.2, top(y) - 1.6, 1.0, seg=12))
+        # the cast-iron arches under each span, rings in their spandrels
+        spans = [(-L / 2 + 2.0, piers[0] - 1.2), (piers[0] + 1.2, piers[1] - 1.2), (piers[1] + 1.2, L / 2 - 2.0)]
+        for x in (-4.2, -1.4, 1.4, 4.2):
+            for ya, yb in spans:
+                half = (yb - ya) / 2
+                mid = (ya + yb) / 2
+                zs = -2.2
+                crown = top(mid) - 0.7
+                for t, prof in arch_band(half, zs, crown - zs, 0.55, n=14):
+                    pr = [(mid + p[0], p[1]) for p in prof]
+                    self.add("arches", kit.extrude(pr, (0, 1, 0), (0, 0, 1), (x, 0, 0), -0.15, 0.15))
+                for k in range(1, 5):
+                    yy = mid - half + k * 2 * half / 5
+                    arch_z = zs + (crown - zs) * math.sqrt(max(0.0, 1 - ((yy - mid) / half) ** 2))
+                    gap = top(yy) - 0.7 - arch_z
+                    if gap > 0.5:
+                        rr = gap / 2 - 0.05
+                        ring = kit.cylinder(0, 0, rr, rr, -0.08, 0.08, seg=12, top=False, bottom=False)
+                        self.add("spandrels", ring.moved(T(x, yy, arch_z + gap / 2) @ Ry(90)))
+        # the parapet railings, a lamp standard over each pier and abutment
+        for s in (-1, 1):
+            x = s * (Wd / 2 - 0.05)
+            n = 22
+            ys = np.linspace(-L / 2, L / 2, n + 1)
+            for a, c in zip(ys, ys[1:]):
+                za = top(a) + 0.15
+                rm = railing_mesh(c - a, 1.1, 0.16, spikes=False)
+                ang = math.degrees(math.atan2(top(c) - top(a), c - a))
+                self.add("railings", rm.moved(T(x, a, za) @ Rz(90) @ Ry(-ang)))
+            for y in (-L / 2 + 0.6, piers[0], piers[1], L / 2 - 0.6):
+                lamp_post(self, x, y, z=top(y) + 0.15, h=3.6, post="railings", glass="lamps", arms=2)
+                self.add("gilt", kit.cylinder(x, y, 0.06, 0.03, top(y) + 4.4, top(y) + 4.75, seg=6))
+        self.footprint = [["box", s * (Wd / 2 - 0.05), 0, 0.3, L] for s in (-1, 1)]
+        self.door = None
+
+
+@register
+class TowerBridge(CityBuilding):
+    key, label = "tower_bridge", "Bascule bridge with towers"
+    interior = False
+    spans = True
+
+    def build(self):
+        L, Rw, TY = 72.0, 7.0, 13.0
+        self.part("stone", "Towers", "#d6ccb6", "ashlar")
+        self.part("dressing", "Dressings", "#a49a88", "ashlar")
+        self.part("roof", "Spires", "#3e4a5a", "slate")
+        self.part("road", "Roadway", "#5a5a5e", "cobble")
+        self.part("pavement", "Pavements", "#9a948a", "flagstones")
+        self.part("iron", "Ironwork", "#4a6a8a", "riveted")
+        self.part("white", "Girders", "#e8e8ec", "riveted")
+        self.part("windows", "Windows", "#e8c890", "panes", glow=True)
+        self.part("trim", "Window frames", "#6a6458", "smooth")
+        self.part("gilt", "Gilding", "#d8b050", "metal")
+        self.part("lamps", "Lamps", "#ffd890", "smooth", glow=True)
+        self.part("railings", "Railings", "#22282a", "metal")
+        self.part("piers", "Piers", "#8e8a82", "stone_blocks")
+        Z0 = 1.8
+        top = lambda y: (0.35 + (Z0 - 0.35) * min(1.0, (L / 2 - abs(y)) / (L / 2 - TY - 5.0))  # noqa: E731
+                         if abs(y) > TY + 5.0 else Z0)
+        # the roadway, its pavements, walkable end to end
+        deck_slab(self, "road", -Rw / 2, Rw / 2, -L / 2, L / 2, top, 36, thick=0.9)
+        for s in (-1, 1):
+            xa, xb = sorted((s * Rw / 2, s * (Rw / 2 + 1.6)))
+            deck_slab(self, "pavement", xa, xb, -L / 2, L / 2, lambda y: top(y) + 0.15, 36, thick=1.05)
+        deck_steps(self, -Rw / 2 - 1.5, Rw / 2 + 1.5, -L / 2, L / 2, top, 72)
+        for y in (-L / 2, L / 2):
+            self.add("piers", box(-Rw / 2 - 2.4, Rw / 2 + 2.4, y - 2.0, y + 2.0, -6.0, 0.25))
+        # the two towers on their piers: four corner shafts with the road between, turrets, spires
+        for ty in (-TY, TY):
+            self.add("piers", box(-9.0, 9.0, ty - 6.0, ty + 6.0, -6.0, 0.5))
+            for s in (-1, 1):
+                self.add("piers", kit.cylinder(0, ty + s * 6.0, 9.0, 9.0, -6.0, 0.5, seg=16).moved(
+                    T(0, ty + s * 6.0, 0) @ np.diag([1.0, 0.45, 1.0, 1.0]) @ T(0, -(ty + s * 6.0), 0)))
+            for sx in (-1, 1):
+                at = At(self, T(sx * (Rw / 2 + 1.6 + 1.9), ty, 0))
+                at.add("stone", box(-1.9, 1.9, -4.6, 4.6, 0.5, 30.0))
+                for z in (Z0 + 3.4, 14.0, 22.0):
+                    rim(at, "dressing", 3.8, 9.2, z, 0.3, 0.1)
+                for side in ("left", "right"):
+                    for a in (-2.6, 0.0, 2.6):
+                        sash(at, side, 3.8, 9.2, a, 8.0, w=0.8, h=3.6, frame="trim", pointed=True)
+                        sash(at, side, 3.8, 9.2, a, 16.0, w=0.8, h=3.6, frame="trim", pointed=True)
+                for side in ("front", "back"):
+                    sash(at, side, 3.8, 9.2, 0, 8.0, w=0.8, h=3.6, frame="trim", pointed=True)
+                    sash(at, side, 3.8, 9.2, 0, 16.0, w=0.8, h=3.6, frame="trim", pointed=True)
+            # the arch over the road between the shafts, the tower's upper storeys over it
+            at = At(self, T(0, ty, 0))
+            span = Rw + 3.2
+            for t, prof in arch_band(span / 2, Z0 + 4.6, 2.4, 0.9, n=12):
+                at.add("dressing", kit.extrude(prof, (1, 0, 0), (0, 0, 1), (0, -4.6, 0), -0.0, -9.2))
+            at.add("stone", box(-span / 2, span / 2, -4.6, 4.6, Z0 + 7.0, 30.0))
+            for side in ("front", "back"):
+                for x in (-2.4, 0.0, 2.4):
+                    sash(at, side, span, 9.2, x, 12.0, w=1.0, h=4.0, frame="trim", pointed=True)
+                    sash(at, side, span, 9.2, x, 20.0, w=1.0, h=4.0, frame="trim", pointed=True)
+            TW = span + 7.6
+            rim(at, "dressing", TW, 9.6, 30.0, 0.6, 0.15)
+            at.add("roof", kit.pyramid(-TW / 2 + 1.0, TW / 2 - 1.0, -3.8, 3.8, 30.6, 7.0))
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    cx, cy = sx * (TW / 2 - 0.6), sy * 4.2
+                    at.add("stone", kit.cylinder(cx, cy, 1.0, 1.0, Z0 + 3.0, 32.5, seg=8, phase=math.pi / 8))
+                    at.add("dressing", kit.cylinder(cx, cy, 1.15, 1.15, 32.5, 33.0, seg=8, phase=math.pi / 8))
+                    spire(at, "roof", cx, cy, 1.15, 33.0, 4.6)
+                    at.add("gilt", kit.cylinder(cx, cy, 0.06, 0.06, 37.4, 38.4, seg=6))
+            spire(at, "roof", 0, 0, 1.5, 37.5, 5.0)
+            at.add("gilt", kit.cylinder(0, 0, 0.08, 0.08, 42.4, 43.8, seg=6))
+            at.add("gilt", box(-0.5, 0.5, -0.03, 0.03, 43.3, 43.4))
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    pinnacle(at, "dressing", sx * (TW / 2 - 2.2), sy * 3.6, 30.6, s=0.5, h=2.4)
+        # the high walkways between the towers: lattice girders, painted
+        for s in (-1, 1):
+            x = s * 2.8
+            iron_truss(self, "white", -TY + 4.6, TY - 4.6, x, 26.0, 29.0, n=10, r=0.18)
+        for y in np.linspace(-TY + 4.6, TY - 4.6, 7):
+            lattice(self, "iron", [(-2.8, y, 26.0), (2.8, y, 26.0)], r=0.12)
+            lattice(self, "iron", [(-2.8, y, 29.0), (2.8, y, 29.0)], r=0.12)
+        self.add("iron", box(-2.8, 2.8, -TY + 4.6, TY - 4.6, 25.9, 26.1))
+        # the bascules' iron sides on the middle span; the chains of the side spans down to the banks
+        for s in (-1, 1):
+            x = s * (Rw / 2 + 0.05)
+            iron_truss(self, "iron", -TY + 4.6, TY - 4.6, x, Z0 - 0.9, Z0 + 1.2, n=8, r=0.1)
+        for sy in (-1, 1):
+            for sx in (-1, 1):
+                x = sx * (Rw / 2 + 1.7)
+                y0, y1 = sy * (TY + 4.6), sy * (L / 2 - 2.0)
+                pts = []
+                for t in np.linspace(0, 1, 11):
+                    y = y0 + (y1 - y0) * t
+                    z = 22.0 + (top(y1) + 1.4 - 22.0) * t - 8.0 * math.sin(math.pi * t) * 0.6
+                    pts.append((x, y, z))
+                lattice(self, "white", pts, r=0.22)
+                for (px, py, pz) in pts[1:-1]:
+                    lattice(self, "iron", [(px, py, pz), (px, py, top(py) + 0.2)], r=0.05)
+                self.add("dressing", box(x - 0.5, x + 0.5, y1 - 0.5, y1 + 0.5, 0.25, top(y1) + 1.8))
+        # railings and lamps along the pavements
+        for s in (-1, 1):
+            x = s * (Rw / 2 + 1.55)
+            for ya, yb in ((-L / 2, -TY - 4.6), (TY + 4.6, L / 2), (-TY + 4.6, TY - 4.6)):
+                ys = np.linspace(ya, yb, 9)
+                for a, c in zip(ys, ys[1:]):
+                    ang = math.degrees(math.atan2(top(c) - top(a), c - a))
+                    self.add("railings", railing_mesh(c - a, 1.1, 0.16, spikes=False).moved(
+                        T(x, a, top(a) + 0.15) @ Rz(90) @ Ry(-ang)))
+            for y in (-L / 2 + 2.5, -TY - 7.0, TY + 7.0, L / 2 - 2.5, 0.0):
+                lamp_post(self, x, y, z=top(y) + 0.15, h=3.4, post="railings", glass="lamps")
+        self.footprint = []
+        for ty in (-TY, TY):
+            for sx in (-1, 1):
+                self.footprint.append(["box", sx * (Rw / 2 + 1.6 + 1.9), ty, 3.8, 9.2])
+        for s in (-1, 1):
+            for ya, yb in ((-L / 2, -TY - 4.6), (TY + 4.6, L / 2), (-TY + 4.6, TY - 4.6)):
+                self.footprint.append(["box", s * (Rw / 2 + 1.55), (ya + yb) / 2, 0.3, abs(yb - ya)])
+        self.door = None
+
+
+@register
+class CoveredMarket(CityBuilding):
+    key, label = "covered_market", "Covered market arcade"
+    interior = False
+
+    def build(self):
+        W, D, H, ST = 16.0, 30.0, 7.0, 6.0
+        self.part("walls", "Walls", "#e8dcc0", "ashlar")
+        self.part("dressing", "Cornices", "#d0c2a2", "ashlar")
+        self.part("shopfront", "Shop fronts", "#6a1e22", "boards")
+        self.part("windows", "Shop windows", "#e8c890", "panes", glow=True)
+        self.part("glass", "Glass roof", "#a8c8d0", "panes")
+        self.part("iron", "Ironwork", "#3a4a3a", "metal")
+        self.part("roof", "Roofs", "#4e5874", "slate")
+        self.part("floor", "Floor", "#8a8a8e", "flagstones")
+        self.part("sign", "Fascias", "#1e2e26", "boards")
+        self.part("lettering", "Names", "#e0c060", "smooth")
+        self.part("door", "Doors", "#3a2a1a", "boards")
+        self.part("foundation", "Foundation", "#7e7a74", "stone_blocks")
+        self.part("gilt", "Gilding", "#d8b050", "metal")
+        self.part("lamps", "Lamps", "#ffd890", "smooth", glow=True)
+        P = (W - ST) / 2          # each row of shops' depth
+        self.add("floor", box(-ST / 2, ST / 2, -D / 2, D / 2, -0.3, 0.12))
+        # the two rows of shops facing each other across the arcade
+        for s in (-1, 1):
+            x0, x1 = sorted((s * ST / 2, s * W / 2))
+            at = At(self, T((x0 + x1) / 2, 0, 0))
+            at.add("foundation", box(-P / 2 - 0.1, P / 2 + 0.1, -D / 2 - 0.1, D / 2 + 0.1, -0.6, 0.3))
+            block(at, P, D, H, walls="walls", sides="walls")
+            rim(at, "dressing", P, D, H - 0.2, 0.4, 0.25)
+            rim(at, "dressing", P, D, 3.6, 0.25, 0.06)
+            at.add("roof", kit.gable_roof(D, P, H + 0.2, 26, over=0.3, gable_over=0.2)[0].moved(Rz(90)))
+            inner = "left" if s > 0 else "right"
+            outer = "right" if s > 0 else "left"
+            for k in range(6):
+                a = -D / 2 + 2.5 + k * 5.0
+                along = a if inner == "right" else -a
+                shopfront(At(self, kit_wall_matrix(inner, P, D, along, (x0 + x1) / 2)), 4.4, 0.0, 0, 4.2, z0=0.3,
+                          h=2.6, frame="shopfront", door_part="door", door_at=1.2)
+                fascia(At(self, kit_wall_matrix(inner, P, D, along, (x0 + x1) / 2)), 4.4, 0.0, 3.05, h=0.5, w=4.2)
+                sash(at, inner, P, D, along, 4.2, w=1.0, h=1.8, frame="iron")
+                sash(at, outer, P, D, -along, 1.2, w=1.0, h=1.8, frame="iron")
+                sash(at, outer, P, D, -along, 4.2, w=1.0, h=1.8, frame="iron")
+        # the iron-and-glass roof over the arcade on its arched ribs, lamps hung from them
+        for t, prof in arch_band(ST / 2 + 0.3, H + 0.1, 3.2, 0.1, n=12):
+            self.add("glass", kit.extrude(prof, (1, 0, 0), (0, 0, 1), (0, 0, 0), -D / 2 - 0.3, D / 2 + 0.3))
+        for k in range(9):
+            y = -D / 2 + 0.3 + k * (D - 0.6) / 8
+            for t, prof in arch_band(ST / 2 + 0.2, H + 0.1, 3.1, 0.35, n=12):
+                self.add("iron", kit.extrude(prof, (1, 0, 0), (0, 0, 1), (0, y, 0), -0.1, 0.1))
+            lattice(self, "iron", [(-ST / 2, y, H + 0.1), (ST / 2, y, H + 0.1)], r=0.04)
+            if 0 < k < 8:
+                self.add("iron", box(-0.02, 0.02, y - 0.02, y + 0.02, H - 1.6, H + 0.1))
+                self.add("lamps", kit.cylinder(0, y, 0.18, 0.28, H - 2.1, H - 1.6, seg=8))
+        # the grand arched entrance at each end, the market's name over it
+        for sy in (-1, 1):
+            yy = sy * D / 2
+            at = At(self, T(0, yy, 0) @ (Rz(180) if sy > 0 else np.eye(4)))
+            at.add("walls", box(-W / 2, -ST / 2 + 0.6, -0.4, 0.0, 0.3, H + 3.6))
+            at.add("walls", box(ST / 2 - 0.6, W / 2, -0.4, 0.0, 0.3, H + 3.6))
+            for t, prof in arch_band(ST / 2 - 0.6, H - 1.6, 2.0, 0.6, n=10):
+                at.add("dressing", kit.extrude(prof, (1, 0, 0), (0, 0, 1), (0, 0, 0), 0.0, 0.5))
+            for x0, x1 in ((-ST / 2 + 0.6, -1.2), (1.2, ST / 2 - 0.6)):
+                at.add("walls", box(x0, x1, -0.4, 0.0, H + 0.7, H + 3.6))
+            at.add("walls", box(-1.2, 1.2, -0.4, 0.0, H + 0.45, H + 3.6))
+            at.add("dressing", box(-W / 2 - 0.15, W / 2 + 0.15, -0.6, 0.1, H + 3.6, H + 4.1))
+            pediment(at, "dressing", -W / 2 - 0.1, W / 2 + 0.1, -0.55, 0.6, H + 4.1, 2.2)
+            at.add("sign", box(-3.6, 3.6, -0.5, -0.4, H + 1.6, H + 2.8))
+            at.add("lettering", box(-3.2, 3.2, -0.53, -0.5, H + 1.8, H + 2.6))
+            at.add("gilt", kit.cylinder(0, -0.3, 0.2, 0.2, H + 6.3, H + 6.7, seg=8))
+            for x in (-W / 2 + 0.9, W / 2 - 0.9):
+                column(at, "dressing", x, -0.7, 0.3, H + 3.4, r=0.35, seg=10)
+        self.footprint = [["box", s * (W / 2 - P / 2), 0, P, D] for s in (-1, 1)]
+        self.door = [0.0, -D / 2 - 1.5]
+
+
+def kit_wall_matrix(side, W, D, along, x_mid=0.0):
+    """The matrix that puts a front (built facing -y at y = 0 ... its own frame) on a W x D block's side."""
+    if side == "front":
+        M = T(along, -D / 2, 0)
+    elif side == "back":
+        M = T(-along, D / 2, 0) @ Rz(180)
+    elif side == "right":
+        M = T(W / 2, along, 0) @ Rz(90)
+    else:
+        M = T(-W / 2, -along, 0) @ Rz(-90)
+    return T(x_mid, 0, 0) @ M
+
+
+@register
+class Bandstand(CityBuilding):
+    key, label = "bandstand", "Bandstand"
+    interior = False
+
+    def build(self):
+        R, Zp = 4.2, 1.2
+        self.part("base", "Base", "#8a4a36", "brick")
+        self.part("deck", "Floor", "#8a6038", "floorboards")
+        self.part("iron", "Columns and railings", "#2e4a3a", "metal")
+        self.part("roof", "Roof", "#5e9a84", "standing_seam")
+        self.part("fringe", "Fringe", "#e8dcc0", "smooth")
+        self.part("gilt", "Gilding", "#d8b050", "metal")
+        self.part("steps", "Steps", "#9a948a", "stone_blocks")
+        self.add("base", kit.cylinder(0, 0, R, R, -0.4, Zp - 0.1, seg=8, phase=math.pi / 8))
+        self.add("deck", kit.cylinder(0, 0, R + 0.12, R + 0.12, Zp - 0.1, Zp, seg=8, phase=math.pi / 8))
+        s = R * math.cos(math.pi / 8) * 0.98
+        self.step(-s, s, -s * 0.42, s * 0.42, Zp)
+        self.step(-s * 0.42, s * 0.42, -s, s, Zp)
+        self.step(-s * 0.75, s * 0.75, -s * 0.75, s * 0.75, Zp)
+        for k in range(4):
+            y0 = -s - 0.32 * (k + 1)
+            self.add("steps", box(-1.0, 1.0, y0, -s + 0.1, -0.3, Zp - 0.3 * (k + 1)))
+            self.step(-1.0, 1.0, y0, y0 + 0.32, Zp - 0.3 * (k + 1))
+        corners = [(R * math.cos(math.pi / 8 + k * math.pi / 4), R * math.sin(math.pi / 8 + k * math.pi / 4))
+                   for k in range(8)]
+        for i, (x, y) in enumerate(corners):
+            self.add("iron", kit.cylinder(x * 0.95, y * 0.95, 0.09, 0.07, Zp, Zp + 3.0, seg=8))
+            self.add("gilt", kit.cylinder(x * 0.95, y * 0.95, 0.15, 0.15, Zp + 2.9, Zp + 3.1, seg=8))
+            nx, ny = corners[(i + 1) % 8]
+            if abs((x + nx) / 2) < 0.6 and (y + ny) / 2 < 0:
+                continue                                           # the way in, up the steps
+            railing(self, "iron", x * 0.95, y * 0.95, nx * 0.95, ny * 0.95, Zp, 0.9, gap=0.14)
+            # a scalloped fringe of iron lace under the eaves
+            for t in np.linspace(0.08, 0.92, 5):
+                px, py = x + (nx - x) * t, y + (ny - y) * t
+                self.add("fringe", kit.cone(px * 0.97, py * 0.97, 0.18, Zp + 3.0, -0.3, seg=6))
+        self.add("fringe", kit.cylinder(0, 0, R * 1.0, R * 1.0, Zp + 3.0, Zp + 3.2, seg=8, phase=math.pi / 8,
+                                        top=False, bottom=False))
+        # the ogee roof swelling and sweeping up to a finial
+        prof = [(R + 0.4, Zp + 3.2), (R * 0.85, Zp + 3.8), (R * 0.45, Zp + 4.6), (R * 0.25, Zp + 5.4),
+                (R * 0.12, Zp + 6.0), (0.05, Zp + 6.4)]
+        for (r0, z0), (r1, z1) in zip(prof, prof[1:]):
+            self.add("roof", kit.cylinder(0, 0, r0, r1, z0, z1, seg=8, phase=math.pi / 8, top=False, bottom=False))
+        self.add("roof", kit.cylinder(0, 0, R + 0.4, R + 0.4, Zp + 3.15, Zp + 3.2, seg=8, phase=math.pi / 8))
+        self.add("gilt", kit.cylinder(0, 0, 0.05, 0.05, Zp + 6.3, Zp + 7.4, seg=6))
+        self.add("gilt", dome(0, 0, 0.2, Zp + 6.9, 0.2, seg=8, rings=3))
+        self.add("gilt", dome(0, 0, 0.2, Zp + 6.9, -0.2, seg=8, rings=3))
+        self.footprint = [["circle", x * 0.95, y * 0.95, 0.12] for x, y in corners]
+        self.door = None
+
+
+@register
+class PalmHouse(CityBuilding):
+    key, label = "palm_house", "Palm house"
+    interior = False
+
+    def build(self):
+        self.part("glass", "Glass", "#a8d8c8", "panes")
+        self.part("ribs", "White ironwork", "#e8ece8", "metal")
+        self.part("plinth", "Plinth", "#a49a88", "stone_blocks")
+        self.part("palms", "Palms", "#3a7a3a", "smooth")
+        self.part("trunks", "Trunks", "#7a5a3a", "timber")
+        self.part("door", "Doors", "#e8ece8", "boards")
+        self.part("gilt", "Gilding", "#d8b050", "metal")
+        # a tall middle house and a lower wing either side, each a curved glass vault on a low wall
+        houses = [(0.0, 12.0, 16.0, 5.0, 7.0), (-14.0, 16.0, 10.0, 3.0, 4.0), (14.0, 16.0, 10.0, 3.0, 4.0)]
+        for cx, Wd, Dd, wall, rise in houses:
+            at = At(self, T(cx, 0, 0))
+            at.add("plinth", box(-Wd / 2 - 0.2, Wd / 2 + 0.2, -Dd / 2 - 0.2, Dd / 2 + 0.2, -0.6, 0.8))
+            at.add("glass", box(-Wd / 2, Wd / 2, -Dd / 2, Dd / 2, 0.8, wall, skip=("bottom", "top")))
+            for x in np.linspace(-Wd / 2, Wd / 2, int(Wd / 1.5) + 1):
+                for y in (-Dd / 2 - 0.04, Dd / 2 + 0.04):
+                    at.add("ribs", box(x - 0.06, x + 0.06, y - 0.05, y + 0.05, 0.8, wall))
+            for y in np.linspace(-Dd / 2, Dd / 2, int(Dd / 1.5) + 1):
+                for x in (-Wd / 2 - 0.04, Wd / 2 + 0.04):
+                    at.add("ribs", box(x - 0.05, x + 0.05, y - 0.06, y + 0.06, 0.8, wall))
+            for t, prof in arch_band(Dd / 2, wall, rise, 0.06, n=14):
+                pr = [(p[0], p[1]) for p in prof]
+                at.add("glass", kit.extrude(pr, (0, 1, 0), (0, 0, 1), (0, 0, 0), -Wd / 2, Wd / 2))
+            for x in np.linspace(-Wd / 2, Wd / 2, int(Wd / 1.5) + 1):
+                for t, prof in arch_band(Dd / 2 + 0.05, wall, rise + 0.05, 0.18, n=14):
+                    at.add("ribs", kit.extrude(prof, (0, 1, 0), (0, 0, 1), (x, 0, 0), -0.06, 0.06))
+            # the vault's ends: glass quarter-spheres made of slices
+            for s in (-1, 1):
+                for k in range(6):
+                    t0, t1 = k / 6 * math.pi / 2, (k + 1) / 6 * math.pi / 2
+                    r0, r1 = math.cos(t0), math.cos(t1)
+                    z0, z1 = wall + rise * math.sin(t0), wall + rise * math.sin(t1)
+                    m = kit.cylinder(0, 0, Dd / 2 * r0, Dd / 2 * r1, z0, z1, seg=14, top=False, bottom=False)
+                    m = m.moved(np.diag([min(2.4, Wd * 0.2) / (Dd / 2), 1.0, 1.0, 1.0]))
+                    keep = Mesh()
+                    for f in m.f:
+                        P = [m.v[i] for i in f]
+                        if all(p[0] >= -1e-6 for p in P):
+                            keep.poly([(s * p[0] + s * Wd / 2, p[1], p[2]) for p in P][::(1 if s > 0 else -1)])
+                    at.add("glass", keep)
+        # the lantern along the middle house's crown, a gilt finial at each end
+        self.add("glass", box(-5.0, 5.0, -1.0, 1.0, 11.9, 13.0))
+        self.add("ribs", kit.gable_roof(10.4, 2.4, 13.0, 30, over=0.1, gable_over=0.1)[0])
+        for x in (-5.2, 5.2):
+            self.add("gilt", kit.cylinder(x, 0, 0.12, 0.05, 13.0, 14.2, seg=8))
+        # the palms inside, seen through the glass
+        rng = np.random.default_rng(7)
+        for cx, Wd, Dd, wall, rise in houses:
+            for k in range(5 if cx == 0 else 3):
+                px, py = cx + rng.uniform(-Wd / 2 + 1.5, Wd / 2 - 1.5), rng.uniform(-Dd / 2 + 1.5, Dd / 2 - 1.5)
+                h = wall + rise - 1.5 - rng.uniform(0, 2.0)
+                self.add("trunks", kit.cylinder(px, py, 0.22, 0.14, 0.8, h, seg=6))
+                for a in range(7):
+                    ang = a * 360 / 7 + rng.uniform(0, 30)
+                    frond = kit.extrude([(0, 0), (2.2, -0.6), (2.4, -0.9), (0.2, 0.15)], (1, 0, 0), (0, 0, 1),
+                                        (0, 0, 0), -0.35, 0.35)
+                    self.add("palms", frond.moved(T(px, py, h) @ Rz(ang)))
+        for side_y in (-8.0,):
+            d, fr = kit.door(1.8, 2.6, arched=True)
+            self.add("door", d.moved(T(0, side_y - 0.05, 0.8)))
+            self.add("ribs", fr.moved(T(0, side_y - 0.05, 0.8)))
+        self.footprint = [["box", 0, 0, 12.4, 16.4], ["box", -14.0, 0, 16.4, 10.4], ["box", 14.0, 0, 16.4, 10.4]]
+        self.door = [0.0, -9.5]
+
+
+@register
+class Brewery(CityBuilding):
+    key, label = "brewery", "Tower brewery"
+
+    def build(self):
+        W, D, H = 12.0, 10.0, 16.0
+        yf = -D / 2
+        self.part("walls", "Front and back walls", "#8a4a36", "brick")
+        self.part("side_walls", "Side walls", "#8a4a36", "brick")
+        self.part("bands", "Brick dressings", "#c88a5a", "brick")
+        self.part("roof", "Roof", "#4e5874", "slate")
+        self.part("cowl", "Kiln cowls", "#e8e4dc", "boards")
+        self.part("trim", "Window frames", "#efe8da", "smooth")
+        self.part("door", "Doors", "#3a5a2a", "boards")
+        self.part("windows", "Windows", "#e8c890", "panes", glow=True)
+        self.part("copper", "Copper vats", "#b87333", "standing_seam")
+        self.part("barrels", "Barrels", "#8a6038", "boards")
+        self.part("hoops", "Hoops and iron", "#3a3a40", "metal")
+        self.part("sign", "Name board", "#3a1e12", "boards")
+        self.part("lettering", "Name", "#e0c060", "smooth")
+        self.part("foundation", "Foundation", "#7e7a74", "stone_blocks")
+        self.part("chimney", "Chimney", "#7a3e2e", "brick")
+        plinth(self, W, D, h=0.5)
+        block(self, W, D, H)
+        for z in (4.2, 8.2, 12.2):
+            rim(self, "bands", W, D, z, 0.2, 0.06)
+        rim(self, "bands", W, D, H - 0.2, 0.4, 0.25)
+        zr = gable_roof(self, W, D, H + 0.2, 36, over=0.35, gable_over=0.3, ends="side_walls")
+        # the malt kiln's two pyramid cowls, white boarded, a vane on each
+        for x in (-3.0, 3.0):
+            self.add("roof", kit.pyramid(x - 1.8, x + 1.8, -1.8, 1.8, zr - 1.4, 3.0))
+            self.add("cowl", box(x - 0.6, x + 0.6, -0.6, 0.6, zr + 1.2, zr + 2.4))
+            self.add("cowl", kit.pyramid(x - 0.9, x + 0.9, -0.9, 0.9, zr + 2.4, 1.0))
+            self.add("hoops", box(x - 0.03, x + 0.03, -0.03, 0.03, zr + 3.4, zr + 4.2))
+            self.add("hoops", box(x - 0.03, x + 0.45, -0.02, 0.02, zr + 3.9, zr + 4.15))
+        # its windows, its great doors, a copper in the bow of glass on the side
+        for z in (1.4, 5.0, 9.0, 13.0):
+            storeys(self, "front", W, D, [-4.0, -1.5, 1.5, 4.0] if z > 2 else [-4.0, 4.0], [z], w=0.9,
+                    h=2.0 if z < 13 else 1.6, frame="trim", arched=True)
+        d, fr = kit.door(2.6, 3.0, arched=True)
+        self.add("door", kit.on_wall(d, "front", W, D, 0).moved(T(0, 0, 0.5)))
+        self.add("bands", kit.on_wall(fr, "front", W, D, 0).moved(T(0, 0, 0.5)))
+        self.add("sign", box(-4.6, 4.6, yf - 0.15, yf, H - 1.4, H - 0.3))
+        self.add("lettering", box(-4.1, 4.1, yf - 0.18, yf - 0.15, H - 1.25, H - 0.45))
+        storeys(self, "back", W, D, [-4.0, -1.5, 1.5, 4.0], [1.4, 5.0, 9.0, 13.0], w=0.9, h=1.9, frame="trim")
+        storeys(self, "left", W, D, [-2.5, 0.0, 2.5], [5.0, 9.0, 13.0], w=0.9, h=1.9, frame="trim", arched=True)
+        # the coppers' house on the right: low, glazed, two great copper vats showing over its wall
+        x0 = W / 2
+        self.add("walls", box(x0, x0 + 5.0, -D / 2 + 0.5, D / 2 - 0.5, 0.0, 3.4))
+        self.add("bands", box(x0, x0 + 5.2, -D / 2 + 0.3, D / 2 - 0.3, 3.4, 3.7))
+        for y in (-2.0, 2.0):
+            self.add("copper", kit.cylinder(x0 + 2.5, y, 1.6, 1.6, 3.7, 5.8, seg=16))
+            self.add("copper", dome(x0 + 2.5, y, 1.6, 5.8, 1.1, seg=16, rings=4))
+            pipe(self, "copper", [(x0 + 2.5, y, 6.9), (x0 + 2.5, y, 7.6), (x0 + 0.2, y, 7.6)], r=0.14)
+        self.add("chimney", kit.cylinder(x0 + 4.2, D / 2 - 1.2, 0.6, 0.45, 0.0, H + 4.0, seg=10))
+        self.add("bands", kit.cylinder(x0 + 4.2, D / 2 - 1.2, 0.55, 0.55, H + 4.0, H + 4.4, seg=10))
+        # barrels stacked in the yard in front
+        def barrel(x, y, z, lying=False):
+            m = kit.cylinder(0, 0, 0.36, 0.42, -0.45, 0.0, seg=12, bottom=True, top=False)
+            m.add(kit.cylinder(0, 0, 0.42, 0.36, 0.0, 0.45, seg=12, bottom=False, top=True))
+            hp = Mesh()
+            for zz in (-0.35, 0.3):
+                hp.add(kit.cylinder(0, 0, 0.415, 0.415, zz, zz + 0.06, seg=12, top=False, bottom=False))
+            M = T(x, y, z) @ (Rx(90) if lying else np.eye(4))
+            self.add("barrels", m.moved(M))
+            self.add("hoops", hp.moved(M))
+        for k, x in enumerate((-5.0, -4.15, -3.3)):
+            barrel(x, yf - 1.0, 0.42, lying=True)
+        for x in (-4.6, -3.75):
+            barrel(x, yf - 1.0, 1.15, lying=True)
+        for x in (3.6, 4.5):
+            barrel(x, yf - 0.9, 0.45)
+        self.footprint = [["box", 0, 0, W, D], ["box", x0 + 2.5, 0, 5.0, D - 1.0], ["box", -4.15, yf - 1.0, 2.6, 1.0],
+                          ["box", 4.05, yf - 0.9, 1.8, 0.9]]
+        self.door = [0.0, yf - 1.6]
+
+
+@register
+class CityGate(CityBuilding):
+    key, label = "city_gate", "City gatehouse"
+    interior = False
+
+    def build(self):
+        GW, TW, TD, H = 7.0, 6.0, 9.0, 13.0
+        self.part("walls", "Walls", "#a49a88", "stone_blocks")
+        self.part("dressing", "Dressed stone", "#cabea4", "ashlar")
+        self.part("battlements", "Battlements", "#b4aa96", "stone_blocks")
+        self.part("roof", "Roofs", "#3e4658", "slate")
+        self.part("portcullis", "Portcullis", "#2e2e34", "riveted")
+        self.part("windows", "Windows", "#e8c890", "panes", glow=True)
+        self.part("trim", "Window frames", "#6a6458", "smooth")
+        self.part("door", "Doors", "#4a2a1a", "boards")
+        self.part("banners", "Banners", "#8a2a2a", "woven")
+        self.part("gilt", "Gilding", "#d8b050", "metal")
+        self.part("clock", "Clock face", "#1e2a4a", "smooth")
+        self.part("hands", "Clock's hands", "#e0c060", "metal")
+        self.part("foundation", "Foundation", "#7e7a74", "stone_blocks")
+        # two towers either side of the way through, a gallery over the arch between them
+        for s in (-1, 1):
+            cx = s * (GW / 2 + TW / 2)
+            at = At(self, T(cx, 0, 0))
+            at.add("foundation", box(-TW / 2 - 0.2, TW / 2 + 0.2, -TD / 2 - 0.2, TD / 2 + 0.2, -0.6, 0.4))
+            at.add("walls", box(-TW / 2, TW / 2, -TD / 2, TD / 2, 0.4, H + 4.0))
+            rim(at, "dressing", TW, TD, H + 4.0, 0.3, 0.2)
+            for sy in (-1, 1):
+                at.add("battlements", kit.straight_battlements(-TW / 2 - 0.2, TW / 2 + 0.2, -TD / 2 - 0.2, H + 4.3)
+                       .moved(Rz(0 if sy < 0 else 180)))
+            for sx in (-1, 1):
+                at.add("battlements", kit.straight_battlements(-TD / 2, TD / 2, -TW / 2 - 0.2, H + 4.3)
+                       .moved(Rz(90 * sx)))
+            for side in ("front", "back"):
+                sash(at, side, TW, TD, 0, 5.0, w=0.7, h=1.8, frame="trim", pointed=True)
+                sash(at, side, TW, TD, 0, 10.0, w=0.9, h=2.4, frame="trim", pointed=True)
+            outer = "right" if s > 0 else "left"
+            sash(at, outer, TW, TD, 0, 10.0, w=0.9, h=2.4, frame="trim", pointed=True)
+            d, fr = kit.door(1.1, 2.2, arched=True)
+            at.add("door", kit.on_wall(d, outer, TW, TD, 0).moved(T(0, 0, 0.4)))
+            at.add("dressing", kit.on_wall(fr, outer, TW, TD, 0).moved(T(0, 0, 0.4)))
+            # a corner turret on the outer front corner, under a slate cone
+            tx, ty = s * (TW / 2), -TD / 2
+            at.add("walls", kit.cylinder(tx, ty, 1.1, 1.1, 8.0, H + 6.5, seg=10))
+            at.add("dressing", kit.cone(tx, ty, 1.1, 8.0, -1.6, seg=10, bottom=False))
+            at.add("roof", kit.cone(tx, ty, 1.4, H + 6.5, 3.0, seg=10))
+            at.add("gilt", kit.cylinder(tx, ty, 0.05, 0.05, H + 9.4, H + 10.2, seg=6))
+            for side in ("front",):
+                at.add("banners", box(-1.0, 1.0, -TD / 2 - 0.12, -TD / 2 - 0.05, 6.4, 9.2))
+                at.add("banners", kit.extrude([(-1.0, 6.4), (1.0, 6.4), (0.0, 5.6)], (1, 0, 0), (0, 0, 1),
+                                              (0, -TD / 2 - 0.05, 0), 0, 0.07))
+                at.add("gilt", box(-1.1, 1.1, -TD / 2 - 0.2, -TD / 2, 9.2, 9.32))
+        # the arch through, the gallery and its battlements over it, the portcullis drawn up
+        gD = TD - 1.0
+        for t, prof in arch_band(GW / 2, 5.0, 2.8, 1.2, n=12):
+            self.add("dressing", kit.extrude(prof, (1, 0, 0), (0, 0, 1), (0, -gD / 2, 0), -gD, 0))
+        self.add("walls", box(-GW / 2, GW / 2, -gD / 2, gD / 2, 7.8, H + 1.0))
+        rim(self, "dressing", GW, gD, H + 1.0, 0.3, 0.15)
+        for side in ("front", "back"):
+            self.add("battlements", kit.straight_battlements(-GW / 2, GW / 2, -gD / 2 - 0.15, H + 1.3)
+                     .moved(Rz(0 if side == "front" else 180)))
+            for x in (-1.6, 1.6):
+                sash(self, side, GW, gD, x, 9.0, w=0.8, h=2.0, frame="trim", pointed=True)
+        clock_face(self, "front", GW, gD, H - 1.3, R=0.9, face="clock", hands="hands", ring="gilt", hour=11)
+        self.add("dressing", box(-GW / 2 + 0.1, GW / 2 - 0.1, -gD / 2 - 0.1, gD / 2 + 0.1, 7.5, 7.8))
+        pm = Mesh()
+        for x in np.linspace(-GW / 2 + 0.4, GW / 2 - 0.4, 9):
+            pm.add(box(x - 0.07, x + 0.07, -0.07, 0.07, 6.1, 7.8))
+            pm.add(kit.pyramid(x - 0.07, x + 0.07, -0.07, 0.07, 6.1, -0.25, bottom=False))
+        for z in (6.4, 7.0, 7.6):
+            pm.add(box(-GW / 2 + 0.3, GW / 2 - 0.3, -0.06, 0.06, z, z + 0.1))
+        self.add("portcullis", pm.moved(T(0, -gD / 2 + 0.6, 0)))
+        self.add("foundation", box(-GW / 2, GW / 2, -TD / 2, TD / 2, -0.3, 0.05))
+        self.footprint = [["box", s * (GW / 2 + TW / 2), 0, TW, TD] for s in (-1, 1)]
+        self.footprint += [["circle", s * (GW / 2 + TW), -TD / 2, 1.1] for s in (-1, 1)]
+        self.door = None
+
+
+# ------------------------------------------------------------------ the street's furniture
+
+class CityProp(CityBuilding):
+    interior = False
+
+
+def spoked_wheel(r, w, spokes=10, hub=0.12):
+    """A wheel standing in the y-z plane (its axle along x): a tyre, spokes, a hub."""
+    m = Mesh()
+    m.add(kit.cylinder(0, 0, r, r, -w / 2, w / 2, seg=16, top=False, bottom=False))
+    m.add(kit.cylinder(0, 0, r * 0.86, r * 0.86, -w / 2, w / 2, seg=16, top=False, bottom=False))
+    for i in range(spokes):
+        m.add(box(-0.025, r * 0.88, -0.025, 0.025, -w * 0.2, w * 0.2).moved(Rz(360.0 * i / spokes)))
+    m.add(kit.cylinder(0, 0, hub, hub, -w / 2 - 0.04, w / 2 + 0.04, seg=8))
+    return m.moved(Ry(90))
+
+
+@register
+class PillarBox(CityProp):
+    key, label = "pillar_box", "Pillar post box"
+
+    def build(self):
+        self.part("paint", "Red paint", "#b8241e", "metal")
+        self.part("black", "Base and slot", "#1e1e22", "metal")
+        self.part("gilt", "Royal cipher", "#e0c060", "metal")
+        self.add("black", kit.cylinder(0, 0, 0.34, 0.34, 0.0, 0.12, seg=16))
+        self.add("paint", kit.cylinder(0, 0, 0.3, 0.3, 0.12, 1.32, seg=16))
+        self.add("paint", kit.cylinder(0, 0, 0.36, 0.36, 1.32, 1.42, seg=16))
+        self.add("paint", dome(0, 0, 0.34, 1.42, 0.2, seg=16, rings=3))
+        self.add("black", box(-0.13, 0.13, -0.31, -0.27, 1.12, 1.16))
+        self.add("gilt", box(-0.07, 0.07, -0.305, -0.29, 0.86, 0.98))
+        self.add("paint", box(-0.17, 0.17, -0.32, -0.28, 0.35, 0.8))
+        self.footprint = [["circle", 0, 0, 0.36]]
+
+
+@register
+class PhoneKiosk(CityProp):
+    key, label = "phone_kiosk", "Telephone kiosk"
+
+    def build(self):
+        s, H = 0.46, 2.45
+        self.part("paint", "Red paint", "#b8241e", "metal")
+        self.part("glass", "Glazing", "#c8d8e0", "panes", glow=True)
+        self.part("sign", "Crown sign", "#f0ead8", "smooth", glow=True)
+        self.part("base", "Base", "#6e6a64", "stone_blocks")
+        self.add("base", box(-s - 0.06, s + 0.06, -s - 0.06, s + 0.06, -0.2, 0.08))
+        self.add("paint", box(-s, s, -s, s, 0.08, 0.42))
+        for x in (-s, s - 0.1):
+            for y in (-s, s - 0.1):
+                self.add("paint", box(x, x + 0.1, y, y + 0.1, 0.42, H))
+        for side in ("front", "back", "left", "right"):
+            g = Mesh()
+            g.add(box(-s + 0.1, s - 0.1, -0.02, 0.0, 0.42, H - 0.38))
+            fr = Mesh()
+            for k in range(1, 8):
+                z = 0.42 + k * (H - 0.8) / 8
+                fr.add(box(-s + 0.1, s - 0.1, -0.035, 0.0, z - 0.015, z + 0.015))
+            for x in (-0.12, 0.12):
+                fr.add(box(x - 0.015, x + 0.015, -0.035, 0.0, 0.42, H - 0.38))
+            self.add("glass", kit.on_wall(g, side, 2 * s, 2 * s, 0))
+            self.add("paint", kit.on_wall(fr, side, 2 * s, 2 * s, 0))
+            self.add("sign", kit.on_wall(box(-s + 0.12, s - 0.12, -0.03, 0.0, H - 0.32, H - 0.12), side, 2 * s, 2 * s,
+                                         0))
+        self.add("paint", box(-s, s, -s, s, H - 0.38, H - 0.34))
+        self.add("paint", box(-s - 0.03, s + 0.03, -s - 0.03, s + 0.03, H, H + 0.08))
+        self.add("paint", kit.cylinder(0, 0, s * 1.2, s * 0.3, H + 0.08, H + 0.32, seg=4, phase=math.pi / 4))
+        self.footprint = [["box", 0, 0, 2 * s + 0.1, 2 * s + 0.1]]
+
+
+@register
+class PoliceBox(CityProp):
+    key, label = "police_box", "Police box"
+
+    def build(self):
+        s, H = 0.66, 2.6
+        self.part("paint", "Blue paint", "#1e3a6a", "boards")
+        self.part("glass", "Windows", "#e0e8f0", "panes", glow=True)
+        self.part("sign", "Sign", "#101418", "smooth")
+        self.part("letters", "Lettering", "#f0f0f4", "smooth", glow=True)
+        self.part("lamp", "Lamp", "#f0f4ff", "smooth", glow="always")
+        self.part("base", "Base", "#6e6a64", "stone_blocks")
+        self.add("base", box(-s - 0.08, s + 0.08, -s - 0.08, s + 0.08, -0.2, 0.12))
+        self.add("paint", box(-s, s, -s, s, 0.12, H))
+        for side in ("front", "back", "left", "right"):
+            m = Mesh()
+            for x in (-s * 0.5, s * 0.5):
+                for k in range(4):
+                    z = 0.35 + k * 0.5
+                    m.add(box(x - s * 0.38, x + s * 0.38, -0.04, 0.0, z, z + 0.42))
+            self.add("paint", kit.on_wall(m, side, 2 * s, 2 * s, 0))
+            self.add("glass", kit.on_wall(box(-s * 0.8, s * 0.8, -0.05, -0.04, 1.9, 2.25), side, 2 * s, 2 * s, 0))
+            self.add("sign", kit.on_wall(box(-s, s, -0.08, 0.0, H - 0.08, H + 0.18), side, 2 * s, 2 * s, 0))
+            self.add("letters", kit.on_wall(box(-s * 0.8, s * 0.8, -0.09, -0.08, H - 0.02, H + 0.12), side, 2 * s,
+                                            2 * s, 0))
+        self.add("paint", box(-s - 0.06, s + 0.06, -s - 0.06, s + 0.06, H + 0.18, H + 0.26))
+        self.add("paint", kit.pyramid(-s, s, -s, s, H + 0.26, 0.22))
+        self.add("lamp", kit.cylinder(0, 0, 0.09, 0.09, H + 0.4, H + 0.62, seg=8))
+        self.add("paint", kit.cone(0, 0, 0.12, H + 0.62, 0.08, seg=8))
+        self.footprint = [["box", 0, 0, 2 * s + 0.16, 2 * s + 0.16]]
+
+
+@register
+class Newsstand(CityProp):
+    key, label = "newsstand", "News stand"
+
+    def build(self):
+        W, D, H = 1.9, 1.2, 2.2
+        self.part("paint", "Green paint", "#2e5a3a", "boards")
+        self.part("papers", "Newspapers", "#e8e4d6", "smooth")
+        self.part("bills", "Headline bills", "#f0d070", "smooth")
+        self.part("roof", "Roof", "#3e4458", "metal")
+        self.part("sign", "Name", "#e0c060", "smooth")
+        self.add("paint", box(-W / 2, W / 2, -D / 2, D / 2, 0.0, 1.0))
+        self.add("paint", box(-W / 2, W / 2, D / 2 - 0.15, D / 2, 1.0, H))
+        for x in (-W / 2, W / 2 - 0.08):
+            self.add("paint", box(x, x + 0.08, -D / 2, D / 2, 1.0, H))
+        self.add("roof", box(-W / 2 - 0.15, W / 2 + 0.15, -D / 2 - 0.5, D / 2 + 0.1, H, H + 0.08))
+        self.add("paint", box(-W / 2 - 0.15, W / 2 + 0.15, -D / 2 - 0.52, -D / 2 - 0.45, H - 0.3, H))
+        self.add("sign", box(-W / 2 + 0.2, W / 2 - 0.2, -D / 2 - 0.54, -D / 2 - 0.52, H - 0.25, H - 0.05))
+        # papers in stacks on the counter and in racks up the back
+        for k, x in enumerate(np.linspace(-W / 2 + 0.3, W / 2 - 0.3, 5)):
+            self.add("papers", box(x - 0.16, x + 0.16, -D / 2 + 0.05, -D / 2 + 0.45, 1.0, 1.06 + 0.04 * (k % 3)))
+        for z in (1.35, 1.7):
+            for x in np.linspace(-W / 2 + 0.3, W / 2 - 0.3, 4):
+                self.add("papers", box(x - 0.18, x + 0.18, D / 2 - 0.2, D / 2 - 0.15, z, z + 0.28))
+        for x in (-W / 2 - 0.02, W / 2 + 0.02):
+            self.add("bills", box(x - 0.01, x + 0.01, -0.35, 0.35, 0.2, 0.85))
+        self.add("bills", box(-0.4, 0.4, -D / 2 - 0.02, -D / 2, 0.15, 0.85))
+        self.footprint = [["box", 0, 0, W, D]]
+
+
+@register
+class AdvertisingColumn(CityProp):
+    key, label = "advertising_column", "Advertising column"
+
+    def build(self):
+        R, H = 0.6, 3.0
+        self.part("paint", "Column", "#2e4a3a", "metal")
+        self.part("posters", "Posters", "#e8dcc0", "plaster")
+        self.part("posters2", "Bright posters", "#c84a3a", "plaster")
+        self.part("gilt", "Finial", "#d8b050", "metal")
+        self.add("paint", kit.cylinder(0, 0, R + 0.1, R + 0.1, 0.0, 0.35, seg=16))
+        self.add("posters", kit.cylinder(0, 0, R, R, 0.35, H, seg=16, top=False, bottom=False))
+        for k in range(4):
+            a = 90 * k + 20
+            poster = kit.cylinder(0, 0, R + 0.015, R + 0.015, 0.7 + 0.25 * (k % 2), 2.3 + 0.2 * (k % 2), seg=16,
+                                  top=False, bottom=False)
+            keep = Mesh()
+            for f in poster.f:
+                P = [poster.v[i] for i in f]
+                ang = math.degrees(math.atan2(sum(p[1] for p in P), sum(p[0] for p in P))) % 360
+                if (ang - a) % 360 < 50:
+                    keep.poly(P)
+            self.add("posters2" if k % 2 else "posters", keep)
+        self.add("paint", kit.cylinder(0, 0, R + 0.12, R + 0.12, H, H + 0.15, seg=16))
+        self.add("paint", dome(0, 0, R + 0.05, H + 0.15, 0.55, seg=16, rings=4, onion=0.15))
+        self.add("gilt", kit.cylinder(0, 0, 0.05, 0.05, H + 0.65, H + 0.95, seg=6))
+        self.add("gilt", dome(0, 0, 0.1, H + 0.95, 0.1, seg=8, rings=2))
+        self.footprint = [["circle", 0, 0, R + 0.1]]
+
+
+@register
+class StreetClock(CityProp):
+    key, label = "street_clock", "Street clock"
+
+    def build(self):
+        self.part("iron", "Post", "#1e3a2e", "metal")
+        self.part("clock", "Faces", "#f4ecd2", "smooth", glow=True)
+        self.part("hands", "Hands", "#1e1e24", "metal")
+        self.part("gilt", "Gilding", "#d8b050", "metal")
+        self.add("iron", kit.cylinder(0, 0, 0.22, 0.22, 0.0, 0.5, seg=8))
+        self.add("iron", kit.cylinder(0, 0, 0.12, 0.09, 0.5, 3.6, seg=8))
+        for z in (0.5, 1.8):
+            self.add("gilt", kit.cylinder(0, 0, 0.15, 0.15, z, z + 0.08, seg=8))
+        self.add("iron", kit.cylinder(0, 0, 0.55, 0.55, -0.16, 0.16, seg=16).moved(T(0, 0, 4.1) @ Rx(90)))
+        clock_face(At(self, T(0, -0.16, 0)), "front", 0.0, 0.0, 4.1, R=0.45, face="clock", hands="hands", ring="gilt",
+                   hour=2)
+        clock_face(At(self, T(0, 0.16, 0)), "back", 0.0, 0.0, 4.1, R=0.45, face="clock", hands="hands", ring="gilt",
+                   hour=2)
+        self.add("iron", dome(0, 0, 0.2, 4.65, 0.25, seg=8, rings=3))
+        self.add("gilt", kit.cylinder(0, 0, 0.04, 0.04, 4.85, 5.2, seg=6))
+        self.footprint = [["circle", 0, 0, 0.22]]
+
+
+@register
+class CabShelter(CityProp):
+    key, label = "cab_shelter", "Cabmen's shelter"
+
+    def build(self):
+        W, D, H = 4.6, 2.2, 2.4
+        self.part("walls", "Walls", "#2e5a3a", "clapboard")
+        self.part("trim", "Trim", "#e8e0c8", "smooth")
+        self.part("roof", "Roof", "#3e4458", "shingles")
+        self.part("windows", "Windows", "#e8c890", "panes", glow=True)
+        self.part("door", "Door", "#2e5a3a", "boards")
+        self.part("base", "Base", "#6e6a64", "stone_blocks")
+        self.part("chimney", "Stove pipe", "#2a2a2e", "metal")
+        self.add("base", box(-W / 2 - 0.1, W / 2 + 0.1, -D / 2 - 0.1, D / 2 + 0.1, -0.2, 0.2))
+        block(self, W, D, H, walls="walls", sides="walls", t=0.12, z0=0.2)
+        zr = gable_roof(self, W, D, H, 34, over=0.3, gable_over=0.3, ends="walls", thick=0.1)
+        for side in ("front", "back"):
+            storeys(self, side, W, D, [-1.4, 0.0, 1.4], [1.1], w=0.8, h=0.9, frame="trim")
+        d, fr = kit.door(0.8, 1.9)
+        self.add("door", kit.on_wall(d, "right", W, D, 0).moved(T(0, 0, 0.2)))
+        self.add("trim", kit.on_wall(fr, "right", W, D, 0).moved(T(0, 0, 0.2)))
+        self.add("trim", box(-W / 2 - 0.02, W / 2 + 0.02, -D / 2 - 0.02, D / 2 + 0.02, 0.2, 0.32))
+        self.add("chimney", kit.cylinder(-1.2, 0.3, 0.1, 0.1, zr - 0.6, zr + 0.6, seg=8))
+        self.add("chimney", kit.cone(-1.2, 0.3, 0.2, zr + 0.6, 0.2, seg=8))
+        self.add("roof", box(-0.6, 0.6, -0.15, 0.15, zr - 0.1, zr + 0.25))
+        self.footprint = [["box", 0, 0, W, D]]
+        self.door = [W / 2 + 0.8, 0.0]
+
+
+@register
+class SteamCarriage(CityProp):
+    key, label = "steam_carriage", "Steam carriage"
+
+    def build(self):
+        self.part("body", "Body", "#5a1e22", "boards")
+        self.part("chassis", "Chassis", "#1e1e22", "metal")
+        self.part("wheels", "Wheels", "#2a2a2e", "metal")
+        self.part("brass", "Brass", "#d0a850", "metal")
+        self.part("seat", "Seats", "#3a2418", "woven")
+        self.part("lamp", "Lamps", "#ffe0a0", "smooth", glow=True)
+        self.part("boiler", "Boiler", "#3a3a40", "riveted")
+        self.add("chassis", box(-0.75, 0.75, -1.9, 1.7, 0.45, 0.6))
+        for y, r in ((-1.25, 0.42), (1.1, 0.55)):
+            for x in (-0.85, 0.85):
+                self.add("wheels", spoked_wheel(r, 0.1).moved(T(x, y, r)))
+            self.add("chassis", box(-0.85, 0.85, y - 0.03, y + 0.03, r - 0.03, r + 0.03))
+        # the coachwork: a bench up front, a covered seat behind, the boiler upright at the back
+        self.add("body", box(-0.7, 0.7, -1.3, 0.4, 0.6, 1.1))
+        self.add("seat", box(-0.65, 0.65, -0.9, -0.3, 1.1, 1.25))
+        self.add("seat", box(-0.65, 0.65, -0.35, -0.2, 1.1, 1.7))
+        self.add("body", box(-0.7, 0.7, -1.9, -1.3, 0.6, 0.95))
+        self.add("body", box(-0.7, 0.7, 0.2, 1.0, 0.6, 1.25))
+        self.add("seat", box(-0.62, 0.62, 0.25, 0.75, 1.25, 1.38))
+        for x in (-0.65, 0.65):
+            for y in (0.25, 0.95):
+                self.add("brass", box(x - 0.025, x + 0.025, y - 0.025, y + 0.025, 1.25, 2.2))
+        self.add("body", box(-0.75, 0.75, 0.15, 1.05, 2.2, 2.28))
+        self.add("boiler", kit.cylinder(0, 1.45, 0.38, 0.38, 0.6, 1.9, seg=12))
+        self.add("brass", kit.cylinder(0, 1.45, 0.4, 0.4, 1.0, 1.08, seg=12))
+        self.add("brass", kit.cylinder(0, 1.45, 0.4, 0.4, 1.6, 1.68, seg=12))
+        self.add("boiler", kit.cylinder(0, 1.45, 0.1, 0.13, 1.9, 2.7, seg=8))
+        self.add("brass", kit.cylinder(0, 1.45, 0.16, 0.16, 2.7, 2.8, seg=8))
+        gauge(self, "brass", "lamp", 0.0, 1.06, 1.45, r=0.1)
+        self.add("chassis", kit.cylinder(0, 0, 0.03, 0.03, 0, 0.5, seg=6).moved(T(0, -1.0, 1.0) @ Rx(-30)))
+        self.add("chassis", kit.cylinder(0, 0, 0.18, 0.18, -0.02, 0.02, seg=10).moved(T(0, -1.25, 1.42) @ Rx(-30)))
+        for x in (-0.6, 0.6):
+            self.add("lamp", box(x - 0.08, x + 0.08, -1.98, -1.88, 0.9, 1.06))
+            self.add("brass", box(x - 0.1, x + 0.1, -1.9, -1.84, 0.88, 1.08))
+        self.footprint = [["box", 0, -0.1, 1.7, 3.9]]
+
+
+@register
+class SteamLocomotive(CityProp):
+    key, label = "steam_locomotive", "Steam locomotive"
+
+    def build(self):
+        self.part("boiler", "Boiler", "#2e4a3a", "riveted")
+        self.part("black", "Smokebox and chassis", "#1e1e22", "metal")
+        self.part("wheels", "Wheels", "#5a1e22", "metal")
+        self.part("brass", "Brass", "#d0a850", "metal")
+        self.part("cab", "Cab", "#2e4a3a", "boards")
+        self.part("windows", "Cab windows", "#e8c890", "panes", glow=True)
+        self.part("tender", "Tender", "#2e4a3a", "riveted")
+        self.part("coal", "Coal", "#2a2a2e", "fieldstone")
+        self.part("lamp", "Lamps", "#fff0c0", "smooth", glow=True)
+        self.part("red", "Buffer beams", "#a8282a", "metal")
+        G = 1.44
+        # the engine: frames, driving wheels, the bogie, the boiler, the smokebox and chimney
+        self.add("black", box(-0.9, 0.9, -4.6, 3.6, 0.7, 1.05))
+        self.add("red", box(-1.3, 1.3, -4.75, -4.6, 0.75, 1.15))
+        for x in (-0.85, 0.85):
+            self.add("black", kit.cylinder(x, -4.95, 0.12, 0.12, 0.85, 1.0, seg=8).moved(
+                T(x, -4.75, 0.92) @ Rx(90) @ T(-x, 4.75, -0.92)))
+        for y in (-3.6, -2.6):
+            for x in (-G / 2 - 0.05, G / 2 + 0.05):
+                self.add("wheels", spoked_wheel(0.45, 0.12, spokes=8).moved(T(x, y, 0.45)))
+        for y in (-0.7, 1.4):
+            for x in (-G / 2 - 0.05, G / 2 + 0.05):
+                self.add("wheels", spoked_wheel(0.95, 0.14, spokes=14).moved(T(x, y, 0.95)))
+        for x in (-G / 2 - 0.16, G / 2 + 0.16):
+            self.add("brass", box(x - 0.03, x + 0.03, -0.75, 1.45, 0.62, 0.72))
+            self.add("black", kit.cylinder(0, 0, 0.3, 0.3, -1.5, -0.4, seg=10).moved(T(x * 1.05, -2.0, 0.95)
+                                                                                    @ Rx(-90)))
+        self.add("boiler", kit.cylinder(0, 0, 0.82, 0.82, -3.0, 2.6, seg=16).moved(T(0, 0, 2.05) @ Rx(-90)))
+        for y in (-2.0, -0.4, 1.2):
+            self.add("brass", kit.cylinder(0, 0, 0.84, 0.84, y, y + 0.08, seg=16, top=False, bottom=False).moved(
+                T(0, 0, 2.05) @ Rx(-90)))
+        self.add("black", kit.cylinder(0, 0, 0.86, 0.86, -4.2, -3.0, seg=16).moved(T(0, 0, 2.05) @ Rx(-90)))
+        self.add("black", kit.cylinder(0, 0, 0.5, 0.5, -0.02, 0.02, seg=12).moved(T(0, -4.22, 2.05) @ Rx(-90)))
+        self.add("black", kit.cylinder(0, -3.6, 0.24, 0.3, 2.8, 3.7, seg=10))
+        self.add("black", kit.cylinder(0, -3.6, 0.34, 0.34, 3.7, 3.85, seg=10))
+        self.add("brass", kit.cylinder(0, -0.6, 0.3, 0.26, 2.8, 3.3, seg=10))
+        self.add("brass", dome(0, -0.6, 0.26, 3.3, 0.2, seg=10, rings=3))
+        self.add("brass", kit.cylinder(0, 1.6, 0.12, 0.12, 2.8, 3.35, seg=8))
+        self.add("lamp", box(-0.18, 0.18, -4.32, -4.22, 2.9, 3.15))
+        for x in (-0.95, 0.95):
+            self.add("lamp", box(x - 0.1, x + 0.1, -4.82, -4.75, 1.15, 1.35))
+        # the cab
+        self.add("cab", box(-1.1, 1.1, 2.6, 3.7, 1.05, 3.4))
+        self.add("cab", box(-1.25, 1.25, 2.5, 3.9, 3.4, 3.5))
+        for x in (-0.5, 0.5):
+            self.add("windows", box(x - 0.25, x + 0.25, 2.58, 2.6, 2.5, 3.0))
+        for x in (-1.1, 1.1):
+            self.add("windows", box(x - 0.01, x + 0.01, 2.75, 3.25, 2.4, 3.0))
+        # the tender, its coal and its wheels
+        self.add("black", box(-0.95, 0.95, 4.0, 8.4, 0.6, 0.95))
+        self.add("tender", box(-1.1, 1.1, 4.0, 8.4, 0.95, 2.5))
+        self.add("coal", kit.pyramid(-1.0, 1.0, 4.1, 6.0, 2.5, 0.4))
+        self.add("brass", box(-1.12, 1.12, 4.0, 8.4, 2.45, 2.52))
+        for y in (4.8, 6.2, 7.6):
+            for x in (-G / 2 - 0.05, G / 2 + 0.05):
+                self.add("wheels", spoked_wheel(0.45, 0.12, spokes=8).moved(T(x, y, 0.45)))
+        self.add("red", box(-1.3, 1.3, 8.4, 8.55, 0.75, 1.15))
+        self.footprint = [["box", 0, 1.8, 2.3, 13.4]]
+
+
+@register
+class SteamOmnibus(CityProp):
+    key, label = "steam_omnibus", "Steam omnibus"
+
+    def build(self):
+        self.part("body", "Body", "#a8282a", "boards")
+        self.part("cream", "Cream panels", "#e8dcc0", "boards")
+        self.part("windows", "Windows", "#e8c890", "panes", glow=True)
+        self.part("chassis", "Chassis", "#1e1e22", "metal")
+        self.part("wheels", "Wheels", "#2a2a2e", "metal")
+        self.part("brass", "Brass", "#d0a850", "metal")
+        self.part("seat", "Top deck seats", "#5a3a22", "boards")
+        self.part("boiler", "Boiler", "#3a3a40", "riveted")
+        self.part("bills", "Advertisements", "#f0d070", "plaster")
+        self.add("chassis", box(-1.0, 1.0, -3.4, 3.2, 0.5, 0.75))
+        for y, r in ((-2.4, 0.5), (2.2, 0.62)):
+            for x in (-1.05, 1.05):
+                self.add("wheels", spoked_wheel(r, 0.14).moved(T(x, y, r)))
+        self.add("body", box(-1.05, 1.05, -2.2, 3.0, 0.75, 2.6))
+        for s in (-1, 1):
+            for k in range(5):
+                y = -1.6 + k * 0.95
+                self.add("windows", box(s * 1.05 - 0.02, s * 1.05 + 0.02, y - 0.38, y + 0.38, 1.5, 2.3))
+            self.add("cream", box(s * 1.05 - 0.03, s * 1.05 + 0.03, -2.2, 3.0, 0.9, 1.35))
+            self.add("bills", box(s * 1.08 - 0.02, s * 1.08 + 0.02, -1.8, 2.6, 2.75, 3.15))
+        self.add("cream", box(-1.08, 1.08, -2.25, 3.05, 2.6, 2.72))
+        railing(self, "brass", -1.05, -2.2, -1.05, 3.0, 2.72, 0.55, gap=0.3)
+        railing(self, "brass", 1.05, 3.0, 1.05, -2.2, 2.72, 0.55, gap=0.3)
+        for k in range(6):
+            y = -1.6 + k * 0.8
+            for x in (-0.5, 0.5):
+                self.add("seat", box(x - 0.4, x + 0.4, y - 0.18, y + 0.18, 2.72, 3.1))
+                self.add("seat", box(x - 0.4, x + 0.4, y + 0.14, y + 0.2, 3.1, 3.5))
+        # the stair up the back, the boiler and driver up front
+        for k in range(7):
+            z = 0.75 + k * 0.28
+            self.add("chassis", box(0.2, 1.0, 3.0 + (6 - k) * 0.08, 3.4 + (6 - k) * 0.08, z, z + 0.05))
+        self.add("boiler", kit.cylinder(0, -2.75, 0.5, 0.5, 0.75, 2.2, seg=12))
+        self.add("brass", kit.cylinder(0, -2.75, 0.52, 0.52, 1.4, 1.48, seg=12))
+        self.add("boiler", kit.cylinder(0, -2.75, 0.12, 0.15, 2.2, 3.3, seg=8))
+        self.add("brass", kit.cylinder(0, -2.75, 0.18, 0.18, 3.3, 3.4, seg=8))
+        self.add("cream", box(-0.9, 0.9, -3.4, -3.25, 0.75, 1.2))
+        for x in (-0.75, 0.75):
+            self.add("windows", box(x - 0.1, x + 0.1, -3.45, -3.4, 0.95, 1.12))
+        self.footprint = [["box", 0, 0, 2.2, 6.8]]
+
+
+@register
+class IronRailing(CityProp):
+    key, label = "iron_railing", "Iron railings (4 m)"
+
+    def build(self):
+        self.part("iron", "Iron", "#22222a", "metal")
+        self.part("wall", "Dwarf wall", "#8a4a36", "brick")
+        self.part("coping", "Coping", "#c8bea8", "ashlar")
+        self.add("wall", box(-2.0, 2.0, -0.15, 0.15, -0.2, 0.45))
+        self.add("coping", box(-2.03, 2.03, -0.18, 0.18, 0.45, 0.52))
+        self.add("iron", railing_mesh(4.0, 1.1, 0.13).moved(T(-2.0, 0, 0.52)))
+        self.footprint = [["box", 0, 0, 4.0, 0.3]]
+
+
+@register
+class Bollard(CityProp):
+    key, label = "bollard", "Cast iron bollard"
+
+    def build(self):
+        self.part("iron", "Iron", "#22222a", "metal")
+        self.part("band", "Band", "#c8a050", "metal")
+        self.add("iron", kit.cylinder(0, 0, 0.16, 0.12, 0.0, 0.8, seg=10))
+        self.add("band", kit.cylinder(0, 0, 0.15, 0.15, 0.62, 0.68, seg=10))
+        self.add("iron", dome(0, 0, 0.13, 0.8, 0.12, seg=10, rings=3))
+        self.footprint = [["circle", 0, 0, 0.16]]
+
+
+@register
+class DrinkingFountain(CityProp):
+    key, label = "drinking_fountain", "Drinking fountain"
+
+    def build(self):
+        self.part("granite", "Granite", "#8a8a8e", "ashlar")
+        self.part("bronze", "Bronze", "#7a6a3a", "metal")
+        self.part("water", "Water", "#5a9ac8", "smooth")
+        self.add("granite", box(-0.7, 0.7, -0.7, 0.7, -0.2, 0.2))
+        self.add("granite", box(-0.4, 0.4, -0.4, 0.4, 0.2, 1.7))
+        self.add("granite", box(-0.5, 0.5, -0.5, 0.5, 1.7, 1.85))
+        self.add("granite", kit.pyramid(-0.45, 0.45, -0.45, 0.45, 1.85, 0.5))
+        for side in ("front", "back", "left", "right"):
+            m = Mesh()
+            m.add(box(-0.32, 0.32, -0.3, 0.0, 0.55, 0.7))
+            self.add("granite", kit.on_wall(m, side, 0.8, 0.8, 0))
+            self.add("water", kit.on_wall(box(-0.26, 0.26, -0.26, -0.04, 0.66, 0.71), side, 0.8, 0.8, 0))
+            self.add("bronze", kit.on_wall(kit.cylinder(0, -0.06, 0.04, 0.04, 0.95, 1.05, seg=6), side, 0.8, 0.8, 0))
+            self.add("bronze", kit.on_wall(box(-0.15, 0.15, -0.02, 0.0, 1.2, 1.5), side, 0.8, 0.8, 0))
+        self.add("bronze", kit.cylinder(0, 0, 0.08, 0.04, 2.35, 2.6, seg=6))
+        self.footprint = [["box", 0, 0, 1.4, 1.4]]
+
+
+@register
+class GasLamp(Fixture):
+    key, label = "gas_lamp", "Gas street lamp"
+    stands = True
+
+    def build(self):
+        self.part("iron", "Column", "#22282a", "metal")
+        self.part("glass", "Lantern", "#ffd070", "panes", glow="always")
+        lamp_post(self, 0, 0, 0.0, h=3.2, post="iron", glass="glass")
+        self.add("iron", box(-0.45, 0.45, -0.02, 0.02, 2.75, 2.8))                     # the lamplighter's bar
+        self.flame = (0.0, 0.0, 3.4)
+        self.footprint = [["circle", 0, 0, 0.17]]
+
+
+@register
+class GasLampDouble(Fixture):
+    key, label = "gas_lamp_double", "Double gas lamp"
+    stands = True
+
+    def build(self):
+        self.part("iron", "Column", "#22282a", "metal")
+        self.part("glass", "Lanterns", "#ffd070", "panes", glow="always")
+        lamp_post(self, 0, 0, 0.0, h=3.6, post="iron", glass="glass", arms=2)
+        self.add("iron", kit.cylinder(0, 0, 0.05, 0.03, 3.6, 4.3, seg=6))
+        self.flame = (0.0, 0.0, 3.8)
+        self.footprint = [["circle", 0, 0, 0.17]]
