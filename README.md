@@ -9,7 +9,7 @@ Blender characters for a video game.
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: four animated trees (an oak, a pine, a birch, an autumn tree), three grass tufts blowing in the breeze and six rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 ground tiles (grass, dirt, forest floor, gravel, flower meadow) - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
 | [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy) - and the **enemies that are creatures of their own**: the wild boar, the buffalo, the Vérnees (a flying serpent) and ten Bortzal, see [Enemy creatures](#enemy-creatures-creaturesenemiespy). |
-| [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, and the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part; and twelve pieces of furniture for their insides - see [Buildings](#buildings-buildings). |
+| [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), and [the city's fifty-three](#the-city-buildingscitypy) (terraces, a bank, a cathedral, a station, bridges, gas lamps), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part; and twelve pieces of furniture for their insides - see [Buildings](#buildings-buildings). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
@@ -1641,6 +1641,41 @@ editor's foes come from), a **locked door** and an
 python buildings/buildings.py mesh /path/to/Larsons-Game/assets/buildings \
     only=signpost,workbench,summon_station,locked_door,iron_gate,mystery_box,wall_buy,barricade
 ```
+
+### The city (`buildings/city.py`)
+
+![The city's 53 models, from the editor's City shelf](buildings/previews/city.png)
+
+**Fifty-three more**, for steam-age London in the game's blend of steampunk
+and the medieval, built from the same kit and registered beside the rest
+(`buildings.py` makes them as always; group `"city"`, the editor's **City:
+steam-age streets** shelf): brick terraces, stucco townhouses, tenements,
+mansion flats with a turret, a half-timbered lodging house and a corner shop;
+a bank, guildhall, post office, constabulary, fire station, theatre, museum
+of curiosities, grand hotel, department store, covered market arcade, tea
+room, tavern, apothecary and clockmaker's; a domed cathedral, a gothic chapel,
+a great clock tower and a city gatehouse; a railway station, its iron and
+glass train shed, a locomotive, its track, a steam omnibus and a steam
+carriage; an ironworks foundry, printing works, tower brewery, gas holder,
+pumping engine house, water tower, wharf warehouse, palm house, bandstand and
+an airship's mooring tower; an **iron arch bridge** and a **bascule bridge**
+with its towers, whose decks start low enough at either end to step onto
+from the banks, and an embankment wall; and the street's furniture - pillar
+boxes, telephone kiosks, police boxes, news stands, a cabmen's shelter,
+street clocks, drinking fountains, advertising columns, bollards and iron
+railings. Beside them, two **gas street lamps** (single and double), filed
+with the lights. They are 3D models (`mesh_only`), each
+part coloured and patterned in the game; their furniture inside comes from
+the game (`level/Interiors.java`).
+
+```bash
+python buildings/buildings.py mesh /path/to/Larsons-Game/assets/buildings only=terrace_house,bank,...
+python buildings/model_preview.py preview.png only=terrace_house,bank [cols=6] [size=360]
+```
+
+`model_preview.py` draws a contact sheet of the models with no Blender (each
+face in its part's colour, lit from the upper left, lined where faces meet) -
+near enough to the game's look to check a model's shape while building it.
 
 ## The turning items (`items/item_spin_sprites.py`)
 
