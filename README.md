@@ -478,10 +478,11 @@ blender -b generic_feminine_model.blend --factory-startup \
     --python feminine_model_sprites.py -- /path/to/Larsons-Game/assets/sprites icon
 ```
 
-The 512-pixel renders in the game are the first outfit's 26 items, rendered
-before this round's new items and fixes; everything since is in the pixel-art
-styles (step 14), which are drawn from the current file. Rerunning step 13
-renders any item at 512 pixels from the current file.
+Larson's Game no longer ships or offers the 512-pixel renders (they were
+taken out on 2026-11-15): it draws only the pixel-art styles (step 14), which
+are drawn from the current file. Step 13 still renders any item at 512 pixels
+from the current file, for a close look or a comparison, but its output
+belongs in a folder of its own, not in the game's `assets/sprites`.
 
 * **The contract's camera**: orthographic, the frame 2.4 m wide (2.4 / 1.70
   units) and aimed 0.9 m above the feet, 512 x 512 with a transparent film, from
@@ -900,8 +901,7 @@ is written; their cloth caches are in `cloth_cache_v1/`.
 (a contact sheet, or a video); [`animation_ab/`](generic_feminine_model/animation_ab/)
 has a video per weapon. In Larson's Game the first version's sheets are kept
 in `assets/animations_v1/` and **F9** (or Settings -> Animations) switches
-between the two. The 512-pixel rendered set (step 13) is not
-rendered again: its first six keep their first version.
+between the two.
 
 [![The weapon moves' first and second versions as the game draws them](generic_feminine_model/pixel_weapon_moves_ab.png)](generic_feminine_model/pixel_weapon_moves_ab.png)
 
