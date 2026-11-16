@@ -39,7 +39,7 @@ LEFT = os.environ.get("LEFT") == "1"
 ORDER = ["body", "underwear", "bra", "shoes", "pants", "chainmail_legs", "leg_plating", "shirt", "chainmail",
          "chestplate", "belt", "necklace", "gloves", "wristwear",
          "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows", "makeup", "mouth", "hair",
-         "hat", "other", "carry_left", "carry_right"]
+         "eyewear", "hat", "other", "carry_left", "carry_right"]
 
 
 def frame(slot, item, n, state, view, f):

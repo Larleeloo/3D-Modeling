@@ -24,6 +24,9 @@ scheduler is not running - the thing to run after a restart.
   items=    slot/item keys, slots or item names (default: every item of feminine_model_sprites.ITEMS)
   max=      heavy processes at once (renders, draws and bakes all count)
   renders=  renders at once (they grow to about 4 GB each; the rest of max goes to draws)
+  threads=  Cycles threads a render uses (default 1; fewer, wider renders use less memory)
+  rgroup=   items to a render process (default 1; with packed renders a few
+            items together share each frame's picture: fewer, bigger renders)
 
 Settings (environment): MODEL_DIR (the scripts' folder, default the one above
 tools/), PREFIX (their names' prefix, default feminine_model), BLEND (the
@@ -245,6 +248,8 @@ def run(argv):
     o, states, keys = options(argv)
     MAX = int(o.get("max", os.environ.get("MAX", 3)))
     MAX_RENDERS = int(o.get("renders", os.environ.get("MAX_RENDERS", 2)))
+    RGROUP = int(o.get("rgroup", os.environ.get("RGROUP", 1)))
+    RTHREADS = int(o.get("threads", os.environ.get("RTHREADS", 1)))
     for d in ("logs/render", "logs/draw"):
         os.makedirs(os.path.join(WORK, d), exist_ok=True)
     os.makedirs(CACHE, exist_ok=True)
@@ -260,7 +265,7 @@ def run(argv):
         else:
             sts = ",".join(s for s in states if any(ST.renders(k, s) for k in items))
             cmd = ["bash", RUN, BLEND, f"{PREFIX}_pixel_passes", os.path.join(WORK, "logs", "render", name + ".log"),
-                   CACHE, f"items={','.join(items)}", f"states={sts}", "threads=1"]
+                   CACHE, f"items={','.join(items)}", f"states={sts}", f"threads={RTHREADS}", "packed"]
             out = subprocess.DEVNULL
         log("start", kind, ",".join(items))
         return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=WORK)
@@ -290,17 +295,22 @@ def run(argv):
             hold = tuple(holds(k))
             tw = PA.twin(k, list(S.ITEMS))
             deps = (k,) + hold + ((tw,) + tuple(holds(tw)) if tw != k else ())
-            if all(passes_done(d, states) for d in deps):
+            # (what is not being made in this run and is drawn already is read
+            # from its sheets by the drawing: it needs no passes)
+            if all(passes_done(d, states) or (d not in keys and not sheets_missing(d, states)) for d in deps):
                 ready.setdefault(hold, []).append(k)
             else:
                 waiting[hold] = waiting.get(hold, 0) + 1
-        renders = []
+        pend = []
         for k in keys:
             if passes_done(k, states) or ("render", k) in failed or busy("render", k):
                 continue
             if cloth_dep(k) and not baked:
                 continue
-            renders.append(("render", (k,)))
+            pend.append(k)
+        # (packed renders draw several items' views in one picture a frame:
+        # rgroup= items to a process share its renders)
+        renders = [("render", tuple(pend[i:i + RGROUP])) for i in range(0, len(pend), RGROUP)]
         todo, later = [], []
         for hold, ks in ready.items():
             for i in range(0, len(ks), GROUP):
