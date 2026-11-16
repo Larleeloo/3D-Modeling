@@ -205,12 +205,17 @@ def swatch_rgb(key):
     return np.array(c["mid"]) * 0.65 + np.array(c["tip"]) * 0.35
 
 
+# the jewellery whose own colour is its metal (gold, or silver); the rest of
+# the jewellery's own colour is its cloth or its gems, which take the dyes
+GOLD_OR_SILVER = {"earrings/gold_hoops", "necklace/gold_pendant", "necklace/amulet"}
+
+
 def channel_options(key, channel):
     """The colours a channel of an item can take."""
     slot = key.split("/")[0]
-    if channel == "own" and slot in ("earrings", "necklace"):
+    if channel == "own" and key in GOLD_OR_SILVER:
         return ["gold", "silver"]
-    if channel == "own" and slot in ("wristwear", "wristwear_left"):
+    if channel == "own" and slot in ("wristwear", "wristwear_left") and key.endswith("/gold_bangle"):
         return ["gold", "silver"] + HAIR_KEYS
     return list(HAIR_KEYS)
 

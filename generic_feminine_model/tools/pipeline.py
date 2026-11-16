@@ -24,6 +24,7 @@ scheduler is not running - the thing to run after a restart.
   items=    slot/item keys, slots or item names (default: every item of feminine_model_sprites.ITEMS)
   max=      heavy processes at once (renders, draws and bakes all count)
   renders=  renders at once (they grow to about 4 GB each; the rest of max goes to draws)
+  threads=  Cycles threads a render uses (default 1; fewer, wider renders use less memory)
   rgroup=   items to a render process (default 1; with packed renders a few
             items together share each frame's picture: fewer, bigger renders)
 
@@ -248,6 +249,7 @@ def run(argv):
     MAX = int(o.get("max", os.environ.get("MAX", 3)))
     MAX_RENDERS = int(o.get("renders", os.environ.get("MAX_RENDERS", 2)))
     RGROUP = int(o.get("rgroup", os.environ.get("RGROUP", 1)))
+    RTHREADS = int(o.get("threads", os.environ.get("RTHREADS", 1)))
     for d in ("logs/render", "logs/draw"):
         os.makedirs(os.path.join(WORK, d), exist_ok=True)
     os.makedirs(CACHE, exist_ok=True)
@@ -263,7 +265,7 @@ def run(argv):
         else:
             sts = ",".join(s for s in states if any(ST.renders(k, s) for k in items))
             cmd = ["bash", RUN, BLEND, f"{PREFIX}_pixel_passes", os.path.join(WORK, "logs", "render", name + ".log"),
-                   CACHE, f"items={','.join(items)}", f"states={sts}", "threads=1", "packed"]
+                   CACHE, f"items={','.join(items)}", f"states={sts}", f"threads={RTHREADS}", "packed"]
             out = subprocess.DEVNULL
         log("start", kind, ",".join(items))
         return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=WORK)
