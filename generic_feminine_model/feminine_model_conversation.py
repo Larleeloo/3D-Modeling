@@ -75,7 +75,7 @@ CAST = {
 # stand in a cutscene (shoes, trousers, belts, scabbards and what the hands carry
 # are below the frame or put away for a conversation)
 CLOSEUP_SLOTS = ["body", "bra", "shirt", "necklace", "gloves", "wristwear", "wristwear_left", "ears",
-                 "earrings", "nose", "eyes", "eyebrows", "makeup", "mouth", "hair", "hat", "other"]
+                 "earrings", "nose", "eyes", "eyebrows", "makeup", "mouth", "hair", "eyewear", "hat", "other"]
 # the garments the clips' cloth bake needs: what shows, and what they collide with
 CLOTH = ["Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"]
 

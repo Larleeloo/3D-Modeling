@@ -21,7 +21,12 @@ outline belongs.
 Usage:
   blender -b generic_masculine_model.blend --factory-startup \\
       --python masculine_model_pixel_passes.py -- CACHE_DIR [items=body,sword] \\
-      [states=walk] [views=side:s,middle:e] [threads=2] [closeup]
+      [states=walk] [views=side:s,middle:e] [threads=2] [closeup] [packed]
+
+With packed the items that switch no collections on (everything but the
+hair styles, the makeup and what is cut against them) are rendered together,
+their boxes packed into one picture a frame (see "packed frames" below): many
+times faster for small things, the passes the same.
 
 With closeup it renders the cutscene close-ups instead (the conversation clips
 of masculine_model_conversation.py, close framed, from their one view, of every
@@ -77,6 +82,31 @@ CHANNEL = {
     "Mail_Iron": (FIXED, 0), "Mail_Brass": (FIXED, 1), "Mail_Leather": (FIXED, 2),
     "Iron_Plate": (FIXED, 0), "Iron_Trim": (FIXED, 1), "Steel_Plate": (FIXED, 0), "Steel_Trim": (FIXED, 1),
     "Gauntlet_Leather": (FIXED, 2),
+    # the outfits (masculine_model_outfits.py): their metal, leather, gems' settings
+    # and trims keep their colours; the cloth, the felt, the silk and the gems
+    # themselves take the dyes
+    "Bronze_Plate": (FIXED, 0), "Bronze_Trim": (FIXED, 1), "Horn_Bone": (FIXED, 2),
+    "Cap_Leather": (FIXED, 0), "Cap_Trim": (FIXED, 1),
+    "Wizard_Band": (FIXED, 1), "TopHat_Band": (FIXED, 1), "Tricorn_Trim": (FIXED, 1),
+    "Hood_Lining": (FIXED, 1), "Crown_Gold": (FIXED, 0), "Circlet_Silver": (FIXED, 0),
+    "Flower_Leaf": (FIXED, 0), "Flower_Heart": (FIXED, 1),
+    "Goggle_Brass": (FIXED, 0), "Goggle_Lens": (FIXED, 1), "Patch_Strap": (FIXED, 0),
+    "Mask_Trim": (FIXED, 0), "Mask_Ribbon": (FIXED, 1), "Monocle_Gold": (FIXED, 0), "Monocle_Lens": (FIXED, 1),
+    "Amulet_Gem": (FIXED, 1), "Choker_Cameo": (FIXED, 0), "Scarf_Stripe": (FIXED, 0),
+    "Stud_Setting": (FIXED, 0), "Drop_Gold": (FIXED, 0),
+    "Gambeson_Quilt": (FIXED, 0), "Gambeson_Trim": (FIXED, 1),
+    "Waistcoat_Trim": (FIXED, 0), "Waistcoat_Button": (FIXED, 1),
+    "Robe_Trim": (FIXED, 0), "Coat_Lining": (FIXED, 0), "Breeches_Band": (FIXED, 0), "Skirt_Band": (FIXED, 0),
+    "RidingBoots_Cuff": (FIXED, 1), "Sandal_Sole": (FIXED, 0),
+    "Gear_Brass": (FIXED, 0), "Gear_Copper": (FIXED, 1),
+    "Corset_Boning": (FIXED, 0), "Corset_Lace": (FIXED, 1), "Sash_Fringe": (FIXED, 0),
+    "Pouch_Brass": (FIXED, 2), "Pouch_Leather": (FIXED, 3),
+    "Scale_Bronze": (FIXED, 0), "Scale_Trim": (FIXED, 1),
+    "Jerkin_Leather": (FIXED, 0), "Jerkin_Trim": (FIXED, 1),
+    "Greave_Leather": (FIXED, 0), "Greave_Strap": (FIXED, 1),
+    "Bracer_Leather": (FIXED, 0), "Bracer_Lace": (FIXED, 1),
+    "Pack_Leather": (FIXED, 0), "Pack_Bedroll": (FIXED, 1),
+    "Wing_Brass": (FIXED, 0), "Wing_Copper": (FIXED, 1),
 }
 AOV_CHANNEL = "chn"
 AOV_HAIR = "hair"
@@ -383,8 +413,8 @@ class Tiled:
                 self.objs.append(ob)
 
     def clear(self):
-        for ob in self.objs:
-            bpy.data.objects.remove(ob, do_unlink=True)
+        if self.objs:
+            bpy.data.batch_remove(self.objs)
         self.objs = []
 
     def cut(self, p, view, border):
@@ -452,6 +482,329 @@ def render_state_tiled(sc, rig, show, hold, state, views, tmp, tiled):
             per_view[v].append({n: x.astype(np.float16) for n, x in s_.items()})
     tiled.end()
     return stack_views(per_view)
+
+
+
+# ================================================================== packed frames
+# Most of a render is Cycles starting one (about 0.09 s, whatever is in the
+# picture) and its pixels (about 0.85 us each at one sample). A per-view
+# render of a hat pays the start eighteen times a frame for a few thousand
+# pixels each; a tiled one pays it once but renders the whole of every cell.
+# Packed renders pay it once a frame for many items: each item's box in each
+# view - all the per-view render ever drew - is packed tight into one picture,
+# with the copies of the item and what can hide it turned for that view and
+# placed so that box lands in its place. Every copy is masked to its own box
+# (its materials see through it outside the box: PackMask, below), so the
+# copies of a body standing beside a box do not show in it. The items of a
+# batch share the frame's evaluation and its snapshot too.
+PACK_W = 2048      # the packed picture's width (pixels); it grows taller as needed
+PACK_GAP = 2       # pixels between boxes
+PACK_MASK = "PackMask"
+
+
+def pack_mask_group():
+    """A node group whose Inside is 1 where the shading point is inside its
+    object's box - the object's custom properties win_lo, win_hi (window
+    coordinates, 0..1 bottom-up) - and everywhere for an object without
+    win_on, so the original objects shade as ever."""
+    g = bpy.data.node_groups.get(PACK_MASK)
+    if g is not None:
+        return g
+    g = bpy.data.node_groups.new(PACK_MASK, "ShaderNodeTree")
+    g.interface.new_socket("Inside", in_out="OUTPUT", socket_type="NodeSocketFloat")
+    n, L = g.nodes, g.links
+    out = n.new("NodeGroupOutput")
+    tc = n.new("ShaderNodeTexCoord")
+    sw = n.new("ShaderNodeSeparateXYZ")
+    L.new(tc.outputs["Window"], sw.inputs[0])
+
+    def attr(name):
+        a = n.new("ShaderNodeAttribute")
+        a.attribute_type = 'OBJECT'
+        a.attribute_name = name
+        return a
+
+    lo, hi, on = attr("win_lo"), attr("win_hi"), attr("win_on")
+    slo, shi = n.new("ShaderNodeSeparateXYZ"), n.new("ShaderNodeSeparateXYZ")
+    L.new(lo.outputs["Vector"], slo.inputs[0])
+    L.new(hi.outputs["Vector"], shi.inputs[0])
+
+    def math(op, a, b):
+        m = n.new("ShaderNodeMath")
+        m.operation = op
+        for i, x in enumerate((a, b)):
+            if isinstance(x, float):
+                m.inputs[i].default_value = x
+            else:
+                L.new(x, m.inputs[i])
+        return m.outputs[0]
+
+    inside = None
+    for axis in (0, 1):
+        ge = math('GREATER_THAN', sw.outputs[axis], slo.outputs[axis])
+        lt = math('LESS_THAN', sw.outputs[axis], shi.outputs[axis])
+        both = math('MULTIPLY', ge, lt)
+        inside = both if inside is None else math('MULTIPLY', inside, both)
+    # 1 - on * (1 - inside)
+    off = math('SUBTRACT', 1.0, inside)
+    cut = math('MULTIPLY', on.outputs["Fac"], off)
+    L.new(math('SUBTRACT', 1.0, cut), out.inputs["Inside"])
+    return g
+
+
+def mask_materials(obs):
+    """Every material of `obs` sees through outside its object's box (and
+    writes nothing to the AOVs there). Temporary, like mark_materials."""
+    grp = pack_mask_group()
+    done = set()
+    for ob in obs:
+        for slot in getattr(ob, "material_slots", []):
+            mat = slot.material
+            if mat is None or mat.name in done or not mat.use_nodes or mat.get("_packmask"):
+                continue
+            done.add(mat.name)
+            nt = mat.node_tree
+            gn = nt.nodes.new("ShaderNodeGroup")
+            gn.node_tree = grp
+            inside = gn.outputs["Inside"]
+            for node in list(nt.nodes):
+                if node.type == 'OUTPUT_MATERIAL' and node.target in ('ALL', 'CYCLES'):
+                    sock = node.inputs["Surface"]
+                    if not sock.links:
+                        continue
+                    src = sock.links[0].from_socket
+                    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+                    mix = nt.nodes.new("ShaderNodeMixShader")
+                    nt.links.new(inside, mix.inputs[0])
+                    nt.links.new(tr.outputs[0], mix.inputs[1])
+                    nt.links.new(src, mix.inputs[2])
+                    nt.links.new(mix.outputs[0], sock)
+                elif node.type == 'OUTPUT_AOV':
+                    for name in ("Value", "Color"):
+                        sock = node.inputs[name]
+                        if name == "Value":
+                            m = nt.nodes.new("ShaderNodeMath")
+                            m.operation = 'MULTIPLY'
+                            if sock.links:
+                                nt.links.new(sock.links[0].from_socket, m.inputs[0])
+                            else:
+                                m.inputs[0].default_value = sock.default_value
+                            nt.links.new(inside, m.inputs[1])
+                            nt.links.new(m.outputs[0], sock)
+                        else:
+                            m = nt.nodes.new("ShaderNodeVectorMath")
+                            m.operation = 'SCALE'
+                            if sock.links:
+                                nt.links.new(sock.links[0].from_socket, m.inputs[0])
+                            else:
+                                m.inputs[0].default_value = tuple(sock.default_value)[:3]
+                            nt.links.new(inside, m.inputs["Scale"])
+                            nt.links.new(m.outputs[0], sock)
+            mat["_packmask"] = 1
+
+
+def pack_rects(sizes, width):
+    """Shelf-pack (w, h) boxes into a picture `width` wide: their top-left
+    corners and the height used."""
+    order = sorted(range(len(sizes)), key=lambda i: -sizes[i][1])
+    at = [None] * len(sizes)
+    x = y = shelf = 0
+    for i in order:
+        w, h = sizes[i]
+        if x + w > width:
+            x, y, shelf = 0, y + shelf + PACK_GAP, 0
+        at[i] = (x, y)
+        x += w + PACK_GAP
+        shelf = max(shelf, h)
+    return at, y + shelf
+
+
+def box_px(border):
+    """A view's box (Blender's border fractions, bottom-up) as pixel rows and
+    columns of the frame, widened to whole 2 x 2 summary blocks."""
+    bx0, bx1, by0, by1 = border
+    X0, X1 = int(bx0 * RES), int(math.ceil(bx1 * RES))
+    Y0, Y1 = int((1 - by1) * RES), int(math.ceil((1 - by0) * RES))
+    X0, Y0 = X0 - X0 % 2, Y0 - Y0 % 2
+    X1, Y1 = min(RES, X1 + X1 % 2), min(RES, Y1 + Y1 % 2)
+    return X0, X1, Y0, Y1
+
+
+class Packed:
+    """The packed picture's camera: fixed, looking along +Y like the rig's side/s camera."""
+
+    def __init__(self, sc):
+        self.sc = sc
+        self.unit = S.FRAME_WORLD / RES
+        self.pivot = Vector((0.0, -0.1347, S.PIVOT_Z))
+        cd = bpy.data.cameras.get("PackCam") or bpy.data.cameras.new("PackCam")
+        cd.type = 'ORTHO'
+        cd.clip_start, cd.clip_end = 0.01, 20.0
+        cd.sensor_fit = 'HORIZONTAL'
+        self.cd = cd
+        self.cam = bpy.data.objects.get("PackCam") or bpy.data.objects.new("PackCam", cd)
+        if self.cam.name not in sc.collection.objects:
+            sc.collection.objects.link(self.cam)
+        self.cam.matrix_world = Matrix.Translation(self.pivot + Vector((0.0, -Z0, 0.0))) @ \
+            Matrix.Rotation(math.radians(90), 4, 'X')
+        self.cam_rot = np.array(self.cam.matrix_world.to_3x3())
+        self.coll = bpy.data.collections.get("_Packed") or bpy.data.collections.new("_Packed")
+        if self.coll.name not in sc.collection.children:
+            sc.collection.children.link(self.coll)
+        self.objs = []
+        self.turn = {}
+        for elev in S.ELEVATIONS:
+            for d in S.DIRECTIONS:
+                e = math.radians(S.ELEVATIONS[elev])
+                a = -math.radians(S.DIRECTIONS[d])
+                self.turn[(elev, d)] = (Matrix.Rotation(a, 4, 'Z') @ Matrix.Rotation(-e, 4, 'X')).inverted()
+
+    def place(self, view, fx, fy, W, H):
+        """The transform that shows view's frame with its top-left corner at (fx, fy) of the picture."""
+        cx, cy = fx + RES / 2, fy + RES / 2
+        off = Vector(((cx - W / 2) * self.unit, 0.0, (H / 2 - cy) * self.unit))
+        return Matrix.Translation(self.pivot + off) @ self.turn[view] @ Matrix.Translation(-self.pivot)
+
+    def copy(self, src, M, index, lo, hi):
+        ob = bpy.data.objects.new(src.name + "_p", src.data)
+        ob.matrix_world = M @ src.matrix_world
+        for i, sl in enumerate(src.material_slots):
+            if i < len(ob.material_slots):
+                ob.material_slots[i].link = sl.link
+                ob.material_slots[i].material = sl.material
+        ob.pass_index = index
+        for a in ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmission",
+                  "visible_volume_scatter", "visible_shadow"):
+            setattr(ob, a, getattr(src, a))
+        ob["win_lo"] = lo
+        ob["win_hi"] = hi
+        ob["win_on"] = 1.0
+        self.coll.objects.link(ob)
+        self.objs.append(ob)
+
+    def clear(self):
+        if self.objs:
+            bpy.data.batch_remove(self.objs)
+        self.objs = []
+
+
+def packed_visibility(keys):
+    """Each item's (show, hold), all of them visible at once - the item's
+    objects and its holdouts, as visibility() would have for each alone."""
+    sets = {}
+    for key in keys:
+        show, hold = S.setup_visibility(key)
+        sets[key] = (set(show), set(hold))
+    needed = set()
+    for show, hold in sets.values():
+        needed |= show | hold
+    for ob in bpy.data.objects:
+        if ob.type in {'MESH', 'CURVES', 'CURVE', 'SURFACE', 'META', 'FONT', 'VOLUME'}:
+            on = ob in needed
+            ob.hide_render = not on
+            ob.is_holdout = False
+            ob.pass_index = 0
+            ob.hide_viewport = False if ob.name.startswith("HairRig_") else not on
+    for show, _hold in sets.values():
+        mark_materials(show)
+    mask_materials(needed)
+    return sets
+
+
+def collections_of(key):
+    """The collections an item's render switches on: its own and its holdouts'
+    (a hair style and colour, a makeup look)."""
+    out = set(S.ITEMS[key].get("collections", []))
+    for h in S.holdout_items(key):
+        out |= set(S.ITEMS[h].get("collections", []))
+    return frozenset(out)
+
+
+def packable(key):
+    """Whether an item can share a packed render: not a hair style or a
+    makeup look itself (their collections drive their own shading) - those
+    only stand in front of it. Items share a render with those whose
+    collections are the same (collections_of)."""
+    return not S.ITEMS[key].get("collections")
+
+
+def render_state_packed(sc, rig, sets, state, todo, tmp, packed):
+    """Every frame of one state, from the views each item still needs
+    (todo: key -> views), the items' boxes packed into one render a frame:
+    {key: {view: arrays}} as render_state's."""
+    N = S.SA.STATE[state]["frames"]
+    per = {k: {v: [] for v in vs} for k, vs in todo.items()}
+    r = sc.render
+    saved = (r.resolution_x, r.resolution_y, r.use_border, sc.camera)
+    r.use_border = False
+    sc.camera = packed.cam
+    union = set()
+    for k in todo:
+        union |= sets[k][0] | sets[k][1]
+    for f in range(1, N + 1):
+        sc.frame_set(f)
+        pts = {}
+        boxes = []                                  # (key, view, X0, X1, Y0, Y1)
+        for k, vs in todo.items():
+            show = sets[k][0]
+            for ob in show:
+                if ob.name not in pts:
+                    pts[ob.name] = S.world_points([ob])
+            P = np.vstack([pts[ob.name] for ob in show]) if show else np.zeros((0, 3))
+            for v in vs:
+                place(rig, *v)
+                border, _ = S.border_for(rig, P)
+                if border is None:
+                    continue
+                boxes.append((k, v) + box_px(border))
+        if not boxes:
+            for k, vs in todo.items():
+                for v in vs:
+                    per[k][v].append(None)
+            continue
+        sizes = [(b[3] - b[2], b[5] - b[4]) for b in boxes]
+        # about square: every pixel of the picture costs, filled or not
+        area = sum(w * (h + PACK_GAP) for w, h in sizes)
+        W = max(max(w for w, _ in sizes), int(math.sqrt(area) * 1.05))
+        W += W % 2
+        at, H = pack_rects(sizes, W)
+        H += H % 2
+        W = max(W, H)
+        snap = Snapshot(union)
+        copies = {cp.name[len("_snap_"):]: cp for cp in snap.copies}
+        for (k, v, X0, X1, Y0, Y1), (ax, ay) in zip(boxes, at):
+            w, h = X1 - X0, Y1 - Y0
+            M = packed.place(v, ax - X0, ay - Y0, W, H)
+            lo = (ax / W, 1.0 - (ay + h) / H, 0.0)
+            hi = ((ax + w) / W, 1.0 - ay / H, 0.0)
+            show, hold = sets[k]
+            for ob in show:
+                if ob.name in copies:
+                    packed.copy(copies[ob.name], M, 1, lo, hi)
+            for ob in hold - show:
+                if ob.name in copies:
+                    packed.copy(copies[ob.name], M, 2, lo, hi)
+        r.resolution_x, r.resolution_y = W, H
+        packed.cd.ortho_scale = W * packed.unit
+        r.filepath = tmp
+        bpy.ops.render.render(write_still=True)
+        packed.clear()
+        snap.restore()
+        p = read_exr(tmp)
+        got = {}
+        for (k, v, X0, X1, Y0, Y1), (ax, ay) in zip(boxes, at):
+            w, h = X1 - X0, Y1 - Y0
+            crop = {n: a[ay:ay + h, ax:ax + w] for n, a in p.items()}
+            s_ = summarise(crop, packed.cam_rot)
+            full = {n: x.copy() for n, x in summarise_empty().items()}     # (its arrays are shared)
+            for n, a in s_.items():
+                full[n][Y0 // 2:Y1 // 2, X0 // 2:X1 // 2] = a
+            got[(k, v)] = {n: x.astype(np.float16) for n, x in full.items()}
+        for k, vs in todo.items():
+            for v in vs:
+                per[k][v].append(got.get((k, v)))
+    r.resolution_x, r.resolution_y, r.use_border, sc.camera = saved
+    return {k: stack_views(pv) for k, pv in per.items()}
 
 
 def place(rig, elev, direction):
@@ -593,6 +946,37 @@ def main():
                 pass
     os.makedirs(cache, exist_ok=True)
     tiled = None
+    if "packed" in argv and not closeup:
+        # the items that can share a render, all at once, state by state
+        packs = {}
+        for k in keys:
+            if packable(k):
+                packs.setdefault(collections_of(k), []).append(k)
+        keys = [k for k in keys if not packable(k)]
+        for batch in packs.values():
+            sc.cycles.transparent_max_bounces = 64      # (through the masked copies beside a box)
+            sets = packed_visibility(batch)
+            packed = Packed(sc)
+            for state in states:
+                todo = {}
+                for key in batch:
+                    if not S.SA.ST.renders(key, state):
+                        continue
+                    vs = [v for v in views
+                          if not os.path.exists(os.path.join(cache, key, f"{state}_{v[0]}_{v[1]}.npz"))]
+                    if vs:
+                        todo[key] = vs
+                if not todo:
+                    continue
+                S.set_state(state)
+                t0 = time.time()
+                done = render_state_packed(sc, rig, sets, state, todo, tmp, packed)
+                for key, per_view in done.items():
+                    for (elev, direction), arrays in per_view.items():
+                        save(os.path.join(cache, key, f"{state}_{elev}_{direction}.npz"), arrays)
+                log(f"{len(todo)} items {state}: {sum(len(v) for v in todo.values())} views in "
+                    f"{time.time() - t0:.0f} s (packed: {', '.join(todo)})")
+            sc.cycles.transparent_max_bounces = 16
     for key in keys:
         show, hold = visibility(key)
         fast = heavy(show, hold) and "per_view" not in argv

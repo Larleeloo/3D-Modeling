@@ -158,9 +158,58 @@ ITEMS.update({
     "hat/iron_helmet": dict(objects=["IronHelmet"]),
     "hat/steel_helmet": dict(objects=["SteelHelmet"]),
 })
+OUTFITS = {
+    # the outfits (masculine_model_outfits.py): more clothes, jewellery and armour,
+    # and the eyewear - a slot of its own, over the face and under the hat
+    "hat/great_helm": dict(objects=["GreatHelm"]),
+    "hat/kettle_hat": dict(objects=["KettleHat"]),
+    "hat/horned_helm": dict(objects=["HornedHelm", "HornedHelm_Horns"]),
+    "hat/chain_coif": dict(objects=["ChainCoif"]),
+    "hat/leather_cap": dict(objects=["LeatherCap"]),
+    "hat/wizard_hat": dict(objects=["WizardHat"]),
+    "hat/top_hat": dict(objects=["TopHat"]),
+    "hat/tricorn": dict(objects=["Tricorn"]),
+    "hat/hood": dict(objects=["Hood"]),
+    "hat/crown": dict(objects=["Crown"]),
+    "hat/circlet": dict(objects=["Circlet"]),
+    "hat/flower_crown": dict(objects=["FlowerCrown"]),
+    "eyewear/brass_goggles": dict(objects=["BrassGoggles"]),
+    "eyewear/eyepatch": dict(objects=["Eyepatch"]),
+    "eyewear/masquerade_mask": dict(objects=["MasqueradeMask"]),
+    "eyewear/monocle": dict(objects=["Monocle"]),
+    "necklace/gorget": dict(objects=["Gorget"]),
+    "necklace/amulet": dict(objects=["Amulet"]),
+    "necklace/choker": dict(objects=["Choker"]),
+    "necklace/scarf": dict(objects=["Scarf"]),
+    "earrings/gem_studs": dict(objects=["GemStuds"]),
+    "earrings/drop_earrings": dict(objects=["DropEarrings"]),
+    "shirt/gambeson": dict(objects=["Gambeson"]),
+    "shirt/waistcoat": dict(objects=["Waistcoat"]),
+    "shirt/robe": dict(objects=["Robe"]),
+    "shirt/frock_coat": dict(objects=["FrockCoat"]),
+    "pants/breeches": dict(objects=["Breeches"]),
+    "pants/pleated_skirt": dict(objects=["PleatedSkirt"]),
+    "shoes/riding_boots": dict(objects=["RidingBoots"]),
+    "shoes/sandals": dict(objects=["Sandals", "Sandals_Sole"]),
+    "shoes/sabatons": dict(objects=["Sabatons"]),
+    "gloves/fingerless_gloves": dict(objects=["FingerlessGloves"]),
+    "wristwear/leather_bracers": dict(objects=["LeatherBracer"]),
+    "wristwear_left/leather_bracers": dict(objects=["LeatherBracer_L"]),
+    "wristwear/gear_cuff": dict(objects=["GearCuff"]),
+    "wristwear_left/gear_cuff": dict(objects=["GearCuff_L"]),
+    "belt/corset": dict(objects=["Corset"]),
+    "belt/sash": dict(objects=["Sash"]),
+    "belt/pouch_belt": dict(objects=["PouchBelt", "PouchBelt_Pouches"]),
+    "chainmail/scale_mail": dict(objects=["ScaleMail"]),
+    "chestplate/leather_jerkin": dict(objects=["LeatherJerkin"]),
+    "leg_plating/leather_greaves": dict(objects=["LeatherGreaves"]),
+    "other/backpack": dict(objects=["Backpack"]),
+    "other/clockwork_wings": dict(objects=["ClockworkWings"]),
+}
+ITEMS.update(OUTFITS)
 SLOTS = ["body", "underwear", "bra", "shoes", "pants", "chainmail_legs", "leg_plating", "shirt",
          "chainmail", "chestplate", "belt", "necklace", "gloves", "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
-         "makeup", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
+         "makeup", "mouth", "hair", "eyewear", "hat", "other", "carry_left", "carry_right"]
 # the outfit the holdouts are cut against: the first item of every slot above
 REFERENCE = {}
 for key in ITEMS:
@@ -183,6 +232,7 @@ HOLDOUT = {
     "ears": ["body"], "earrings": ["body", "ears"], "nose": ["body"], "eyes": ["body"],
     "eyebrows": ["body"], "makeup": ["body"], "mouth": ["body"],
     "hair": ["body", "bra", "shirt", "necklace", "gloves", "wristwear", "wristwear_left"] + FACE_SLOTS,
+    "eyewear": ["body"] + FACE_SLOTS,
     "hat": ["body", "hair"] + FACE_SLOTS,
     "other": ["body"],
     "carry_left": WORN + ["sheath", "hair", "hat"] + FACE_SLOTS,
@@ -198,6 +248,14 @@ HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"],
                 # a helmet is not cut against the hair: long hair stands out
                 # through it, and the game draws the helmet over the hair
                 "hat/iron_helmet": ["body"] + FACE_SLOTS, "hat/steel_helmet": ["body"] + FACE_SLOTS}
+# ... and so are the outfits' hats; their coats and robes are garments like
+# the laced dress, and the gorget, the amulet and the scarf are worn over
+# the shirt (cut against the body alone)
+HOLDOUT_ITEM.update({k: ["body"] + FACE_SLOTS for k in ITEMS if k.startswith("hat/")
+                     and k not in ("hat/straw_sun_hat", "hat/beanie")})
+HOLDOUT_ITEM.update({k: ["body"] for k in ("shirt/gambeson", "shirt/waistcoat", "shirt/robe",
+                                         "shirt/frock_coat", "necklace/gorget", "necklace/choker",
+                                         "necklace/amulet", "necklace/scarf")})
 # the caps that close the face's cuts must not hide the parts that fill them
 NOT_HOLDOUT_FOR = {"Body_Caps": set(FACE_SLOTS) - {"earrings"}}
 CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"}

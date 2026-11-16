@@ -86,7 +86,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 SLOTS = ["body", "underwear", "bra", "shoes", "pants", "chainmail_legs", "leg_plating", "shirt",
          "chainmail", "chestplate", "belt", "necklace", "gloves", "wristwear", "wristwear_left", "sheath", "ears", "earrings", "nose", "eyes", "eyebrows",
-         "makeup", "mouth", "hair", "hat", "other", "carry_left", "carry_right"]
+         "makeup", "mouth", "hair", "eyewear", "hat", "other", "carry_left", "carry_right"]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feminine_model_states as ST          # noqa: E402  (every state, plain Python)
 STATES = {name: ST.frames(name) for name in ST.STATE}
@@ -111,7 +111,8 @@ HAND_SUFFIX = {"right": "", "left": "_lh"}
 # things (a blade, a hoop, an eye, a chain) would vanish at half.
 COVER = {"default": 0.5, "eyes": 0.3, "mouth": 0.3, "nose": 0.4, "earrings": 0.25,
          "wristwear": 0.3, "wristwear_left": 0.3, "carry_right": 0.3, "carry_left": 0.3,
-         "gloves": 0.4, "necklace": 0.2, "eyebrows": 0.3, "makeup": 0.3, "belt": 0.4}
+         "gloves": 0.4, "necklace": 0.2, "eyebrows": 0.3, "makeup": 0.3, "belt": 0.4,
+         "eyewear": 0.3}
 # ... and at one size: at 64 the hat's brim seen edge-on is under half a pixel
 COVER_AT = {64: {"hat": 0.25}}
 # A depth step, in model units (1.70 m), that makes a line: the nearer pixel
@@ -434,16 +435,16 @@ def reduce(d, n):
 
 # ------------------------------------------------------------------ materials
 def box(a, w, radius):
-    """Sum of a (F, n, n, ...) weighted by w over a (2r+1)^2 window, and of w."""
-    F, n = w.shape[0], w.shape[1]
+    """Sum of a (F, h, w, ...) weighted by w over a (2r+1)^2 window, and of w."""
+    h, wd = w.shape[1], w.shape[2]
     pad = ((0, 0), (radius, radius), (radius, radius))
     wa = np.pad(a * w[..., None], pad + ((0, 0),) * (a.ndim - 3))
     ww = np.pad(w, pad)
     sa, sw = np.zeros_like(a), np.zeros_like(w)
     for dy in range(2 * radius + 1):
         for dx in range(2 * radius + 1):
-            sa += wa[:, dy:dy + n, dx:dx + n]
-            sw += ww[:, dy:dy + n, dx:dx + n]
+            sa += wa[:, dy:dy + h, dx:dx + wd]
+            sw += ww[:, dy:dy + h, dx:dx + wd]
     return sa, sw
 
 
@@ -762,13 +763,14 @@ def lines(r, vis, slot, n, elev, lower=None):
     inner_ok = slot not in NO_INNER_LINES
 
     padded = {}
+    h, w = vis.shape[1], vis.shape[2]
 
     def at(a, sy, sx, fill):
         """a shifted so that [y, x] reads a[y + sy, x + sx]."""
         p = padded.get(id(a))
         if p is None:
             p = padded[id(a)] = np.pad(a, ((0, 0), (2, 2), (2, 2)), constant_values=fill)
-        return p[:, 2 + sy:2 + sy + n, 2 + sx:2 + sx + n]
+        return p[:, 2 + sy:2 + sy + h, 2 + sx:2 + sx + w]
 
     def across(dy, dx):
         """The item is at least three pixels across along (dy, dx) here."""
@@ -812,6 +814,19 @@ def visible(r, slot, n=SUMMARY):
     return r["fl"] >= COVER_AT.get(n, {}).get(slot, COVER.get(slot, COVER["default"]))
 
 
+# Each sheet is drawn in a window round what its item covers in any of its
+# frames (WINDOW_MARGIN summary pixels more, for the lines and the smoothing),
+# not over the whole frame: an earring's sheet is a few hundred pixels, not
+# 128 x 128 times its frames. The same window of every layer it is drawn over.
+WINDOWED = True
+WINDOW_MARGIN = 8
+# The game's sprites folder (render_items sets it): the lines of a layer this
+# one is drawn over that has no passes in the cache are read from its sheets -
+# what the game draws under it - so an item can be drawn without rendering
+# again everything it is cut against.
+SHEETS = None
+
+
 class Sheet:
     """Every item's summary and own lines for one (state, elevation, direction)
     at one size - of the right-handed character, or mirrored for the
@@ -823,32 +838,70 @@ class Sheet:
         self.state, self.elev, self.direction, self.n = state, elev, direction, n
         self.mirror = mirror
         self.memo = {}
-        self.loaded = loaded
+        self.loaded = {} if loaded is None else loaded
+        # the view the summaries are of: the mirrored character's are the mirror image of another's
+        self.src = MIRROR[direction] if mirror else direction
 
-    def own(self, key):
-        """(summary, visible, own lines) of one item, or None if it is not cached."""
-        if key not in self.memo:
-            d = MIRROR[self.direction] if self.mirror else self.direction
-            src = TOP_FROM[d][0] if self.elev == "top" else d
-            if not os.path.exists(os.path.join(self.cache, key, f"{self.state}_{self.elev}_{src}.npz")):
-                self.memo[key] = None
+    def cached(self, key):
+        src = TOP_FROM[self.src][0] if self.elev == "top" else self.src
+        return os.path.exists(os.path.join(self.cache, key, f"{self.state}_{self.elev}_{src}.npz"))
+
+    def window(self, key):
+        """The rows and columns (y0, y1, x0, x1) of the summary, unmirrored,
+        round what `key` covers in any frame - or None (the whole frame)."""
+        if not WINDOWED:
+            return None
+        mk = ("window", key, self.state, self.elev, self.src)
+        if mk not in self.loaded:
+            full = load(self.cache, key, self.state, self.elev, self.src, memo=self.loaded)
+            ys, xs = np.nonzero((full["cl"] > 0).any(0))
+            if not len(ys):
+                win = (0, 8, 0, 8)
+            else:
+                m = WINDOW_MARGIN
+                y0, y1 = max(0, ys.min() - m), min(SUMMARY, ys.max() + 1 + m)
+                x0, x1 = max(0, xs.min() - m), min(SUMMARY, xs.max() + 1 + m)
+                # whole blocks of every size drawn (64: 2 x 2)
+                y0, x0 = y0 - y0 % 2, x0 - x0 % 2
+                y1, x1 = min(SUMMARY, y1 + y1 % 2), min(SUMMARY, x1 + x1 % 2)
+                win = (int(y0), int(y1), int(x0), int(x1))
+            self.loaded[mk] = win
+        return self.loaded[mk]
+
+    def placed(self, win):
+        """Where a window lies in this sheet at its size: (y0, y1, x0, x1)."""
+        k = SUMMARY // self.n
+        y0, y1, x0, x1 = win
+        if self.mirror:
+            x0, x1 = SUMMARY - x1, SUMMARY - x0
+        return y0 // k, y1 // k, x0 // k, x1 // k
+
+    def own(self, key, win=None):
+        """(summary, visible, own lines) of one item in a window (None: the
+        whole frame), or None if it is not cached."""
+        mk = (key, win)
+        if mk not in self.memo:
+            if not self.cached(key):
+                self.memo[mk] = None
             else:
                 slot = key.split("/")[0]
-                r = self.reduced(key)
+                r = self.reduced(key, win)
                 vis = visible(r, slot, self.n)
-                self.memo[key] = (r, vis, lines(r, vis, slot, self.n, self.elev))
-        return self.memo[key]
+                self.memo[mk] = (r, vis, lines(r, vis, slot, self.n, self.elev))
+        return self.memo[mk]
 
-    def reduced(self, key):
-        """reduce() of the item's summary - the mirrored character's the mirror
-        image of the other's (a block's sums do not care which way round), so
-        with a shared memo each view is reduced once for both hands."""
-        if self.loaded is None:
-            return reduce(load(self.cache, key, self.state, self.elev, self.direction, self.mirror), self.n)
-        d = MIRROR[self.direction] if self.mirror else self.direction
-        mk = ("reduced", key, self.state, self.elev, d, self.n)
+    def reduced(self, key, win=None):
+        """reduce() of the item's summary in a window - the mirrored
+        character's the mirror image of the other's (a block's sums do not care
+        which way round), so with a shared memo each view is reduced once for
+        both hands."""
+        mk = ("reduced", key, self.state, self.elev, self.src, self.n, win)
         if mk not in self.loaded:
-            self.loaded[mk] = reduce(load(self.cache, key, self.state, self.elev, d, memo=self.loaded), self.n)
+            full = load(self.cache, key, self.state, self.elev, self.src, memo=self.loaded)
+            if win is not None:
+                y0, y1, x0, x1 = win
+                full = {k: v[:, y0:y1, x0:x1] for k, v in full.items()}
+            self.loaded[mk] = reduce(full, self.n)
         r = self.loaded[mk]
         if not self.mirror:
             return r
@@ -856,22 +909,64 @@ class Sheet:
         out["nrm"] = out["nrm"] * np.array([-1.0, 1.0, 1.0], np.float32)
         return out
 
+    def sheet_lines(self, key, win):
+        """Where `key`'s sheet as the game has it draws lines, in a window
+        (bool, F x h x w), or None when there is no such sheet."""
+        if SHEETS is None:
+            return None
+        mk = ("sheet_lines", key, self.state, self.elev, self.direction, self.n, self.mirror)
+        if mk not in self.loaded:
+            slot, item = key.split("/")
+            path = os.path.join(SHEETS, slot, item + SUFFIX[self.n] + HAND_SUFFIX["left" if self.mirror else "right"],
+                                f"{self.state}_{self.elev}_{self.direction}.png")
+            got = None
+            if os.path.exists(path):
+                a = np.asarray(Image.open(path)).astype(np.int16) - 2      # the labels; -2 clear, -1 an empty frame
+                F = STATES[self.state]
+                cols = ST.sheet_columns(F)
+                n = self.n
+                got = np.zeros((F, n, n), bool)
+                for i in range(F):
+                    r, c = divmod(i, cols)
+                    cell = a[r * n:(r + 1) * n, c * n:(c + 1) * n]
+                    if cell.shape == (n, n):
+                        got[i] = (cell >= 0) & (cell % LABELS_PER_MAT >= 4)
+            self.loaded[mk] = got
+        got = self.loaded[mk]
+        if got is None:
+            return None
+        if win is None:
+            return got
+        y0, y1, x0, x1 = self.placed(win)
+        return got[:, y0:y1, x0:x1]
+
     def draw(self, key, ic):
         """Label indices (F, n, n) of one item: -1 transparent, else 0.. (ItemColours ic)."""
         slot = key.split("/")[0]
-        r, vis, own = self.own(key)
+        win = self.window(key)
+        r, vis, own = self.own(key, win)
         if slot in UNLINED:
             ln = lash(vis) if CLOSE and slot == "eyes" else np.zeros_like(own)
         elif slot in FACE_SLOTS:
             ln = own
         else:
-            below = [self.own(h) for h in self.holdouts.get(key, [])]
             lower = np.zeros_like(vis)
-            for b in below:
+            for h in self.holdouts.get(key, []):
+                b = self.own(h, win)
                 if b is not None:
                     lower |= b[2] > 0
+                elif not os.path.isdir(os.path.join(self.cache, h)):
+                    sl = self.sheet_lines(h, win)
+                    if sl is not None and sl.shape == lower.shape:
+                        lower |= sl
             ln = lines(r, vis, slot, self.n, self.elev, lower)
-        return draw(r, slot, self.n, ic, vis, ln)
+        idx = draw(r, slot, self.n, ic, vis, ln)
+        if win is None:
+            return idx
+        out = np.full((idx.shape[0], self.n, self.n), -1, np.int16)
+        y0, y1, x0, x1 = self.placed(win)
+        out[:, y0:y1, x0:x1] = idx
+        return out
 
 
 def lash(vis):
@@ -896,9 +991,9 @@ def despeckle(idx, mask):
     """A fill pixel unlike all four of its neighbours, which agree, takes their colour."""
     p = np.pad(idx, ((0, 0), (1, 1), (1, 1)), constant_values=-1)
     pm = np.pad(mask, ((0, 0), (1, 1), (1, 1)))
-    n = idx.shape[1]
-    nb = [p[:, 1 + dy:1 + dy + n, 1 + dx:1 + dx + n] for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))]
-    nm = [pm[:, 1 + dy:1 + dy + n, 1 + dx:1 + dx + n] for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))]
+    h, w = idx.shape[1], idx.shape[2]
+    nb = [p[:, 1 + dy:1 + dy + h, 1 + dx:1 + dx + w] for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))]
+    nm = [pm[:, 1 + dy:1 + dy + h, 1 + dx:1 + dx + w] for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))]
     agree = nm[0] & nm[1] & nm[2] & nm[3] & (nb[0] == nb[1]) & (nb[1] == nb[2]) & (nb[2] == nb[3])
     lone = mask & agree & (idx != nb[0])
     return np.where(lone, nb[0], idx)
@@ -1222,6 +1317,9 @@ def render_items(cache, out_root, keys, sizes, pal, holdouts, states=STATES, han
     of the items' first sheets - an item that has sheets already, there or in
     out_root, is drawn in the labels and colours it has, so its other sheets
     and its first version's stay right with its variants.json)."""
+    global SHEETS
+    if profile is None:
+        SHEETS = out_root
     views = views or [(e, d) for e in ELEVATIONS for d in DIRECTIONS]
     plan = plan or {k: list(states) for k in keys}
     states = [s for s in STATES if any(s in v for v in plan.values())] + \
