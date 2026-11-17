@@ -304,6 +304,9 @@ def summarise(p, cam_rot):
 # copies sharing their meshes. Each cell is then cut to the box the item covers
 # in that view, which is all the per-view render ever drew.
 GAP = 16           # pixels between the cells: what may stick out of a frame before it bleeds
+# the cells in one row (the close-ups): a close frame is the head and shoulders,
+# and the rest of her would reach down into the cell under it
+ONE_ROW = False
 
 
 class Snapshot:
@@ -355,7 +358,7 @@ class Tiled:
 
     def __init__(self, sc, views):
         self.sc, self.views = sc, views
-        self.cols = 6
+        self.cols = len(views) if ONE_ROW else 6
         self.rows = (len(views) + self.cols - 1) // self.cols
         self.cell = RES + GAP
         unit = S.FRAME_WORLD / RES
@@ -915,8 +918,9 @@ def main():
     os.makedirs(cache, exist_ok=True)
     opts = dict(a.split("=", 1) for a in argv[1:] if "=" in a)
     closeup = "closeup" in opts or "closeup" in argv
-    global FRAME_STEP
+    global FRAME_STEP, ONE_ROW
     FRAME_STEP = max(1, int(opts.get("step", 1)))
+    ONE_ROW = closeup
     if closeup:
         import masculine_model_conversation as C
         S.HOLDOUT.update(C.CLOSEUP_HOLDOUT)
