@@ -21,7 +21,7 @@ outline belongs.
 Usage:
   blender -b generic_feminine_model.blend --factory-startup \\
       --python feminine_model_pixel_passes.py -- CACHE_DIR [items=body,sword] \\
-      [states=walk] [views=side:s,middle:e] [threads=2] [closeup] [packed]
+      [states=walk] [views=side:s,middle:e] [threads=2] [closeup] [packed] [step=2]
 
 With packed the items that switch no collections on (everything but the
 hair styles, the makeup and what is cut against them) are rendered together,
@@ -54,6 +54,9 @@ from exr_passes import read_exr                  # noqa: E402
 RES = 256          # rendered
 OUT = 128          # summary (2 x 2 rendered pixels each)
 Z0 = 5.0           # the camera is 5 units from the pivot: depths are stored as z - Z0
+# every how many frames of a state is rendered (step=2: every other one - the
+# wardrobe's close-ups of "rest", 45 frames played at 15 a second)
+FRAME_STEP = 1
 
 # Colour channels, for recolouring the pixel art (feminine_model_pixel_art.py):
 # every material says which of an item's colours it is - "own" (the colour
@@ -301,6 +304,9 @@ def summarise(p, cam_rot):
 # copies sharing their meshes. Each cell is then cut to the box the item covers
 # in that view, which is all the per-view render ever drew.
 GAP = 16           # pixels between the cells: what may stick out of a frame before it bleeds
+# the cells in one row (the close-ups): a close frame is the head and shoulders,
+# and the rest of her would reach down into the cell under it
+ONE_ROW = False
 
 
 class Snapshot:
@@ -352,7 +358,7 @@ class Tiled:
 
     def __init__(self, sc, views):
         self.sc, self.views = sc, views
-        self.cols = 6
+        self.cols = len(views) if ONE_ROW else 6
         self.rows = (len(views) + self.cols - 1) // self.cols
         self.cell = RES + GAP
         unit = S.FRAME_WORLD / RES
@@ -451,7 +457,7 @@ def render_state_tiled(sc, rig, show, hold, state, views, tmp, tiled):
     N = S.SA.STATE[state]["frames"]
     per_view = {v: [] for v in views}
     tiled.begin()
-    for f in range(1, N + 1):
+    for f in range(1, N + 1, FRAME_STEP):
         sc.frame_set(f)
         P = S.world_points(show)
         borders = {}
@@ -720,6 +726,17 @@ def collections_of(key):
     return frozenset(out)
 
 
+def covers_of(key):
+    """The masks the body's skin is cut with while the item renders (its
+    garments' Cover_<object>, feminine_model_cover.py): one body is evaluated
+    for a packed render, so items share one only with those cut alike."""
+    body = bpy.data.objects.get(S.BODY)
+    if body is None:
+        return frozenset()
+    return frozenset(m.name for m in body.modifiers
+                     if m.name in {f"Cover_{n}" for n in S.ITEMS[key]["objects"]})
+
+
 def packable(key):
     """Whether an item can share a packed render: not a hair style or a
     makeup look itself (their collections drive their own shading) - those
@@ -741,7 +758,7 @@ def render_state_packed(sc, rig, sets, state, todo, tmp, packed):
     union = set()
     for k in todo:
         union |= sets[k][0] | sets[k][1]
-    for f in range(1, N + 1):
+    for f in range(1, N + 1, FRAME_STEP):
         sc.frame_set(f)
         pts = {}
         boxes = []                                  # (key, view, X0, X1, Y0, Y1)
@@ -848,7 +865,7 @@ def render_state(sc, rig, show, state, views, tmp):
     dict of arrays with a leading frame axis. Each frame is evaluated once
     (armature, cloth, hair) and rendered from all the views."""
     N = S.SA.STATE[state]["frames"]
-    return stack_views(render_frames(sc, rig, show, views, tmp, range(1, N + 1)))
+    return stack_views(render_frames(sc, rig, show, views, tmp, range(1, N + 1, FRAME_STEP)))
 
 
 def stack_views(per_view):
@@ -901,6 +918,9 @@ def main():
     os.makedirs(cache, exist_ok=True)
     opts = dict(a.split("=", 1) for a in argv[1:] if "=" in a)
     closeup = "closeup" in opts or "closeup" in argv
+    global FRAME_STEP, ONE_ROW
+    FRAME_STEP = max(1, int(opts.get("step", 1)))
+    ONE_ROW = closeup
     if closeup:
         import feminine_model_conversation as C
         S.HOLDOUT.update(C.CLOSEUP_HOLDOUT)
@@ -924,10 +944,15 @@ def main():
             views = list(C.CLOSEUP["views"])
         keys = [k for k in keys if k in C.closeup_items(S.ITEMS)]
         # what feminine_model_pixel_art.py needs to know of them
+        # (asked for other states or views - the wardrobe's close-up of the
+        # sprites' "rest", from all round - it says those, so they are drawn)
+        clips = {c[0]: c[1] for c in S.SA.CLIPS}
+        if "states" in opts:
+            clips = {st: clips[st] if st in clips else S.SA.STATE[st]["frames"] for st in states}
+        clips = {st: (n + FRAME_STEP - 1) // FRAME_STEP for st, n in clips.items()}
         with open(os.path.join(cache, "framing.json"), "w") as fh:
             json.dump({"frameWorldSize": C.CLOSEUP["frame"], "pivotHeight": C.CLOSEUP["pivot"],
-                       "views": [list(v) for v in C.CLOSEUP["views"]],
-                       "clips": {c[0]: c[1] for c in S.SA.CLIPS}}, fh, indent=1)
+                       "views": [list(v) for v in views], "clips": clips}, fh, indent=1)
     sc = bpy.context.scene
     setup(sc, int(opts.get("threads", 2)))
     rig = S.Rig(sc)
@@ -946,12 +971,13 @@ def main():
                 pass
     os.makedirs(cache, exist_ok=True)
     tiled = None
-    if "packed" in argv and not closeup:
+    if "packed" in argv and (not closeup or "views" in opts):
+        # (the close-ups pack too when asked for several views: the wardrobe's, from all round)
         # the items that can share a render, all at once, state by state
         packs = {}
         for k in keys:
             if packable(k):
-                packs.setdefault(collections_of(k), []).append(k)
+                packs.setdefault((collections_of(k), covers_of(k)), []).append(k)
         keys = [k for k in keys if not packable(k)]
         for batch in packs.values():
             sc.cycles.transparent_max_bounces = 64      # (through the masked copies beside a box)
@@ -960,7 +986,7 @@ def main():
             for state in states:
                 todo = {}
                 for key in batch:
-                    if not S.SA.ST.renders(key, state):
+                    if not closeup and not S.SA.ST.renders(key, state):
                         continue
                     vs = [v for v in views
                           if not os.path.exists(os.path.join(cache, key, f"{state}_{v[0]}_{v[1]}.npz"))]

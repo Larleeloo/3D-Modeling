@@ -219,6 +219,12 @@ TABLE = [
     ("swim_idle", 32, True, "free", 0.0, "idle"),
     ("swim", 28, True, "free", 1.2, "swim_idle"),
     ("swim_under", 32, True, "free", 1.0, "swim"),
+    # --- at rest (feminine_model_moves.py author_rest), empty hands: standing
+    # easy, as someone waits - the weight on one leg and then the other, the
+    # free knee soft, the arms hanging loose with the fingers half curled, two
+    # slow breaths, a look off to the side and back, a blink. The main menu's
+    # idle, the wardrobe's close-up and anyone's idle with nothing in hand
+    ("rest", 90, True, "free", 0.0, "idle"),
 ]
 # the states played on the horse: rendered with it as a holdout, baked with it as a collider
 MOUNTED = ("ride", "ride_run")
