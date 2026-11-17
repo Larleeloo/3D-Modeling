@@ -565,6 +565,31 @@ def cut_shell(fr, name, keep, offset_mm, relax=6, subdiv=0):
     return bm
 
 
+def islands(me):
+    """The vertex indices of each connected piece of a mesh."""
+    nb = [[] for _ in me.vertices]
+    for e in me.edges:
+        a, b = e.vertices
+        nb[a].append(b)
+        nb[b].append(a)
+    seen = np.zeros(len(me.vertices), bool)
+    out = []
+    for s in range(len(me.vertices)):
+        if seen[s]:
+            continue
+        seen[s] = True
+        stack, isl = [s], []
+        while stack:
+            i = stack.pop()
+            isl.append(i)
+            for j in nb[i]:
+                if not seen[j]:
+                    seen[j] = True
+                    stack.append(j)
+        out.append(np.array(isl))
+    return out
+
+
 def shell_object(fr, coll, name, bm, mats, thickness_mm, mat_of=None, same_side=False):
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
@@ -579,16 +604,31 @@ def shell_object(fr, coll, name, bm, mats, thickness_mm, mat_of=None, same_side=
     W = fr.weights_at(P)
     if same_side:
         # a boot or a glove belongs to one limb: never let a vertex borrow the
-        # other side's bones (the feet stand close together at rest)
-        left = np.array([n.startswith("mixamorig:Left") for n in fr.wnames])
-        right = np.array([n.startswith("mixamorig:Right") for n in fr.wnames])
-        for i in range(len(P)):
-            mask = right if P[i, 0] > 0 else left
-            if W[i, ~mask].sum() > 0:
-                W[i, mask] = 0.0
-                if W[i].sum() <= 1e-6:
-                    # fall back to the dominant bone of this side's twin name
-                    pass
+        # other side's bones (the feet stand close together at rest). Which
+        # limb is the piece's (each connected piece's), by most of its weight -
+        # not by which side of the middle a vertex is: where the legs nearly
+        # touch (his do) a boot's inner side reaches over it, and its vertices
+        # left on the other leg's bones stretched the boot across both feet
+        names = list(fr.wnames)
+        left = np.array([n.startswith("mixamorig:Left") for n in names])
+        right = np.array([n.startswith("mixamorig:Right") for n in names])
+
+        def twin(n):
+            t = n.replace("Left", "Right") if n.startswith("mixamorig:Left") else n.replace("Right", "Left")
+            return names.index(t) if t in names else None
+
+        twins = [twin(n) if (left[j] or right[j]) else None for j, n in enumerate(names)]
+        for isl in islands(me):
+            other = right if W[isl][:, left].sum() >= W[isl][:, right].sum() else left
+            for i in isl:
+                if not W[i, other].any():
+                    continue
+                if W[i, ~other].sum() <= 1e-6:
+                    # nothing of its own limb: the twin bones of the other's
+                    for j in np.nonzero(other)[0]:
+                        if twins[j] is not None:
+                            W[i, twins[j]] += W[i, j]
+                W[i, other] = 0.0
     ob = new_object(fr, name, me, coll, W=W, names=fr.wnames)
     sol = ob.modifiers.new("Thickness", 'SOLIDIFY')
     sol.thickness = thickness_mm * MM

@@ -349,6 +349,14 @@ def setup_visibility(key):
                 ob.hide_viewport = False
             else:
                 ob.hide_viewport = not on
+    # the skin a garment covers is not held out against it
+    # (feminine_model_cover.py: a Mask modifier Cover_<object> per garment)
+    body = bpy.data.objects.get(BODY)
+    if body is not None:
+        cut = {f"Cover_{ob.name}" for ob in show} if body in hold and body not in show else set()
+        for m in body.modifiers:
+            if m.name.startswith("Cover_"):
+                m.show_render = m.show_viewport = m.name in cut
     return show, hold
 
 
