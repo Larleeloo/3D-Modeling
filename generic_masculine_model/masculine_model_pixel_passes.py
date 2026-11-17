@@ -967,7 +967,8 @@ def main():
                 pass
     os.makedirs(cache, exist_ok=True)
     tiled = None
-    if "packed" in argv and not closeup:
+    if "packed" in argv and (not closeup or "views" in opts):
+        # (the close-ups pack too when asked for several views: the wardrobe's, from all round)
         # the items that can share a render, all at once, state by state
         packs = {}
         for k in keys:
@@ -981,7 +982,7 @@ def main():
             for state in states:
                 todo = {}
                 for key in batch:
-                    if not S.SA.ST.renders(key, state):
+                    if not closeup and not S.SA.ST.renders(key, state):
                         continue
                     vs = [v for v in views
                           if not os.path.exists(os.path.join(cache, key, f"{state}_{v[0]}_{v[1]}.npz"))]
