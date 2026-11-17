@@ -1630,6 +1630,63 @@ def author_stance_jump(ctx, name, stance):
     return frames, stance_extras(name, N, slides)
 
 
+
+# ================================================================== at rest
+REST_EASY_ADDUCT = 75.5     # (his arms hang over broader lats than hers: nearer the body to look loose)
+
+
+def author_rest(ctx):
+    """Standing easy, empty hands (stance "free"): the weight on the left leg,
+    then over to the right and back - the hips going over the leg that bears
+    them and dropping on the other side, that knee soft, the shoulders tilting
+    against the hips; the arms hanging loose near the body, the fingers half
+    curled, swinging a little with the hips; two slow breaths; a look off to
+    the left and back, a smaller one to the right. Loops."""
+    N = ST.frames("rest")
+    H = N // 2
+    # (dx, dy, drop, yaw, roll, pitch): over the left leg, then the right
+    over_l = (0.022, 0.004, 0.003, 3.0, -3.2, 1.0)
+    over_r = (-0.022, 0.004, 0.003, -3.0, 3.2, 1.0)
+    # the free foot a little ahead and turned out, its knee soft
+    easy_r = (-0.004, -0.018, 6.0, 0.0, 0.0)
+    planted = (0.0, 0.0, 0.0, 0.0, 0.0)
+    arm = lambda phi, elbow, ad: (phi, elbow, ad, 0.0, 0.0)
+    k = {
+        "hips": [(0, over_l), (H - 12, over_l), (H, over_r), (N - 12, over_r)],
+        # the shoulders tilt against the hips (spine roll), the chest turns back a little
+        "spine": [(0, (0.6, -1.5, 2.6)), (H - 12, (0.6, -1.5, 2.6)), (H, (0.6, 1.5, -2.6)),
+                  (N - 12, (0.6, 1.5, -2.6))],
+        "neck": [(0, (-1.0, 0.0, -1.0)), (H, (-1.0, 0.0, 1.0))],
+        # a look off to the left and back, then a smaller one to the right
+        "head": [(0, (-1.5, 0.0, -1.0)), (10, (-1.5, 0.0, -1.0)), (20, (-2.5, 14.0, 1.0)), (30, (-2.0, 13.0, 1.0)),
+                 (40, (-1.5, 0.0, 0.0)), (H + 8, (-1.0, 0.0, 1.0)), (H + 18, (-0.5, -7.0, 0.0)),
+                 (H + 26, (-0.5, -6.0, 0.0)), (N - 6, (-1.5, 0.0, -1.0))],
+        "arm_l": [(0, arm(7.0, 9.0, REST_EASY_ADDUCT + 1.0)), (H - 12, arm(7.5, 9.0, REST_EASY_ADDUCT + 1.0)),
+                  (H, arm(9.0, 12.0, REST_EASY_ADDUCT - 1.0)), (N - 12, arm(8.5, 12.0, REST_EASY_ADDUCT - 1.0))],
+        "arm_r": [(0, arm(9.0, 12.0, REST_EASY_ADDUCT - 1.0)), (H - 12, arm(8.5, 12.0, REST_EASY_ADDUCT - 1.0)),
+                  (H, arm(7.0, 9.0, REST_EASY_ADDUCT + 1.0)), (N - 12, arm(7.5, 9.0, REST_EASY_ADDUCT + 1.0))],
+        "fist_l": [(0, 0.30), (H, 0.38)],
+        "fist_r": [(0, 0.38), (H, 0.30)],
+        # the feet stay where they stand (no foot slides): the right a little
+        # ahead and turned out; the hips going over one leg and off the other
+        # bend the free knee
+        "foot_l": planted,
+        "foot_r": easy_r,
+    }
+
+    def extra(P, f):
+        # two slow breaths: the chest lifts, the shoulders with it
+        b = math.sin(two * 2.0 * f / N - 0.5)
+        sp = P["spine"]
+        P["spine"] = (sp[0] - 0.9 * b, sp[1], sp[2])
+        for key in ("l", "r"):
+            a = P[f"arm_{key}"]
+            P[f"arm_{key}"] = (a[0], a[1], a[2] - 0.6 * b, a[3] + 0.9 * b, a[4])
+        h = P["hips"]
+        P["hips"] = (h[0], h[1], h[2] - 0.0012 * b, h[3], h[4], h[5])
+    return keyed(ctx, "rest", REST, k, extra)
+
+
 # ================================================================== the state table
 AUTHORS = {
     "axe_jump": lambda ctx: author_stance_jump(ctx, "axe_jump", "axe"),
@@ -1686,6 +1743,7 @@ AUTHORS = {
     "crossbow_crouch_fire": lambda ctx: author_crossbow_fire(ctx, "crossbow_crouch_fire", crouch=True),
     "crossbow_parry": author_crossbow_parry,
     "crossbow_block": author_crossbow_block,
+    "rest": author_rest,
 }
 
 
@@ -1837,6 +1895,14 @@ FACE = {"crouch_idle": face_crouch, "crouch_walk": face_crouch, "crouch_walk_fas
         "crossbow_fire": face_aim, "crossbow_crouch_fire": face_aim,
         "crossbow_parry": face_guard, "crossbow_block": face_guard,
         "axe_jump": face_jump, "bow_jump": face_jump, "crossbow_jump": face_jump}
+def face_rest(f, N):
+    i = (f - 1) % N
+    blink = 1.0 if i in (33, 34, 71, 72) else 0.5 if i in (32, 35, 70, 73) else 0.0
+    return [("Smile", 0.08), ("Blink", blink)]
+
+
+FACE["rest"] = face_rest
+
 for _n in ST.NEW:
     if _n not in FACE:
         FACE[_n] = face_crouch if "crouch" in _n else face_ready

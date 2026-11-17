@@ -924,10 +924,14 @@ def main():
             views = list(C.CLOSEUP["views"])
         keys = [k for k in keys if k in C.closeup_items(S.ITEMS)]
         # what masculine_model_pixel_art.py needs to know of them
+        # (asked for other states or views - the wardrobe's close-up of the
+        # sprites' "rest", from all round - it says those, so they are drawn)
+        clips = {c[0]: c[1] for c in S.SA.CLIPS}
+        if "states" in opts:
+            clips = {st: clips[st] if st in clips else S.SA.STATE[st]["frames"] for st in states}
         with open(os.path.join(cache, "framing.json"), "w") as fh:
             json.dump({"frameWorldSize": C.CLOSEUP["frame"], "pivotHeight": C.CLOSEUP["pivot"],
-                       "views": [list(v) for v in C.CLOSEUP["views"]],
-                       "clips": {c[0]: c[1] for c in S.SA.CLIPS}}, fh, indent=1)
+                       "views": [list(v) for v in views], "clips": clips}, fh, indent=1)
     sc = bpy.context.scene
     setup(sc, int(opts.get("threads", 2)))
     rig = S.Rig(sc)
