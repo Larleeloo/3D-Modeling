@@ -1840,7 +1840,10 @@ def build_pleated_skirt(fr, coll, mats, lm):
         if lo.t_of(f.calc_center_median()) < 0.07:
             f.material_index = 1
     b = Build(fr, "PleatedSkirt")
-    b.add(sk, skirt_weights(fr, sk, lo, 0.9))
+    # wholly with the thighs from half way down, and each thigh's half to
+    # near the middle: a lifted knee carries the skirt's front with it
+    # instead of coming out through it
+    b.add(sk, skirt_weights(fr, sk, lo, 1.0, split=0.025))
     return b.build(coll, [mats["skirt"], mats["skirt_band"]], 1.6)
 
 

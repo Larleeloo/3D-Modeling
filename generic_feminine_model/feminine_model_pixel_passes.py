@@ -723,6 +723,17 @@ def collections_of(key):
     return frozenset(out)
 
 
+def covers_of(key):
+    """The masks the body's skin is cut with while the item renders (its
+    garments' Cover_<object>, feminine_model_cover.py): one body is evaluated
+    for a packed render, so items share one only with those cut alike."""
+    body = bpy.data.objects.get(S.BODY)
+    if body is None:
+        return frozenset()
+    return frozenset(m.name for m in body.modifiers
+                     if m.name in {f"Cover_{n}" for n in S.ITEMS[key]["objects"]})
+
+
 def packable(key):
     """Whether an item can share a packed render: not a hair style or a
     makeup look itself (their collections drive their own shading) - those
@@ -961,7 +972,7 @@ def main():
         packs = {}
         for k in keys:
             if packable(k):
-                packs.setdefault(collections_of(k), []).append(k)
+                packs.setdefault((collections_of(k), covers_of(k)), []).append(k)
         keys = [k for k in keys if not packable(k)]
         for batch in packs.values():
             sc.cycles.transparent_max_bounces = 64      # (through the masked copies beside a box)
