@@ -1149,6 +1149,50 @@ The saddle the game's player carries is a turning item of its own
 (`items/item_spin_sprites.py`, `saddle`: the same tack, drawn off the horse;
 its blanket recoloured in the game).
 
+### At rest, and the wardrobe's close-ups (step 24)
+
+`rest` (90 frames) is standing easy with empty hands - the main menu's
+stance, the portrait's, and the stance of folk with nothing in their hands:
+the weight on the left leg, then over to the right and back (the hips going
+over the leg that bears them, the free knee soft, the shoulders tilting
+against the hips), the arms hanging loose near the body with the fingers
+half curled, two slow breaths, a look off to the left and a smaller one to
+the right. It loops. `author_rest` in `feminine_model_moves.py` keys it (the
+masculine rig the same, from `masculine_model_moves.py`), with cloth caches
+of its own (`cloth_cache/*_rest.pc2`). Every item of both bodies has its
+sheets (`rest_*.png`); the game falls back to `idle` where one is missing.
+
+```bash
+$T/run_in_blender.sh $B feminine_model_moves /tmp/rest.log $PWD/$B states=rest
+WORK=$HOME/pixel_work $T/restart.sh states=rest                  # the cloth, then the pixel art
+```
+
+A packed render of six items at rest reached about 7.5 GB, so the scheduler
+ran one body at a time with `rgroup=3` (`run_in_blender.sh` ends with
+`exit 0` even when the kernel kills Blender for memory: the scheduler only
+sees the passes missing and renders them again).
+
+**The wardrobe's close-up** is the cutscene framing (step 15) of the rest,
+from all eight sides, so the game's mirror can be turned round her face and
+shoulders. Every close-up item but the gloves and wrists (below the frame at
+rest), each 45 frames - every other frame of the rest (`step=2`), played at
+half the rate in the game:
+
+```bash
+$T/run_in_blender.sh $B feminine_model_pixel_passes /tmp/cu.log /tmp/cu_cache closeup packed \
+    states=rest views=side:s,side:se,side:e,side:ne,side:n,side:nw,side:w,side:sw step=2 items=body,hair
+python feminine_model_pixel_art.py /tmp/cu_cache /path/to/Larsons-Game/assets/wardrobe_closeups \
+    sizes=128 palette=pixel_palette.json items=hair      # a slot at a time: all at once runs out of memory
+```
+
+`packed` close-ups (when `views=` names several) share renders like the game
+sprites, about half the time of one at a time; the hair and makeup, which
+cannot share, are tiled in one row (`ONE_ROW`), as the rest of the body under
+a close frame would otherwise reach down into the cell below it. The
+masculine close-ups go to `assets/wardrobe_closeups_masculine/`; the game's
+`tools/sprites/make_khorigale.py --closeups` draws the Khorigale's horns on
+them.
+
 ## The treasure chest (`items/ornate_treasure_chest/`)
 
 An ornate treasure chest for Larson's Game, at the character's scale (1.1 m
