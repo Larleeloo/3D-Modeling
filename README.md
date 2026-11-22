@@ -504,7 +504,10 @@ belongs in a folder of its own, not in the game's `assets/sprites`.
   it). An item can be cut against
   another item of a slot than its first (`holdouts` in `ITEMS`: the beanie is
   cut against the long beanie hair, not the long waves), and the laced shirt
-  and dress, which are never worn under the flannel, only against the body. The caps over the face's cuts
+  and dress, which are never worn under the flannel, only against the body - as
+  are the necklaces, which the game draws over any shirt: the gold pendant, cut
+  against the flannel that covers its chain and drop, used to come out empty
+  in every sheet and close-up. The caps over the face's cuts
   do not hold out the ears, nose, eyes and mouth that fill those cuts.
 * **Lighting** is fixed to the camera, so every direction is lit alike: from the
   side and at 45 degrees a key from the upper left, a fill from the right, a rim
