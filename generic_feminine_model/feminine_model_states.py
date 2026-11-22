@@ -225,6 +225,13 @@ TABLE = [
     # slow breaths, a look off to the side and back, a blink. The main menu's
     # idle, the wardrobe's close-up and anyone's idle with nothing in hand
     ("rest", 90, True, "free", 0.0, "idle"),
+    # --- in the air (feminine_model_air.py), played in every stance with whatever is
+    # in her hands (after the rest, so no other state moves on the timeline): the
+    # double jump - a tucked front flip off nothing, ending in the fall's first
+    # pose - and the fall, a loop, the legs treading the air and the arms out
+    # wide; in place, the game carrying the body up and down
+    ("double_jump", 20, False, "all", 0.0, "jump"),
+    ("fall", 20, True, "all", 0.0, "jump"),
 ]
 # the states played on the horse: rendered with it as a holdout, baked with it as a collider
 MOUNTED = ("ride", "ride_run")

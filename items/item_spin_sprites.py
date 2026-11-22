@@ -114,7 +114,7 @@ ITEMS = {
     # the wearables' pickups (built below: PICKUPS), which the game colours
     "wearable_hanger": dict(src="pickup", length=0.55, pose="upright", rotate=(0, 0, 0), lie="x"),
     "armour_shield": dict(src="pickup", length=0.60, pose="upright", rotate=(0, 0, 0), lie="x"),
-    "dye_bottle": dict(src="pickup", length=0.32, pose="upright", rotate=(0, 0, 0)),
+    "dye_bottle": dict(src="pickup", length=0.26, pose="upright", rotate=(0, 0, 0)),
     # the foraged pickings' (built below too), which the game paints for each kind
     "forage_berries": dict(src="pickup", length=0.20, pose="upright", rotate=(0, 0, 0)),
     "forage_sprig": dict(src="pickup", length=0.22, pose="upright", rotate=(0, 0, 0)),
@@ -145,9 +145,9 @@ ITEMS = {
     "supply_scroll": dict(src="pickup", length=0.22, pose="upright", rotate=(0, 0, 0), lie="x"),
     "supply_coins": dict(src="pickup", length=0.04, pose="level", rotate=(0, 0, 0)),
     # what is crafted, brewed, fished and found (built below too), which the game paints for each kind:
-    # a potion's round flask (its liquid), a door's key (its metal), an egg (its shell and speckles), a
+    # a potion's round flask, open and frothing (its brew), a door's key (its metal), an egg (its shell and speckles), a
     # crystal ball on its brass stand, a drinking horn, a fishing rod, a fish, a backpack
-    "craft_potion": dict(src="pickup", length=0.24, pose="upright", rotate=(0, 0, 0)),
+    "craft_potion": dict(src="pickup", length=0.40, pose="upright", rotate=(0, 0, 0)),
     "craft_key": dict(src="pickup", length=0.22, pose="upright", rotate=(0, 0, 0), lie="x"),
     "craft_egg": dict(src="pickup", length=0.20, pose="upright", rotate=(0, 0, 0)),
     "craft_orb": dict(src="pickup", length=0.24, pose="upright", rotate=(0, 0, 0)),
@@ -1082,21 +1082,44 @@ def _along_y(verts, at=(0.0, 0.0, 0.0)):
 
 
 def _build_potion(spec):
-    """A potion: a round-bellied flask full to its shoulder, a glass neck with a lip and a cork."""
-    R = 0.062
-    body = [(max(R * math.cos(a), 0.0002), 0.066 + R * math.sin(a)) for a in np.linspace(-math.pi / 2, 1.18, 15)]
-    body += [(0.02, 0.135), (0.019, 0.175), (0.027, 0.181), (0.027, 0.189), (0.017, 0.192)]
-    level = 0.088
+    """A potion, bubbling: a round-bellied flask full to its brim, open - no
+    cork - its brew frothing up out of its mouth and bubbles rising off it;
+    glass rings at its foot, its shoulder and its lip, and a brass collar
+    round its neck. Nothing like a dye's flat, corked bottle: bigger, round,
+    and all colour (the game's - "liquid" - glowing and bubbling over it)."""
     parts = []
-    lo = [p for p in body if p[1] <= level] + [(0.0585, level), (0.0002, level)]
-    hi = [(0.059, level)] + [p for p in body if p[1] > level]
-    for prof, mat in ((lo, "liquid"), (hi, "glass")):
+    R, cz = 0.07, 0.076
+    # the belly and the neck, all brew: a sphere sat on a little flat foot, then the neck to the brim
+    belly = [(max(R * math.cos(a), 0.0002), cz + R * math.sin(a)) for a in np.linspace(-1.36, 1.24, 17)]
+    belly[0] = (0.0002, belly[0][1])
+    neck = [(0.0215, 0.150), (0.020, 0.175), (0.0205, 0.200), (0.0002, 0.2005)]
+    v, f = _lathe(belly + neck, 32)
+    parts.append((v, f, "liquid"))
+    # the glass: a ring at the foot, one at the shoulder, the lip at the brim
+    for prof in ([(0.0002, 0.0045), (0.026, 0.0045), (0.031, 0.0085), (0.027, 0.013), (0.0002, 0.013)],
+                 [(0.024, 0.141), (0.034, 0.143), (0.031, 0.150), (0.0225, 0.152)],
+                 [(0.0215, 0.193), (0.0275, 0.195), (0.0285, 0.203), (0.024, 0.207), (0.020, 0.205)]):
         v, f = _lathe(prof, 28)
-        parts.append((v, f, mat))
-    v, f = _lathe([(0.0002, 0.186), (0.0175, 0.186), (0.02, 0.214), (0.0165, 0.226), (0.0002, 0.227)], 20)
-    parts.append((v, f, "cork"))
-    colours = {"liquid": (0.60, 0.02, 0.02), "glass": (0.62, 0.78, 0.86), "cork": (0.45, 0.25, 0.10)}
-    return _fit(_object("Potion", parts, colours, smooth=("liquid", "glass", "cork")), spec)
+        parts.append((v, f, "glass"))
+    # the brass collar round the neck, with a little lug at the front
+    v, f = _lathe([(0.0212, 0.164), (0.0255, 0.165), (0.0262, 0.178), (0.0212, 0.179)], 24)
+    parts.append((v, f, "brass"))
+    v, f = _ball((0.0, -0.026, 0.1715), 0.0055, 10)
+    parts.append((v, f, "brass"))
+    # the froth over the brim: a crown of bubbles, and bubbles rising off it
+    for k in range(8):
+        a = 2 * math.pi * k / 8 + 0.3
+        rr = 0.0125 + 0.0025 * (k % 2)
+        v, f = _ball((0.016 * math.cos(a), 0.016 * math.sin(a), 0.209 + 0.004 * (k % 3)), rr, 12)
+        parts.append((v, f, "liquid"))
+    v, f = _ball((0.002, -0.002, 0.224), 0.0145, 12)
+    parts.append((v, f, "liquid"))
+    for (x, y, z, r) in ((0.015, -0.006, 0.252, 0.0105), (-0.012, 0.007, 0.274, 0.008),
+                         (0.007, 0.002, 0.294, 0.006)):
+        v, f = _ball((x, y, z), r, 10)
+        parts.append((v, f, "liquid"))
+    colours = {"liquid": (0.60, 0.02, 0.02), "glass": (0.62, 0.78, 0.86), "brass": (0.80, 0.56, 0.14)}
+    return _fit(_object("Potion", parts, colours, smooth=("liquid", "glass", "brass")), spec)
 
 
 def _build_key(spec):
@@ -1709,6 +1732,13 @@ def _bottle_parts(L, C, h, x, y, z):
     return np.select([liquid, cork], [0, 2], 1)
 
 
+def _potion_parts(L, C, h, x, y, z):
+    # the red brew and its froth (the game's), the pale glass, the brass collar
+    liquid = (C > 0.12) & ((h < 50) | (h > 300))
+    brass = (C > 0.04) & ~liquid & (h >= 50) & (h < 130)
+    return np.select([liquid, brass], [0, 2], 1)
+
+
 def _key_parts(L, C, h, x, y, z):
     # the gold of the key (the game's), the red stone in its bow
     return np.where((C > 0.1) & ((h < 50) | (h > 300)), 1, 0)
@@ -1794,7 +1824,7 @@ PARTS = {
     "supply_scroll": (["ribbon", "paper"], _scroll_parts, [1, 1]),
     "supply_coins": (["gold"], _one_part, [2]),
     # the part the game paints for each thing crafted, brewed, fished or found
-    "craft_potion": (["liquid", "glass", "cork"], _bottle_parts, [1, 1, 1]),
+    "craft_potion": (["liquid", "glass", "brass"], _potion_parts, [2, 1, 1]),
     "craft_key": (["metal", "gem"], _key_parts, [2, 1]),
     "craft_egg": (["shell", "spots"], _egg_parts, [2, 1]),
     "craft_orb": (["crystal", "metal"], _orb_parts, [2, 1]),
