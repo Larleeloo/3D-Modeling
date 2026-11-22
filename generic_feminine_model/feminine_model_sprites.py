@@ -252,12 +252,13 @@ HOLDOUT_ITEM = {"shirt/laced_dress": ["body"], "shirt/laced_shirt": ["body"],
                 "hat/iron_helmet": ["body"] + FACE_SLOTS, "hat/steel_helmet": ["body"] + FACE_SLOTS}
 # ... and so are the outfits' hats; their coats and robes are garments like
 # the laced dress, and the gorget, the amulet and the scarf are worn over
-# the shirt (cut against the body alone)
+# the shirt (cut against the body alone) - as is the gold pendant: cut
+# against the flannel shirt, which covers it, it came out empty
 HOLDOUT_ITEM.update({k: ["body"] + FACE_SLOTS for k in ITEMS if k.startswith("hat/")
                      and k not in ("hat/straw_sun_hat", "hat/beanie")})
 HOLDOUT_ITEM.update({k: ["body"] for k in ("shirt/gambeson", "shirt/waistcoat", "shirt/robe",
                                          "shirt/frock_coat", "necklace/gorget", "necklace/choker",
-                                         "necklace/amulet", "necklace/scarf")})
+                                         "necklace/amulet", "necklace/scarf", "necklace/gold_pendant")})
 # the caps that close the face's cuts must not hide the parts that fill them
 NOT_HOLDOUT_FOR = {"Body_Caps": set(FACE_SLOTS) - {"earrings"}}
 CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"}
