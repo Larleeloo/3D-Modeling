@@ -116,6 +116,7 @@ def main(argv):
     import buildings
     try:
         import city  # noqa: F401  (the city's buildings, registered beside the others)
+        import gathering  # noqa: F401
     except ImportError:
         pass
     from PIL import Image, ImageDraw
