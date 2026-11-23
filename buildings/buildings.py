@@ -4353,6 +4353,30 @@ for _n in range(len(BARRICADE_BOARDS) + 1):
     _barricade_stage(_n)
 
 
+@register
+class Ladder(Furniture):
+    """A wooden ladder: two rails and their rungs, pegged through. What a ladder placed in a level is drawn as -
+    the game stretches it to the height it climbs (up a rock face, a ledge, a wall)."""
+    key, label = "ladder", "Ladder"
+    mesh_only = True
+    shelf = "hidden"
+
+    def build(self):
+        self.part("rails", "Rails", "#7a5030", "timber")
+        self.part("rungs", "Rungs", "#9a6a3a", "boards")
+        self.part("pegs", "Pegs", "#5a3a22", "timber")
+        W, H, n = 0.56, 3.0, 10
+        for x in (-W / 2, W / 2):
+            self.add("rails", cbox(x, 0, H / 2, 0.075, 0.06, H))
+            self.add("rails", cbox(x, 0, H + 0.035, 0.06, 0.05, 0.07))              # the rail's rounded top
+        for i in range(n):
+            z = 0.26 + i * (H - 0.5) / (n - 1)
+            self.add("rungs", cbox(0, 0, z, W, 0.05, 0.05))
+            for x in (-W / 2, W / 2):
+                self.add("pegs", cbox(x, -0.032, z, 0.03, 0.012, 0.03))               # pegged through the rail
+        self.footprint = []                                                         # (climbed, not walked into)
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
