@@ -478,7 +478,34 @@ def write_sheet(frames, path, palette):
     im.save(path, transparency=bytes([0] + [255] * len(cols_used)), optimize=True)
 
 
+# What felling each tree with an axe takes and leaves (Larsons-Game world/Felling.java): the
+# blows a Basic axe needs, its loot pool (world/Drops: "item xMIN-MAX CHANCE%"), the seconds
+# its stump takes to grow back (0: never), and a stump sprite of its own (None: the foot of its
+# own picture, cut). The game's Creative Mode can set any one tree's otherwise.
+FELL = {
+    "oak_tree": (5, "timber x2-4"),
+    "autumn_tree": (5, "timber x2-4"),
+    "willow_tree": (5, "timber x2-4"),
+    "acacia_tree": (5, "timber x2-4"),
+    "birch_tree": (4, "timber x2-3"),
+    "tall_birch": (6, "timber x3-5"),
+    "pine_tree": (5, "timber x2-4, resin 30%"),
+    "snowy_pine": (5, "timber x2-4, resin 30%"),
+    "tall_pine": (8, "timber x4-6, resin x1-2 40%"),
+    "jungle_tree": (6, "timber x3-5"),
+    "palm_tree": (4, "timber x1-3"),
+    "dead_tree": (3, "timber x1-2"),
+    "great_oak": (12, "timber x6-9"),
+    "crystal_tree": (8, "raw_crystal x1-3, crystal_dust 15%"),
+}
+FELL_REGROW = 600
+
+
 def write_profile(folder, **fields):
+    name = os.path.basename(os.path.normpath(folder))
+    if fields.get("kind") == "tree" and "fell" not in fields and name in FELL:
+        chops, drops = FELL[name]
+        fields["fell"] = {"chops": chops, "drops": drops, "regrow": FELL_REGROW}
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "profile.json"), "w") as fh:
         json.dump(fields, fh, indent=1)
