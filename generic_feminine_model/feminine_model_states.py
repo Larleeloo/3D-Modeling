@@ -232,6 +232,12 @@ TABLE = [
     # wide; in place, the game carrying the body up and down
     ("double_jump", 20, False, "all", 0.0, "jump"),
     ("fall", 20, True, "all", 0.0, "jump"),
+    # --- felling a tree (feminine_model_chop.py), with the battle axe (after the air, so
+    # no other state moves on the timeline): a woodcutter's blow into a standing trunk
+    # straight ahead of her, nearly level at hip height - the axe drawn back over the
+    # right shoulder, swung across, a beat with the bit in the wood, wrenched free and
+    # back to the ready. The game plays it once a blow, again while the key is held
+    ("axe_chop", 28, False, "axe", 0.0, "axe_attack"),
 ]
 # the states played on the horse: rendered with it as a holdout, baked with it as a collider
 MOUNTED = ("ride", "ride_run")
