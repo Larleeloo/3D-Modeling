@@ -145,6 +145,19 @@ ITEMS.update({
     "carry_right/wand": dict(objects=["Wand"]),
     "carry_right/mace": dict(objects=["Mace"]),
     "carry_right/dagger": dict(objects=["Dagger"]),
+    # the shields (masculine_model_shields.py): eleven more held where the round
+    # shield is, drawn in its states
+    "carry_left/buckler": dict(objects=["Buckler"]),
+    "carry_left/wicker_shield": dict(objects=["WickerShield"]),
+    "carry_left/targe": dict(objects=["Targe"]),
+    "carry_left/heater_shield": dict(objects=["HeaterShield"]),
+    "carry_left/kite_shield": dict(objects=["KiteShield"]),
+    "carry_left/spiked_shield": dict(objects=["SpikedShield"]),
+    "carry_left/tower_shield": dict(objects=["TowerShield"]),
+    "carry_left/gear_shield": dict(objects=["GearShield"]),
+    "carry_left/lantern_shield": dict(objects=["LanternShield"]),
+    "carry_left/crystal_aegis": dict(objects=["CrystalAegis"]),
+    "carry_left/mirror_shield": dict(objects=["MirrorShield"]),
     # the armour (masculine_model_armor.py): two slots of mail, two of plate, and
     # gauntlets and helmets in the gloves' and the hats' slots
     "chainmail/chainmail_shirt": dict(objects=["ChainmailShirt"]),
@@ -257,6 +270,12 @@ HOLDOUT_ITEM.update({k: ["body"] + FACE_SLOTS for k in ITEMS if k.startswith("ha
 HOLDOUT_ITEM.update({k: ["body"] for k in ("shirt/gambeson", "shirt/waistcoat", "shirt/robe",
                                          "shirt/frock_coat", "necklace/gorget", "necklace/choker",
                                          "necklace/amulet", "necklace/scarf", "necklace/gold_pendant")})
+# the one-handed weapons held with a shield (the sword stance's states:
+# feminine_model_states.renders) are cut against it as the sword is - rendered
+# with SHIELD_HAND=1 set, and only in those states
+if os.environ.get("SHIELD_HAND"):
+    for _k in ("carry_right/wand", "carry_right/mace", "carry_right/dagger"):
+        HOLDOUT_ITEM.pop(_k, None)
 # the caps that close the face's cuts must not hide the parts that fill them
 NOT_HOLDOUT_FOR = {"Body_Caps": set(FACE_SLOTS) - {"earrings"}}
 CLOTH = {"Pants_ClothSim", "Shirt_ClothSim", "LacedShirt", "LacedDress", "Cape"}
