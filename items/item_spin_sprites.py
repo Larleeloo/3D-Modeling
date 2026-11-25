@@ -73,6 +73,10 @@ pork, mutton, bear), hunt_drumstick (game, fowl), hunt_hide (a hide or
 pelt, rolled and tied), hunt_feather, hunt_antler and hunt_wool.
 
     python item_spin_sprites.py passes /tmp/spin_cache items=wearable_hanger,armour_shield,dye_bottle
+
+The twelve shields lie in the world as themselves, in their own colours
+(SHIELD_KEYS): the round shield and generic_feminine_model/shield_shapes.py's
+eleven, at their sizes on the character.
 """
 
 import json
@@ -1287,6 +1291,123 @@ def _build_backpack(spec):
     return _fit(_object("Backpack", parts, colours, smooth=("cloth", "strap")), spec)
 
 
+# ------------------------------------------------------------------ the shields' pickups
+#
+# Each shield lies in the world as itself (Larsons-Game's world/Shields), in
+# its own colours, not as the armour's heater shield: the eleven of
+# generic_feminine_model/shield_shapes.py, as the characters carry them, and
+# the round shield (feminine_model_wardrobe.build_shield: oak planks, an iron
+# rim, boss and two bands). Upright, their tops up and their faces to the
+# front; from above, lying on their backs.
+
+SHIELD_UNIT = 0.22         # shield_shapes' unit: the round shield's radius, 22 cm
+ROUND_SHIELD = [("Shield_Wood", (0.36, 0.20, 0.09), 0.6, {}), ("Shield_Iron", (0.32, 0.32, 0.33), 0.38,
+                                                                dict(metal=1.0))]
+
+
+def _shield_shapes():
+    sys.path.insert(0, os.path.join(HERE, "..", "generic_feminine_model"))
+    import shield_shapes as SS
+    return SS
+
+
+def _round_shield_parts():
+    """The round shield in shield_shapes' frame (u up, v across, w out of
+    its face; its radius 1): a gently domed disc of planks with a flat back,
+    an iron rim round it, an iron boss and two iron bands across."""
+    n, rings = 48, 8
+    v, f = [], []
+    for k in range(rings + 1):
+        r = k / rings
+        w = 0.055 * (1 - r ** 2)
+        for i in range(n):
+            a = 2 * math.pi * i / n
+            v.append((r * math.cos(a), r * math.sin(a), w))
+    for k in range(rings):
+        for i in range(n):
+            j = (i + 1) % n
+            f.append((k * n + i, k * n + j, (k + 1) * n + j, (k + 1) * n + i))
+    b0 = len(v)
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        v.append((math.cos(a), math.sin(a), -0.03))
+    v.append((0.0, 0.0, -0.03))
+    cb = len(v) - 1
+    for i in range(n):
+        j = (i + 1) % n
+        f.append((rings * n + i, b0 + i, b0 + j, rings * n + j))
+        f.append((b0 + j, b0 + i, cb))
+    parts = [(v, f, "Shield_Wood", False)]
+    # the rim: a ring round the edge, a little proud of the face
+    rv, rf = [], []
+    tube, m = 0.035, 8
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        for k in range(m):
+            t = 2 * math.pi * k / m
+            r = 1.0 + tube * math.cos(t)
+            rv.append((r * math.cos(a), r * math.sin(a), 0.005 + tube * math.sin(t)))
+    for i in range(n):
+        for k in range(m):
+            i2, k2 = (i + 1) % n, (k + 1) % m
+            rf.append((i * m + k, i2 * m + k, i2 * m + k2, i * m + k2))
+    parts.append((rv, rf, "Shield_Iron", False))
+    # the boss: a dome out of the middle of the face
+    prof = [(0.18, 0.04), (0.17, 0.09), (0.13, 0.14), (0.07, 0.17), (0.0005, 0.18)]
+    bv, bf = _lathe(prof, 24)
+    parts.append(([(x, y, z) for x, y, z in bv], bf, "Shield_Iron", False))
+    # two iron bands across the planks
+    for u in (-0.32, 0.32):
+        half = math.sqrt(1 - u * u) * 0.98
+        w = 0.055 * (1 - u * u) + 0.008
+        hv, hf = _box((u, 0.0, w), (0.07, 2 * half, 0.016))
+        parts.append((hv, hf, "Shield_Iron", True))
+    return parts
+
+
+def _shield_builder(key):
+    """A builder for shield `key`'s pickup: its parts in their flat colours,
+    stood up (u up, its face to -y), centred and scaled to its length."""
+    def build(spec):
+        if key == "round_shield":
+            parts, mats = _round_shield_parts(), ROUND_SHIELD
+        else:
+            SS = _shield_shapes()
+            parts, mats = SS.build(key), SS.MATERIALS[key]
+        out, smooth = [], set()
+        for vs, fs, m, flat in parts:
+            # (x across - turned so the frame stays right-handed - y out of the face to the front, z up)
+            out.append(([(-vv, -w, u) for (u, vv, w) in vs], fs, m))
+            if not flat:
+                smooth.add(m)
+        colours = {name: colour for name, colour, _r, _o in mats}
+        return _fit(_object(key, out, colours, smooth=tuple(smooth)), spec)
+    return build
+
+
+def _shield_rule(key):
+    """Which material each pixel is: the one whose flat colour is nearest its own."""
+    mats = ROUND_SHIELD if key == "round_shield" else _shield_shapes().MATERIALS[key]
+
+    def rule(L, C, h, x, y, z):
+        ref = _pa().lin_to_oklab(np.array([c for _n, c, _r, _o in mats], float))
+        hr = np.radians(h)
+        lab = np.stack([L, C * np.cos(hr), C * np.sin(hr)], -1)
+        return ((lab[..., None, :] - ref) ** 2).sum(-1).argmin(-1)
+    return rule
+
+
+def _shield_length(key):
+    if key == "round_shield":
+        return 2 * SHIELD_UNIT
+    lo, hi = _shield_shapes().extent(key)[:2]
+    return round((hi - lo) * SHIELD_UNIT, 3)
+
+
+SHIELD_KEYS = ["round_shield", "buckler", "wicker_shield", "targe", "heater_shield", "kite_shield", "spiked_shield",
+               "tower_shield", "gear_shield", "lantern_shield", "crystal_aegis", "mirror_shield"]
+
+
 PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dye_bottle": _build_bottle,
            "forage_berries": _build_berries, "forage_sprig": _build_sprig, "forage_fruit": _build_fruit,
            "forage_bloom": _build_bloom, "saddle": _build_saddle,
@@ -1298,6 +1419,9 @@ PICKUPS = {"wearable_hanger": _build_hanger, "armour_shield": _build_shield, "dy
            "craft_potion": _build_potion, "craft_key": _build_key, "craft_egg": _build_egg,
            "craft_orb": _build_orb, "craft_horn": _build_horn, "craft_rod": _build_rod,
            "craft_fish": _build_fish, "craft_backpack": _build_backpack}
+for _k in SHIELD_KEYS:
+    ITEMS[_k] = dict(src="pickup", length=_shield_length(_k), pose="upright", rotate=(0, 0, 0), lie="x")
+    PICKUPS[_k] = _shield_builder(_k)
 
 
 def _box(c, size):
@@ -1833,8 +1957,15 @@ PARTS = {
     "craft_fish": (["body", "fins", "eye"], _fish_parts, [2, 1, 1]),
     "craft_backpack": (["leather", "cloth", "metal", "strap"], _backpack_parts, [2, 1, 1, 1]),
 }
+for _k in SHIELD_KEYS:
+    _mats = ROUND_SHIELD if _k == "round_shield" else _shield_shapes().MATERIALS[_k]
+    PARTS[_k] = ([n.lower() for n, _c, _r, _o in _mats], _shield_rule(_k), [1] * len(_mats))
 SHINY = {"blade", "fittings", "glass", "liquid", "fruit", "petals", "heart", "iron", "metal", "crystal", "gold",
          "gem", "shell", "body"}  # metal, crystal and glass: the parts with a glint
+for _k in SHIELD_KEYS:
+    for _n, _c, _r, _o in (ROUND_SHIELD if _k == "round_shield" else _shield_shapes().MATERIALS[_k]):
+        if _o.get("metal") or _o.get("emission") or _o.get("coat", 0) >= 1:
+            SHINY.add(_n.lower())
 GLINT = 0.9                        # how square to the light a shiny pixel faces for its glint
 LIGHT_ABOVE, SHADOW_BELOW = 0.62, -0.05  # a face turned to the viewer stays mid; turned to the light, light
 SAME_TONE = 0.045                  # shades of a part closer than this (OKLab) are one

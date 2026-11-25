@@ -232,6 +232,12 @@ TABLE = [
     # wide; in place, the game carrying the body up and down
     ("double_jump", 20, False, "all", 0.0, "jump"),
     ("fall", 20, True, "all", 0.0, "jump"),
+    # --- felling a tree (feminine_model_chop.py), with the battle axe (after the air, so
+    # no other state moves on the timeline): a woodcutter's blow into a standing trunk
+    # straight ahead of her, nearly level at hip height - the axe drawn back over the
+    # right shoulder, swung across, a beat with the bit in the wood, wrenched free and
+    # back to the ready. The game plays it once a blow, again while the key is held
+    ("axe_chop", 28, False, "axe", 0.0, "axe_attack"),
 ]
 # the states played on the horse: rendered with it as a holdout, baked with it as a collider
 MOUNTED = ("ride", "ride_run")
@@ -328,7 +334,8 @@ def renders(key, state):
     """Whether item `key` (slot/item) is drawn in `state`: whatever is worn in
     every state; a carried item only in its stance's states - a stance's weapon
     in that stance's, the wardrobe's own (the sword, the shield) in the sword
-    stance's, and in the sword alone's but for the shields - every carried
+    stance's, and in the sword alone's but for the shields; the one-handed
+    weapons in their own stances' and the sword stance's - every carried
     item in the dodges' (played with whatever is in the hands), and nothing
     carried in the free states'."""
     slot, item = key.split("/", 1)
@@ -340,4 +347,9 @@ def renders(key, state):
     own = next((s for s, m in STANCE_ITEMS.items() if m.get(slot) == item), None)
     if own is None and stance == "blade":
         return not item.endswith("shield")
+    # the one-handed weapons are also held with a shield: in the sword
+    # stance's states, in the sword's place (rendered cut against the round
+    # shield: SHIELD_HAND, feminine_model_sprites.py)
+    if own in ONE_HANDED and stance == "sword":
+        return True
     return stance == (own or "sword")

@@ -110,6 +110,19 @@ CHANNEL = {
     "Bracer_Leather": (FIXED, 0), "Bracer_Lace": (FIXED, 1),
     "Pack_Leather": (FIXED, 0), "Pack_Bedroll": (FIXED, 1),
     "Wing_Brass": (FIXED, 0), "Wing_Copper": (FIXED, 1),
+    # the shields (feminine_model_shields.py, shield_shapes.py): the face 0, the rim
+    # 1, the boss or the charge 2, the wooden back 3 (as the Tailor tints them)
+    "Buckler_Steel": (FIXED, 0), "Buckler_Brass": (FIXED, 1),
+    "Wicker_Weave": (FIXED, 0), "Wicker_Rim": (FIXED, 1), "Wicker_Boss": (FIXED, 2),
+    "Targe_Leather": (FIXED, 0), "Targe_Rim": (FIXED, 1), "Targe_Stud": (FIXED, 2),
+    "Heater_Paint": (FIXED, 0), "Heater_Rim": (FIXED, 1), "Heater_Charge": (FIXED, 2), "Heater_Wood": (FIXED, 3),
+    "Kite_Paint": (FIXED, 0), "Kite_Rim": (FIXED, 1), "Kite_Cross": (FIXED, 2), "Kite_Wood": (FIXED, 3),
+    "Spiked_Wood": (FIXED, 0), "Spiked_Iron": (FIXED, 1),
+    "Tower_Paint": (FIXED, 0), "Tower_Brass": (FIXED, 1), "Tower_Wood": (FIXED, 3),
+    "GearShield_Brass": (FIXED, 0), "GearShield_Copper": (FIXED, 1), "GearShield_Steel": (FIXED, 2),
+    "Lantern_Steel": (FIXED, 0), "Lantern_Brass": (FIXED, 1), "Lantern_Glass": (FIXED, 2),
+    "Aegis_Crystal": (FIXED, 0), "Aegis_Silver": (FIXED, 1),
+    "Mirror_Silver": (FIXED, 0), "Mirror_Gold": (FIXED, 1),
 }
 AOV_CHANNEL = "chn"
 AOV_HAIR = "hair"
