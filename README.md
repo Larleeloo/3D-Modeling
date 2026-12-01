@@ -11,6 +11,7 @@ Blender characters for a video game.
 | [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy) - and the **enemies that are creatures of their own**: the wild boar, the buffalo, the Vérnees (a flying serpent) and ten Bortzal, see [Enemy creatures](#enemy-creatures-creaturesenemiespy). |
 | [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), and [the city's fifty-three](#the-city-buildingscitypy) (terraces, a bank, a cathedral, a station, bridges, gas lamps), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part; and twelve pieces of furniture for their insides - see [Buildings](#buildings-buildings). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
+| [`multiplayer_lobby/`](multiplayer_lobby/) | **The multiplayer lobby** for [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game) (Larson's Arcade): two mid-poly characters, feminine and masculine, made from the generic models with the same rig and proportions (so their animations carry over), 16 animations, and a wardrobe of 43 optional cosmetics (hair, hats, glasses, jewellery, tops, undershirts, bottoms, underwear, socks, shoes); and a large retro arcade room, decorated, with one arcade cabinet model to texture later - all made by scripts, exported as .glb for the game and saved as .blend - see [The multiplayer lobby](#the-multiplayer-lobby-multiplayer_lobby). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -1816,3 +1817,81 @@ python items/item_spin_sprites.py draw /tmp/spin_cache /path/to/Larsons-Game/ass
     items=craft_potion,craft_key,craft_egg,craft_orb,craft_horn,craft_rod,craft_fish,craft_backpack
 ```
 
+## The multiplayer lobby (`multiplayer_lobby/`)
+
+The 3D models of [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game)
+(Larson's Arcade, a multiplayer lobby in a retro arcade): two characters to
+play, a wardrobe for them, and the arcade. Every file is made by a script, run
+in Blender 5.2 (or with Blender as a Python module), and lands in
+`multiplayer_lobby/export/` as a `.glb` for the game - copied into the game's
+`assets/models/` - and a `.blend` to open and change.
+
+| Script | What it makes |
+|---|---|
+| `lobby_characters.py` | `lobby_feminine.glb` / `.blend` and `lobby_masculine.glb` / `.blend`: the characters, their animations and the wardrobe |
+| `lobby_animations.py` | the 16 animations, on either generic model's rig (`lobby_characters.py` runs it) |
+| `lobby_textures.py` | the cloth textures in `textures/`: denim, jersey, fleece, rib, leather, canvas, rubber, knit, hair, the T-shirts' prints |
+| `glb_finish.py` | the pass over every character export: the lips baked into the face, the skin and brows made neutral so the game can tint them, what the game does not read left out, the images made smaller |
+| `arcade_room.py` | `arcade_room.glb` / `.blend` and `arcade_cabinet.glb` / `.blend` |
+| `arcade_art.py` | the arcade's textures in `textures/` (`arcade_room.py` runs it) |
+
+```bash
+python multiplayer_lobby/lobby_characters.py [feminine|masculine|both] [out_dir] [--fast]   # about 1.5 minutes a body
+python multiplayer_lobby/arcade_room.py [out_dir] [--new-art]                               # a few seconds
+cp multiplayer_lobby/export/*.glb /path/to/Larsons-Multiplayer-Game/assets/models/
+```
+
+### The characters
+
+Mid-poly versions of the generic feminine and masculine models, on the same
+Mixamo rig with the same proportions and UVs, so the generic models'
+animations carry straight over:
+
+* **the body**: the generic model's skin with its nose, mouth and caps welded
+  in, brought down to about half its triangles, then cut into regions
+  (`body_head`, `body_chest`, `body_belly`, `body_hips`, `body_groin`, the arms,
+  the legs, `body_feet` ...) so the game leaves out what clothes cover; the
+  face's own parts (eyes, brows, teeth, tongue, ears) lighter;
+* **the 16 animations**: idle, walk, run, sprint, crouch idle and walk, jump,
+  fall, talk, and the emotes wave, laugh, cheer, surprise, cry, anger and
+  dance. The idle, fall, talk and four of the emotes are the generic models'
+  own actions; the gaits are made again with the generic models' own
+  machinery (foot model, leg IK, springs) with the hands empty - the sprite
+  states hold a weapon - and the wave, the cheer and the dance are new;
+* **the wardrobe**, 43 items in 12 slots, each a mesh named `<slot>_<style>`
+  skinned to the rig: 9 hairstyles (the generic models' hair, rebuilt light),
+  4 hats, 4 glasses, earrings, necklaces, a watch and a bangle, 6 tops, 2
+  undershirts, 4 bottoms, briefs and boxers, 3 socks and 3 shoes. Clothes are
+  made from the body's own surface, cut square to the bones (a sleeve ends in
+  a straight hem) and lifted off the skin; shoes are each foot's last,
+  remeshed, each shoe weighted only by its own foot. Each item's object says
+  which body regions it `covers`, and each material which of the player's
+  colours it takes (its `tint`).
+
+About 120,000 triangles a file with the whole wardrobe in it; a player wears
+a small part of it and the game draws only that.
+
+### The arcade and its cabinet
+
+**The room** is 30 x 20 metres and 4.2 high: 29 cabinets in rows, three
+pinball tables, air hockey, a claw machine, a prize counter with its shelves of
+plush, a token machine, a snack machine, a lit dance floor with its speakers, a
+mirror under a STYLE sign by the entrance, neon signs, posters, a patterned
+carpet, the ceiling's panels and 24 lamps (as glTF point lights, with a
+`range`). For the game it marks, with empties: `COL_*`, a solid box (the
+empty's cube as scaled); `SPAWN_*`, where a player appears (`yaw` in
+degrees); `CABINET_*`, where a cabinet stands; `USE_*`, something to walk up
+to and use, with its `kind`, `label`, `radius` and `facing`.
+
+**The cabinet** is one model, drawn wherever the room marks one: 1,376
+triangles in 8 parts. Its look is two textures:
+
+* `textures/arcade_cabinet_art.png` (2048 x 2048): the side, the marquee, the
+  bezel round the screen, the control panel and the kick panel;
+* `textures/arcade_cabinet_screen.png` (1024 x 768): the screen.
+
+`textures/cabinet_template.png` is the art laid flat with each part outlined
+and named on a 10 cm grid: paint over it (or over the art) and save it as
+`arcade_cabinet_art.png`, then run `arcade_room.py` again. Art that is there
+is kept; `--new-art` makes the placeholder art again (a synthwave side, a lit
+marquee, an attract screen saying COMING SOON).

@@ -1359,18 +1359,28 @@ def box_uv(bm, rig, tile):
             lp[uv].uv = (lp.vert.co.dot(a) / tile, lp.vert.co.dot(b) / tile)
 
 
-def transfer_weights(ob, template, k=4):
+def transfer_weights(ob, template, k=4, rig=None, sides=None):
     """Each vertex of ob weighted as the nearest skin around it (inverse
-    distance over the k nearest of the template's vertices)."""
+    distance over the k nearest of the template's vertices). Given the rig
+    and each vertex's side ("Left" or "Right", by vertex index), only the
+    skin on that side: a shoe follows its own foot, however close the other
+    foot stands (the masculine body's feet are close enough that the inside
+    of one shoe would otherwise take the other foot's bones, and stretch
+    across to it as the legs part)."""
     tm = template.data
-    kd = KDTree(len(tm.vertices))
-    for v in tm.vertices:
-        kd.insert(v.co, v.index)
-    kd.balance()
+    trees = {}
+    for sd in (("Left", "Right") if sides else (None,)):
+        members = [v for v in tm.vertices if sd is None or side_of(rig, v.co) == sd]
+        kd = KDTree(len(members))
+        for v in members:
+            kd.insert(v.co, v.index)
+        kd.balance()
+        trees[sd] = kd
     names = {g.index: g.name for g in template.vertex_groups}
     groups = {g.name: g for g in ob.vertex_groups}
     for v in ob.data.vertices:
         acc = {}
+        kd = trees[sides[v.index] if sides else None]
         for co, i, d in kd.find_n(v.co, k):
             w = 1.0 / (d + 1e-5)
             for ge in tm.vertices[i].groups:
@@ -1379,6 +1389,30 @@ def transfer_weights(ob, template, k=4):
         tot = sum(w for _, w in top) or 1.0
         for gi, w in top:
             groups[names[gi]].add([v.index], w / tot, 'REPLACE')
+
+
+def island_sides(me, rig):
+    """Each vertex's side ("Left" or "Right"): the side its island - one shoe of
+    the pair - stands on, whichever side of the middle the vertex itself is."""
+    parent = list(range(len(me.vertices)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for e in me.edges:
+        a, b = find(e.vertices[0]), find(e.vertices[1])
+        if a != b:
+            parent[a] = b
+    sums = {}
+    for v in me.vertices:
+        s = sums.setdefault(find(v.index), [Vector((0.0, 0.0, 0.0)), 0])
+        s[0] += v.co
+        s[1] += 1
+    side = {r: side_of(rig, s[0] / s[1]) for r, s in sums.items()}
+    return [side[find(v.index)] for v in me.vertices]
 
 
 def make_shoe(spec, template, rig, arm, coll, M, tree):
@@ -1442,7 +1476,7 @@ def make_shoe(spec, template, rig, arm, coll, M, tree):
         ob.vertex_groups.remove(g)
     for g in template.vertex_groups:
         ob.vertex_groups.new(name=g.name)
-    transfer_weights(ob, template)
+    transfer_weights(ob, template, rig=rig, sides=island_sides(ob.data, rig))
     ob["covers"] = spec["covers"]
     log(f"  {name}: {tris(ob)} triangles")
     return ob
