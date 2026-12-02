@@ -17,7 +17,7 @@ new (the wave, the cheer and the dance).
   sprint            16     yes    the sprint gait, 7.0 m/s, hands empty
   crouch_idle       48     yes    the crouch, hands resting on the knees
   crouch_walk       32     yes    the crouch walk, 0.9 m/s, hands empty
-  jump              27     no     the jump, hands open, wrists as the source's
+  jump              27     no     the jump, hands open and straight on the forearms
   fall              20     yes    Sprite_Fall, hands opened
   talk             120     yes    Sprite_Talk
   emote_wave        66     no     new: a wave of the right hand
@@ -41,7 +41,7 @@ import os
 import sys
 
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Quaternion
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -113,6 +113,43 @@ def copy_action(arm, src, name):
     act.use_fake_user = True
     use(arm, act)
     return act
+
+
+def hand_twist(q):
+    """A hand key split into (swing, twist): the twist about the bone's own axis (Y) first, then the swing."""
+    tw = Quaternion((q.w, 0.0, q.y, 0.0))
+    if tw.magnitude < 1e-9:
+        return q.copy(), Quaternion()
+    tw.normalize()
+    return q @ tw.inverted(), tw
+
+
+def straighten_wrists(frames, idle=None, ease=5):
+    """The jump's source turns each hand half a turn about its forearm against this rig (its hands are
+    rolled the other way round), which wrung the open hands' wrists thin. Keep the source's small bend
+    and drop the twist, so the hands carry straight on from the forearms, palms forward. Given the idle's
+    action, its wrists' twist is eased in over the first frames and back out over the last, so the jump
+    leaves from and lands on the idle's hands."""
+    start = {}
+    for side in ("Left", "Right"):
+        hn = f"mixamorig:{side}Hand"
+        c = {fc.array_index: fc for fc in (fcurves(idle) if idle is not None else ())
+             if fc.data_path == f'pose.bones["{hn}"].rotation_quaternion'}
+        if len(c) == 4:
+            start[hn] = hand_twist(Quaternion([c[i].evaluate(1) for i in range(4)]).normalized())[1]
+    N = len(frames)
+    for j, (basis, _, _) in enumerate(frames):
+        s = max(0.0, 1.0 - j / ease, 1.0 - (N - 1 - j) / ease)
+        s = s * s * (3.0 - 2.0 * s)
+        for hn in ("mixamorig:LeftHand", "mixamorig:RightHand"):
+            M = basis.get(hn)
+            if M is None:
+                continue
+            q, _tw = hand_twist(M.to_quaternion())
+            if hn in start:
+                q = q @ Quaternion().slerp(start[hn], s)
+            basis[hn] = Matrix.Translation(M.translation) @ q.to_matrix().to_4x4()
+    log(f"jump: wrists straightened on {N} frames" + (", eased from the idle's" if start else ""))
 
 
 def open_hands(SA, B, arm, act, hands, curl):
@@ -307,8 +344,8 @@ def author(body, names=NAMES):
             frames = MV.author_crouch_idle(ctx, "crouch_idle", extra=hands_on_knees)
             face, N = name, ST.frames(name)
         elif name == "jump":
-            # empty hands: open, and the wrists left as the source has them (the sprites' jump turns each
-            # fist so a sword in it points forward and out, which turned the lobby's open hands outward)
+            # empty hands: open and straight on the forearms (the sprites' jump turns each fist so a
+            # sword in it points forward and out, which turned the lobby's open hands outward)
             SA.FIST.update(r=RELAXED, l=RELAXED)
             blade, in_frame = SA.hand_blade, SA.keep_blade_in_frame
             SA.hand_blade = lambda *a, **k: None
@@ -318,6 +355,7 @@ def author(body, names=NAMES):
             finally:
                 SA.FIST.update(carry_fist)
                 SA.hand_blade, SA.keep_blade_in_frame = blade, in_frame
+            straighten_wrists(frames, made.get("idle"))
             face, N, loops = "jump", ST.frames("jump"), False
         elif name in NEW_STATES:
             N, loops = NEW_STATES[name]

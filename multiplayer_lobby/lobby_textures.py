@@ -95,9 +95,9 @@ def canvas(n=512, seed=5):
 
 
 def leather(n=512, seed=6):
-    """Pebbled leather: a cellular grain."""
+    """Pebbled leather: a fine, faint cellular grain (coarse and strong, it read as fleece on a boot)."""
     r = rng(seed)
-    pts = r.random((220, 2))
+    pts = r.random((640, 2))
     y, x = np.mgrid[0:n, 0:n] / n
     d = np.full((n, n), 9.0)
     for px, py in pts:
@@ -106,8 +106,8 @@ def leather(n=512, seed=6):
         dx = np.minimum(dx, 1 - dx)
         dy = np.minimum(dy, 1 - dy)
         d = np.minimum(d, dx * dx + dy * dy)
-    cell = np.sqrt(d) * 14
-    g = 0.78 + 0.18 * np.clip(cell, 0, 1) + 0.06 * (tile_noise(n, 8, seed, 4) - 0.5)
+    cell = np.sqrt(d) * 24
+    g = 0.86 + 0.08 * np.clip(cell, 0, 1) + 0.04 * (tile_noise(n, 8, seed, 4) - 0.5)
     return shade(g, (240, 236, 232))
 
 

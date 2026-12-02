@@ -47,6 +47,7 @@ import bmesh
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.geometry import barycentric_transform
 from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -91,14 +92,21 @@ class Rig:
     """The armature's rest pose in world space, and the body's own axes there
     (the generic rigs' rest lies on its back: up is not the world's Z)."""
 
-    def __init__(self, arm):
+    def __init__(self, arm, posed=False):
         self.arm = arm
         W = arm.matrix_world
         self.W = W
-        self.bones = {b.name: (W @ b.head_local, W @ b.tail_local) for b in arm.data.bones}
+        if posed:
+            # (as the armature is posed now: Planted's frame, the model standing)
+            self.bones = {b.name: (W @ b.head, W @ b.tail) for b in arm.pose.bones}
+        else:
+            self.bones = {b.name: (W @ b.head_local, W @ b.tail_local) for b in arm.data.bones}
         feet = (self.head("LeftToeBase") + self.head("RightToeBase")) / 2
         top = self.tail("HeadTop_End") if B("HeadTop_End") in self.bones else self.head("HeadTop_End")
         self.up = (top - feet).normalized()
+        if posed and abs(self.up.z) > 0.9:
+            # standing, up is the world's: a lean of the head is no tilt of the floor
+            self.up = Vector((0.0, 0.0, math.copysign(1.0, self.up.z)))
         lr = self.head("eye.L") - self.head("eye.R")
         self.left = (lr - self.up * lr.dot(self.up)).normalized()
         self.fwd = self.left.cross(self.up).normalized()
@@ -2086,24 +2094,29 @@ class Worn:
 
 DRAPE_REACH = 0.030         # metres off the skin a garment's cloth still covers what is under it (drape)
 GLUE_OFF = 0.0015           # metres off the skin an elastic edge's band is held (glue)
-GLUE_CROTCH = 0.020         # metres past a garment's crotch (its reach) before its edges are held to the skin
+GLUE_MID = 0.025            # metres either side of the middle between the legs that edges are not held (glue)
+GLUE_LOW = 0.080            # ... below this far under the hips' joint (fading in over the next 4 cm up)
 CLEAR_GAP = 0.0025          # metres: the least room between a garment and one under it, where both are seen
 SHOE_GAP = 0.004            # the same over a shoe
 CLEAR_REACH = 0.012         # metres inside a garment's margin it still keeps clear of what is under it
 SHOE_SPREAD = 3             # rings of cloth round what a shoe lifts that lift with it (clear_of)
+OUTERMOST_STACK = 0.015     # metres: how far past one layer of a shoe another still counts as lying on it
 
 
 def outermost(surface, o, n, reach):
-    """How far along n from o the last of surface is, within reach (a shoe's tongue and laces lie over
-    its upper: the first of it along a ray is not always the outside), or None."""
+    """How far along n from o the outside of surface is, within reach: where the ray last comes out of
+    it (a shoe's tongue and laces lie over its upper: the first of it along a ray is not always the
+    outside), or None. Past the first, only what lies on that within OUTERMOST_STACK counts (not the
+    other shoe across the gap between the feet: going into it, the ray does not come out in time)."""
     far, at, left = None, o + n * 1e-6, reach
     while left > 0:
         hit = surface.ray_cast(at, n, left)
         if hit[0] is None:
             break
-        far = (hit[0] - o).dot(n)
+        if hit[1].dot(n) > 0.0:             # (coming out through it)
+            far = (hit[0] - o).dot(n)
         step = (hit[0] - at).dot(n) + 1e-5 * U
-        at, left = at + n * step, left - step
+        at, left = at + n * step, min(left - step, OUTERMOST_STACK * U)
     return far
 
 
@@ -2378,27 +2391,24 @@ def make_garment(spec, template, rig, arm, coll, M, tree, smooth_tree, worn):
         # fading back to the drape glue metres in: there it moves just as that skin does, and the skin
         # beside it cannot come up through it in a pose (draped, it bridged the creases and moved as
         # the skin it was cut from, not the skin under it, and the top of the thigh came through it)
-        # (not round the crotch: the cloth there is one sheet over the hollow between the legs, settled
-        # above, and held to the skin each side of it would fold)
+        # (not between the legs: the cloth there is one sheet over the hollow, settled above, and held
+        # to the skin each side of it would fold; the creases at the tops of the legs are held)
         reach = spec["glue"] * U
-        groin = REGIONS.index("groin")
-        core = [orig[v] for f in bm.faces if f[reg] == groin for v in f.verts]
-        ck = None
-        if core:
-            ck = KDTree(len(core))
-            for i, c in enumerate(core):
-                ck.insert(c, i)
-            ck.balance()
-        clear = (spec.get("crotch", 0.04) + GLUE_CROTCH) * U
+        crotch = any(f[reg] == REGIONS.index("groin") for f in bm.faces)
+        hips = rig.head("Hips")
+
+        def ease(a):
+            a = min(1.0, max(0.0, a))
+            return a * a * (3 - 2 * a)
         for v in bm.verts:
             d = tdist.get(v)
             if d is None or d >= reach:
                 continue
-            t = 1.0 - d / reach
-            t = t * t * (3 - 2 * t)
-            if ck is not None:
-                k = min(1.0, ck.find(orig[v])[2] / clear)
-                t *= k * k * (3 - 2 * k)
+            t = ease(1.0 - d / reach)
+            if crotch:
+                r = orig[v] - hips
+                t *= max(ease((abs(r.dot(rig.left)) - GLUE_MID * U) / (0.030 * U)),
+                         ease((r.dot(rig.up) + GLUE_LOW * U) / (0.040 * U)))
             v.co = v.co.lerp(orig[v] + nrm[v] * (GLUE_OFF * U), t)
     # materials: slot 0 the fabric, then whatever else the spec names
     keys = list(spec["mats"])
@@ -2635,6 +2645,120 @@ SHIN_FRONT = 0.034          # metres from the ankle's joint forward to the front
 SHOE_VOXEL = 0.003          # metres: the remesh that melts the last, the foot and the leg into one upper
 SHOE_TRIS = 3600            # the uppers of both feet
 SHAFT_TAPER = 0.050         # metres above the ankle's joint where a high shoe's walls have closed in to the leg
+HEEL_HUG = 0.035            # metres above the floor where a low shoe's heel counter starts to close in (shoe_last)
+COLLAR_HUG = 0.020          # metres below its collar that a shoe's upper is drawn in to the ankle (hug_collar)
+COLLAR_SNUG = 0.5           # ... to this much of its room off the skin (a padded collar hugs the ankle)
+
+
+class Planted:
+    """The model standing (its idle's first frame), where the shoes are made: round feet set down flat
+    on the floor. The generic models' rest pose has the feet tipped up onto the toes (the masculine's
+    heel 7 cm off the floor, the feminine's 3), and shoes made round that with a flat sole sank their
+    heels into the floor once the feet were set down, and let the heel out of their backs. Each shoe
+    made here is taken back to the rest pose through its own weights (the skinning undone: unpose),
+    so that standing poses it as it was made. Here: the template posed (a copy: the same vertices,
+    groups and regions), the rig posed, a BVH of the posed skin; the socks posed for the shoes to keep
+    clear of (worn); and to_rest, from a point of the posed skin to the same point of the skin at rest
+    (the coverage is made posed and kept at rest, as every garment's is)."""
+
+    def __init__(self, arm, action, template):
+        frame = bpy.context.scene.frame_current
+        LA.use(arm, action)
+        bpy.context.scene.frame_set(int(action.frame_range[0]))
+        bpy.context.view_layer.update()
+        W, Wi = arm.matrix_world, arm.matrix_world.inverted()
+        self.M = {b.name: W @ b.matrix @ b.bone.matrix_local.inverted() @ Wi
+                  for b in arm.pose.bones if b.bone.use_deform}
+        self.rig = Rig(arm, posed=True)
+        arm.animation_data.action = None
+        for pb in arm.pose.bones:
+            pb.matrix_basis = Matrix.Identity(4)
+        bpy.context.scene.frame_set(frame)
+        bpy.context.view_layer.update()
+        rest = [v.co.copy() for v in template.data.vertices]
+        posed = self.posed(template)
+        me = template.data.copy()
+        me.name = "planted_template"
+        for v, p in zip(me.vertices, posed):
+            v.co = p
+        me.update()
+        ob = bpy.data.objects.new("planted_template", me)
+        for g in template.vertex_groups:
+            ob.vertex_groups.new(name=g.name)
+        m = ob.modifiers.new("Armature", 'ARMATURE')       # (what transfer_weights reads the bones from)
+        m.object = arm
+        m.show_viewport = m.show_render = False
+        self.template = ob
+        self.tree = body_tree(ob)
+        tris = []
+        for p in template.data.polygons:
+            vs = p.vertices
+            tris += [(vs[0], vs[i], vs[i + 1]) for i in range(1, len(vs) - 1)]
+        self._tris, self._rest, self._posed = tris, rest, posed
+        self._ptree = BVHTree.FromPolygons(posed, tris)
+        log(f"  the feet planted for the shoes ({action.name}, frame {int(action.frame_range[0])})")
+
+    def skinning(self, ob, v, names):
+        """The blend of its bones' moves that skins vertex v of ob (None: no bone weighs on it)."""
+        S, tot = None, 0.0
+        for ge in v.groups:
+            Mb = self.M.get(names[ge.group])
+            if Mb is None or ge.weight <= 0.0:
+                continue
+            S = Mb * ge.weight if S is None else S + Mb * ge.weight
+            tot += ge.weight
+        return None if S is None else S * (1.0 / tot)
+
+    def posed(self, ob):
+        """ob's vertices (world space, at rest) as the pose puts them."""
+        names = {g.index: g.name for g in ob.vertex_groups}
+        out = []
+        for v in ob.data.vertices:
+            S = self.skinning(ob, v, names)
+            out.append(v.co.copy() if S is None else S @ v.co)
+        return out
+
+    def unpose(self, ob):
+        """ob made posed: each vertex moved to where the pose takes it from (its weights' skinning undone)."""
+        names = {g.index: g.name for g in ob.vertex_groups}
+        for v in ob.data.vertices:
+            S = self.skinning(ob, v, names)
+            if S is not None:
+                v.co = S.inverted_safe() @ v.co
+        ob.data.update()
+
+    def to_rest(self, p):
+        """A point of the posed skin (or near it): the same place on the skin at rest."""
+        loc, _n, i, _d = self._ptree.find_nearest(p)
+        if loc is None:
+            return p.copy()
+        a, b, c = self._tris[i]
+        P, R = self._posed, self._rest
+        return barycentric_transform(p, P[a], P[b], P[c], R[a], R[b], R[c])
+
+    def worn(self, w):
+        """w (worn under the shoes) as posed: its surface posed, its coverage read where on the skin at
+        rest a posed point is."""
+        polys = [tuple(p.vertices) for p in w.ob.data.polygons]
+        return Worn(w.name, w.ob, ThroughRest(w.cover, self.to_rest), BVHTree.FromPolygons(self.posed(w.ob), polys))
+
+    def free(self):
+        me = self.template.data
+        bpy.data.objects.remove(self.template, do_unlink=True)
+        bpy.data.meshes.remove(me)
+
+
+class ThroughRest:
+    """A coverage (made at rest) read at points of the posed skin (Planted.to_rest)."""
+
+    def __init__(self, cover, to_rest):
+        self.cover, self.to_rest = cover, to_rest
+
+    def on(self, p, tol=3e-5):
+        return self.cover.on(self.to_rest(p), tol)
+
+    def __call__(self, p):
+        return self.cover(self.to_rest(p))
 
 
 def shoe_frame(template, rig, side):
@@ -2776,15 +2900,23 @@ def shoe_last(fr, spec, off, outline):
     # a high shoe's walls (the plan of the heel and the midfoot, stood up to the collar) drawn in above
     # the ankle to the leg's line, closing on it SHAFT_TAPER up: above that the shaft is the leg's own
     # (foot_volume's tube round it), as a boot's or a high-top's is, not a block round the whole heel
+    # A low shoe's heel counter and sides close in round the ankle likewise, from above the heel's bulge
+    # to the collar, behind the front of the shin (stood straight up from the plan, the back of a
+    # sneaker's collar stood 2 cm off the Achilles, open like a slipper's)
     local = lambda p: Vector(((p - fr["O"]).dot(fr["X"]), (p - fr["O"]).dot(fr["Y"]), (p - fr["O"]).dot(fr["Z"])))  # noqa: E731
     ank, knee = local(fr["ankle"]), local(fr["knee"])
     high = min(spec["collar"]) > 0.10
+    z0, z1 = (ank.z, ank.z + SHAFT_TAPER * U) if high else (HEEL_HUG * U, spec["collar"][0] * U)
+    shin = SHIN_FRONT * U
 
     def drawn_in(x, y, z):
-        if not high or z <= ank.z:
+        if z <= z0:
             return x, y
-        s = min(1.0, (z - ank.z) / (SHAFT_TAPER * U))
+        s = min(1.0, (z - z0) / (z1 - z0))
         s = s * s * (3 - 2 * s)
+        if not high:
+            u = min(1.0, max(0.0, (ank.x + shin - x) / shin))
+            s *= u * u * (3 - 2 * u)
         t = (z - ank.z) / (knee.z - ank.z)
         ax, ay = ank.x + (knee.x - ank.x) * t, ank.y + (knee.y - ank.y) * t
         return x + (ax - x) * s, y + (ay - y) * s
@@ -3068,6 +3200,27 @@ def shoe_lines(rig, fr, spec):
     return sole, (cap if spec["toe_cap"] > 0 else None)
 
 
+def hug_collar(bm, tree, collars, rig, off, reach=COLLAR_HUG):
+    """The upper's last reach below its collar drawn in to COLLAR_SNUG of off from the skin, all the way
+    at the rim: a shoe's opening closes round the ankle as a real one's padded collar does (the foot's
+    hull stood a centimetre and more off the hollow under the inner ankle bone, and the lining showed
+    past it; a high-top's collar stood off the sock like a loop). collars: each side's collar field
+    (shoe_collar: 0 on the rim, < 0 below it)."""
+    r = reach * U
+    for v in bm.verts:
+        g = collars[side_of(rig, v.co)](v.co)
+        if g < -r:
+            continue
+        w = min(1.0, 1.0 + g / r)
+        w = w * w * (3 - 2 * w)
+        loc, nrm, _i, _d = tree.find_nearest(v.co)
+        if loc is None:
+            continue
+        have, want = (v.co - loc).dot(nrm), off * (1.0 - (1.0 - COLLAR_SNUG) * w)
+        if have > want:
+            v.co -= nrm * ((have - want) * w)
+
+
 def foot_volume(template, rig, side, co, no, off):
     """A closed mesh round one foot, off outside the skin: the foot's convex
     hull (a shoe last: no toes, the arch filled) and, when the shoe climbs
@@ -3103,9 +3256,34 @@ def foot_volume(template, rig, side, co, no, off):
                 bm.faces.new(vs)
             except ValueError:
                 pass
-        tube_edges = [e for e in bm.edges if e.is_boundary]
-        bmesh.ops.holes_fill(bm, edges=tube_edges, sides=0)
+        cap_holes(bm)
     return bm
+
+
+def cap_holes(bm):
+    """Every open loop of bm closed by a fan to its middle, wound as the faces beside it: watertight for
+    the remesh, however crooked the loop (holes_fill left a leg's top open where it was cut along a
+    slant, and the remesh then dropped the whole shaft)."""
+    loops = {}
+    for e in bm.edges:
+        if e.is_boundary and e.link_loops:
+            lp = e.link_loops[0]
+            loops[lp.vert] = lp.link_loop_next.vert        # (the face beside it runs a -> b)
+    while loops:
+        a0 = next(iter(loops))
+        ring, a = [], a0
+        while a in loops:
+            ring.append(a)
+            a = loops.pop(a)
+        if len(ring) < 3 or a is not a0:
+            continue
+        mid = bm.verts.new(sum((v.co for v in ring), Vector()) / len(ring))
+        for i, a in enumerate(ring):
+            b = ring[(i + 1) % len(ring)]
+            try:
+                bm.faces.new((b, a, mid))
+            except ValueError:
+                pass
 
 
 def remeshed(bm, voxel):
@@ -3238,8 +3416,9 @@ def island_sides(me, rig):
     return [side[find(v.index)] for v in me.vertices]
 
 
-def shoe_cover(spec, template, rig, frames):
-    """Where a pair of shoes covers the skin: each foot and the leg up to the shoe's collar."""
+def shoe_cover(spec, template, rig, frames, to_rest=None):
+    """Where a pair of shoes covers the skin: each foot and the leg up to the shoe's collar. to_rest: made
+    on the posed template (Planted), each point taken back to where it is on the skin at rest."""
     bm = bmesh.new()
     bm.from_mesh(template.data)
     reg = bm.faces.layers.int.get("region")
@@ -3249,21 +3428,28 @@ def shoe_cover(spec, template, rig, frames):
                   lambda f, side=side: side_of(rig, f.calc_center_median()) == side)
     keep_largest_islands(bm, 30)
     kinds = {v: "tight" for v in bm.verts if v.is_boundary}
+    if to_rest is not None:
+        for v in bm.verts:
+            v.co = to_rest(v.co)
     cover = Coverage(spec["name"], bm, kinds, dict(tight=0.010, free=0.010))
     bm.free()
     return cover
 
 
-def make_shoe(spec, template, rig, arm, coll, M, tree, worn):
+def make_shoe(spec, template, rig, arm, coll, M, tree, worn, plant=None):
     """A pair. Each shoe's upper: its own last (a plan round the foot with room at the toe, lofted into
     a low toe box, the vamp and the heel's walls), the foot (its hull, so that none of it shows
     through) and, for a high shoe, the leg - melted into one smooth skin, opened along the collar's
     line round the ankle, decimated, its rim hemmed; a rubber toe cap on a sneaker. Then the sole
-    under it (the foot stands down in it, its toe turned up) and the laces across the top."""
+    under it (the foot stands down in it, its toe turned up) and the laces across the top.
+    plant (Planted): all of it made round the feet set down flat, as the model stands, and taken back
+    to the rest pose at the end (the rest pose's feet are tipped up onto their toes)."""
     name, off = spec["name"], spec["off"] * U
+    if plant is not None:
+        template, rig, tree = plant.template, plant.rig, plant.tree
     frames = {sd: shoe_frame(template, rig, sd) for sd in ("Left", "Right")}
     outlines = {sd: last_outline(frames[sd], spec, off) for sd in frames}
-    cover = shoe_cover(spec, template, rig, frames)
+    cover = shoe_cover(spec, template, rig, frames, plant.to_rest if plant else None)
     bm = bmesh.new()
     heights = {}
     for side, fr in frames.items():
@@ -3293,6 +3479,7 @@ def make_shoe(spec, template, rig, arm, coll, M, tree, worn):
     bm.from_mesh(ob.data)
     smooth(bm, 2, 0.4)
     push_out(bm, tree, off * 0.8)
+    hug_collar(bm, tree, {sd: shoe_collar(rig, fr, spec) for sd, fr in frames.items()}, rig, off)
     # the upper no lower than the sole's bottom (it stands on the same floor as the bare foot)
     for v in bm.verts:
         fr = frames[side_of(rig, v.co)]
@@ -3311,8 +3498,9 @@ def make_shoe(spec, template, rig, arm, coll, M, tree, worn):
         f.material_index = 1 if any(g is not None and g(c) < 0 for g in lines[side_of(rig, c)]) else 0
     box_uv(bm, rig, 0.08 * U)
     under = [w for w in worn if worn_over(name, w.name)]
+    covered = cover if plant is None else ThroughRest(cover, plant.to_rest)
     for w in under:
-        clear_of(bm, tree, cover, w, CLEAR_GAP * U)
+        clear_of(bm, tree, covered, w if plant is None else plant.worn(w), CLEAR_GAP * U)
     surface = bm_tree(bm)
     rims = rim_loops(bm)
     hem(bm, off * 0.9)
@@ -3324,7 +3512,6 @@ def make_shoe(spec, template, rig, arm, coll, M, tree, worn):
         shoe_sole(bm, fr, spec, outlines[side], 1)
         grid = shoe_tongue(bm, fr, spec, surface, outlines[side], heights[side], 0)
         shoe_laces(bm, fr, spec, grid, 2)
-    outside = bm_tree(bm)               # (what is worn over it keeps clear of all of it)
     uv = bm.loops.layers.uv.verify()
     for f in bm.faces:
         if f.material_index == 2:
@@ -3342,6 +3529,12 @@ def make_shoe(spec, template, rig, arm, coll, M, tree, worn):
     sides = island_sides(ob.data, rig)
     transfer_weights(ob, template, rig=rig, sides=sides, only=range(n_upper))
     follow_upper(ob, n_upper, sides)
+    if plant is not None:
+        plant.unpose(ob)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    outside = bm_tree(bm)               # (what is worn over it keeps clear of all of it)
+    bm.free()
     log(f"  {name}: {tris(ob)} triangles")
     return Worn(name, ob, cover, outside)
 
@@ -4198,11 +4391,14 @@ def build(body, out_dir, fast=False):
     items = sorted([("garment", s) for s in GARMENTS] + [("shoe", s) for s in SHOES],
                    key=lambda it: layer_of(it[1]["name"]))
     worn = []
+    plant = Planted(arm, made["idle"], template) if made.get("idle") else None
     for kind, spec in items:
         if kind == "garment":
             worn.append(make_garment(spec, template, rig, arm, coll, M, tree, smooth_tree, worn))
         else:
-            worn.append(make_shoe(spec, template, rig, arm, coll, M, tree, worn))
+            worn.append(make_shoe(spec, template, rig, arm, coll, M, tree, worn, plant))
+    if plant is not None:
+        plant.free()
     log("the body's cells")
     clothes = dress(template, worn, rig, arm, coll, tree)
     log("hats, glasses, jewellery")
