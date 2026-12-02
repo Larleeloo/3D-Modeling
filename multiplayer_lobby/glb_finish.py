@@ -308,9 +308,17 @@ def from_linear(rgb, alpha=None):
 
 # ==================================================================== the passes
 def bake_lips(g, log=print):
-    """The mouth's lip mask (second UV set) painted into a copy of the face
-    texture at the mouth's first UV set, as the lipstick group drew it."""
-    mi, mouth = g.material("Mouth_Skin")
+    """Each mouth's lip mask (second UV set) painted into its own copy of the
+    face texture at the mouth's first UV set, as the lipstick group drew it
+    (every variant of the mouth has its own material, Mouth_Skin_<variant>)."""
+    done = False
+    for mi, m in enumerate(g.js.get("materials", [])):
+        if m.get("name", "").startswith("Mouth_Skin"):
+            done = bake_mouth(g, mi, m, log) or done
+    return done
+
+
+def bake_mouth(g, mi, mouth, log=print):
     fi, face = g.material("Face_Skin")
     if mouth is None or face is None or "baseColorTexture" not in face.get("pbrMetallicRoughness", {}):
         return False
@@ -367,10 +375,11 @@ def bake_lips(g, log=print):
                 painted += int(ok.sum())
     if not painted:
         return False
-    tex = g.add_image(from_linear(out), "face_lips")
+    suffix = mouth["name"][len("Mouth_Skin"):].lower()
+    tex = g.add_image(from_linear(out), "face_lips" + suffix)
     pbr["baseColorTexture"] = {"index": tex}
     pbr.pop("metallicRoughnessTexture", None)
-    log(f"  lips baked into a copy of the face texture ({painted} texels)")
+    log(f"  {mouth['name']}: lips baked into a copy of the face texture ({painted} texels)")
     return True
 
 
