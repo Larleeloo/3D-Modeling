@@ -17,7 +17,7 @@ new (the wave, the cheer and the dance).
   sprint            16     yes    the sprint gait, 7.0 m/s, hands empty
   crouch_idle       48     yes    the crouch, hands resting on the knees
   crouch_walk       32     yes    the crouch walk, 0.9 m/s, hands empty
-  jump              27     no     the jump, hands open
+  jump              27     no     the jump, hands open, wrists as the source's
   fall              20     yes    Sprite_Fall, hands opened
   talk             120     yes    Sprite_Talk
   emote_wave        66     no     new: a wave of the right hand
@@ -85,6 +85,17 @@ def modules(body):
     ST = importlib.import_module(f"{body}_model_states")
     MV = importlib.import_module(f"{body}_model_moves")
     return SA, ST, MV
+
+
+def fcurves(action):
+    """Every F-curve of an action (a layered one's too)."""
+    if getattr(action, "layers", None):
+        for lay in action.layers:
+            for st in lay.strips:
+                for cb in st.channelbags:
+                    yield from cb.fcurves
+    else:
+        yield from action.fcurves
 
 
 def use(arm, act):
@@ -296,11 +307,17 @@ def author(body, names=NAMES):
             frames = MV.author_crouch_idle(ctx, "crouch_idle", extra=hands_on_knees)
             face, N = name, ST.frames(name)
         elif name == "jump":
+            # empty hands: open, and the wrists left as the source has them (the sprites' jump turns each
+            # fist so a sword in it points forward and out, which turned the lobby's open hands outward)
             SA.FIST.update(r=RELAXED, l=RELAXED)
+            blade, in_frame = SA.hand_blade, SA.keep_blade_in_frame
+            SA.hand_blade = lambda *a, **k: None
+            SA.keep_blade_in_frame = lambda *a, **k: None
             try:
                 frames = SA.author_jump(ctx.sk, ctx.ref)
             finally:
                 SA.FIST.update(carry_fist)
+                SA.hand_blade, SA.keep_blade_in_frame = blade, in_frame
             face, N, loops = "jump", ST.frames("jump"), False
         elif name in NEW_STATES:
             N, loops = NEW_STATES[name]
