@@ -8,13 +8,14 @@ towards -Y, +X the animal's left), N their normals, R how much each region of th
 muzzle, ear, leg_f, paw, tail ...) each point is, body the Body (its extras: head_c, nose, mouth).
 """
 
+import math
 import os
 
 import numpy as np
 
 import lobby_pets as LP
 import pets_quadruped as Q
-from lobby_pets import fbm, smoothstep, srgb, unit, value_noise, worley
+from lobby_pets import Cone, fbm, smoothstep, srgb, unit, value_noise, worley
 
 # ====================================================================== painting helpers
 
@@ -1123,6 +1124,132 @@ def narwhals(out, only=None, quick=False):
                         extras={"pet": "narwhal", "variant": i, "breed": colour})
 
 
+# ====================================================================== the stegosaurs
+
+# a tiny stegosaurus (metres): short forelegs, long hind legs and high hips, a small head held low, a thick
+# tail held out; its plates and spikes are added by stego_parts
+STEGO = dict(
+    H=0.13, L=0.15, depth=0.072, width=0.052, hip_h=0.195, paw=0.019, leg_r=0.0145, rump=0.056,
+    neck_angle=96, neck=0.05, neck_r=0.03, skull=0.034, skull_w=0.9, skull_l=1.1, skull_h=0.82,
+    muzzle=0.03, muzzle_r=0.019, muzzle_h=0.72, muzzle_taper=0.75, muzzle_z=0.3, snout_drop=0.25, pads=0.45,
+    cheek=0.7, nose=0.0045, nose_up=0.5, belly=1.05,
+    eye=0.0085, eye_spread=55, eye_x=0.55, eye_y=0.75, eye_z=0.18, eye_sink=0.25, eye_up=0.15,
+    ears=dict(kind="none", len=0.01, width=0.01),
+    tail=dict(kind="plain", bones=6, len=0.22, r=0.034, tip=0.008, up=6, curl=-4, tip_bones=2),
+    thigh_r=0.036, shin_r=0.85, frames=(20, 12, 8), sweeps=(0.8, 1.1, 1.6), rough=0.6,
+    arm_len=1.0, fore_len=1.0,
+    plates=dict(n=11, h=0.088, thin=0.17, lean=14), sit_tail=(4, -1), lie_tail=(-6, -2),
+    spikes=dict(len=0.045, r=0.0065, at=(0.78, 0.9)),
+)
+
+
+def stego_parts(B, rig, q):
+    """The plates (two staggered rows along the back, biggest over the hips, from the neck to halfway
+    down the tail) and the tail's four spikes."""
+    from pets_narwhal import skin_along
+    pl = q["plates"]
+    tail = [np.array(p) for p in B.extras["tail"]]
+    yF, yH = B.extras["yF"], B.extras["yH"]
+    # the middle line to cast up from: the neck's root, along the body, out along the tail
+    neck0 = np.array(B.bones["neck"].head)
+    path = [neck0 + np.array([0, 0.0, -0.01]), np.array(B.bones["chest"].head), np.array(B.bones["spine"].head),
+            np.array(B.bones["root"].head)] + tail[1:]
+    path = [p * np.array([0, 1, 1]) for p in path]
+    seg = np.array([np.linalg.norm(b - a) for a, b in zip(path[:-1], path[1:])])
+    cum = np.concatenate([[0], np.cumsum(seg)])
+    body_len = cum[3]                        # (neck root to hips)
+    def along(u):                            # u: 0 at the neck's root, 1 at the hips, on past them down the tail
+        d = np.clip(u * body_len, 0, cum[-1] - 1e-6)
+        i = int(np.searchsorted(cum, d, side="right") - 1)
+        f = (d - cum[i]) / seg[i]
+        return path[i] * (1 - f) + path[i + 1] * f, unit(path[i + 1] - path[i])
+    spine = [n for n in ("neck", "chest", "spine", "root") if n in B.bones] + rig["tail"]
+    def nearest_bone(p):
+        best, bn = 1e9, "root"
+        for n in spine:
+            b = B.bones[n]
+            ab = b.tail - b.head
+            t = np.clip((p - b.head) @ ab / (ab @ ab), 0, 1)
+            d = np.linalg.norm(p - b.head - t * ab)
+            if d < best:
+                best, bn = d, n
+        return bn
+    n = pl["n"]
+    tops = []
+    for i in range(n):
+        u = 1.55 * i / (n - 1)                # from the neck's root to halfway down the tail
+        mid, fwd = along(u)
+        side = 1 if i % 2 == 0 else -1
+        top = skin_along(B, mid, np.array([0, 0, 1.0]))
+        k = math.sin(math.pi * min(1.0, u / 2.0))              # biggest over the hips (u = 1)
+        h = pl["h"] * (0.3 + 0.7 * k)
+        lean = math.radians(pl["lean"]) * side
+        up = unit([math.sin(lean), -0.08, math.cos(lean)])
+        base = top + np.array([side * h * 0.1, 0, -h * 0.16])
+        mid_p = base + up * h * 0.45
+        tip = base + up * h
+        bl = h * 0.3
+        bone = nearest_bone(top)
+        # (a kite: narrow where it grows out of the back, widest under its middle, pointed)
+        B.add(Cone(base, mid_p, bl * 0.55, bl * 1.0, bone, "plate", k=h * 0.05, flat=[1, 0, 0], thin=pl["thin"]))
+        B.add(Cone(mid_p, tip, bl * 1.0, bl * 0.08, bone, "plate", k=h * 0.04, flat=[1, 0, 0], thin=pl["thin"]))
+        tops.append(tip)
+    # the spikes: two pairs near the tail's end, out, back and up
+    sp = q["spikes"]
+    for j, u in enumerate(sp["at"]):
+        mid, fwd = along(1.0 + u * (cum[-1] - body_len) / body_len)
+        bone = nearest_bone(mid)
+        for side in (1, -1):
+            d = unit([side * 0.85, 0.45 + 0.25 * j, 0.35])
+            surf = skin_along(B, mid, d)
+            L_ = sp["len"] * (1.0 - 0.15 * j)
+            B.add(Cone(surf - d * sp["r"] * 1.2, surf + d * L_, sp["r"], 0.0012, bone, "spike", k=sp["r"] * 0.6))
+            tops.append(surf + d * L_)
+    B.extras["size"] = float(max(B.extras["size"], max(t[2] for t in tops)))
+
+
+def stego_coat(base, belly, plate, tip, stripe_col, spike="efe5cf", seed=0):
+    def coat(P, N, R, body):
+        H = body.extras["H"]
+        col = fill(P, base)
+        col = lay(col, belly, underside(P, N, body, 0.15, -0.5) * 0.85)
+        # broad soft stripes over the back, across
+        back = smoothstep(0.1, 0.7, N[:, 2]) * reg(R, "chest", "belly", "rump", "back", "tail", "neck", "shoulder")
+        band = 0.5 + 0.5 * np.cos(2 * np.pi * (P[:, 1] * 22 + 0.5 * fbm(P, 6, 2, seed)))
+        col = lay(col, stripe_col, smoothstep(0.55, 0.8, band) * back * 0.55)
+        # the plates: the skin's colour at their roots, bright towards their edges and tips
+        pw = reg(R, "plate")
+        hz = np.clip((P[:, 2] - H * 0.9) / (body.extras["size"] - H * 0.9), 0, 1)
+        pc = lay(fill(P, plate), tip, smoothstep(0.45, 0.95, hz))
+        col = col * (1 - pw[:, None]) + pc * pw[:, None]
+        col = lay(col, spike, reg(R, "spike") * 0.9)
+        col = scales(P, N, col, 180, 0.12, seed=seed)
+        col = darken(col, "1c1714", mouth_line(R) * 0.7)
+        col = darken(col, "1c1714", eye_rims(P, body, body.extras["sk"] * 0.1) * 0.6)
+        return col
+    return coat
+
+
+STEGO_COLOURS = [
+    ("Fern", stego_coat("6f9f48", "d6e3a0", "e0a63a", "e04a2a", "4d7a30", seed=1),
+     lizard_eye((0.86, 0.6, 0.14))),
+    ("Violet", stego_coat("8a6bb8", "dccdf0", "e57fb3", "ffd2ea", "64489a", seed=2),
+     lizard_eye((0.95, 0.78, 0.25))),
+    ("Sunset", stego_coat("e08a3c", "f6d8a8", "ffcc4a", "d8302a", "b45d26", seed=3),
+     lizard_eye((0.35, 0.62, 0.3))),
+]
+
+
+def stegosaurs(out, only=None, quick=False):
+    for i, (colour, coat, eye) in enumerate(STEGO_COLOURS):
+        if only is not None and i not in only:
+            continue
+        name = f"pet_stegosaurus_{i}"
+        LP.log(f"{name}: {colour}")
+        Q.make(name, dict(STEGO), coat, os.path.join(out, name + ".glb"), quick=quick, eye=eye, step=0.0011,
+               extend=stego_parts, extras={"pet": "stegosaurus", "variant": i, "breed": colour})
+
+
 KINDS = {
     "puppy": puppies,
     "kitten": kittens,
@@ -1130,4 +1257,5 @@ KINDS = {
     "snail": snails,
     "tiger": tigers,
     "narwhal": narwhals,
+    "stegosaurus": stegosaurs,
 }

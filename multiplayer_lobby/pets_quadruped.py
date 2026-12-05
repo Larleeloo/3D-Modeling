@@ -197,6 +197,9 @@ def build(name, q):
     rig["ears"] = [n for n in B.bones if n.startswith("ear")]
     rig["eyes"] = ["eye_l", "eye_r"]
     rig["shoulder_h"] = H - depth * 0.5
+    for k in ("sit_tail", "lie_tail"):             # how the tail rests (its root's turn, each next one's)
+        if k in q:
+            rig[k] = q[k]
     B.extras["size"] = float(max(H, head_c[2] + sk))
     B.extras.update(H=H, L=L, yF=yF, yH=yH, depth=depth, sk=sk, paw_h=ph)
     return B, rig
@@ -205,6 +208,8 @@ def build(name, q):
 def ears(B, q, head_c, sk):
     e = q["ears"]
     kind = e["kind"]
+    if kind == "none":                            # (a dinosaur's)
+        return
     el, ew, th = e["len"], e["width"], e.get("thin", 0.3)
     for s, side in ((1, "l"), (-1, "r")):
         base = head_c + np.array([s * sk * e.get("x", 0.62), sk * e.get("y", 0.05), sk * e.get("z", 0.62)])
@@ -487,8 +492,9 @@ def sit(body, rig, frames=120):
         breathe(P, rig, ph * 4, 1.0)
         look(P, rig, yaw=12 * math.sin(TAU * ph), tilt=8 * math.sin(TAU * ph * 2) * smoothstep(0.4, 0.6, ph))
         sit_pose(body, rig, P)
+        t0, t1 = rig.get("sit_tail", (30, 8))
         for i, nm in enumerate(rig["tail"]):
-            P.turn(nm, rx=(30 if i == 0 else 8), rz=18 * math.sin(TAU * ph * 2 - i * 0.4))
+            P.turn(nm, rx=(t0 if i == 0 else t1), rz=18 * math.sin(TAU * ph * 2 - i * 0.4))
         blink(P, rig, ph, at=(0.3, 0.8))
         ears_move(P, rig, flick=10 * math.exp(-sq((ph - 0.55) * 35)))
         out.append(P)
@@ -515,8 +521,9 @@ def lie(body, rig, frames=150):
                 h = h + np.array([leg["side"] * rig["paw"] * 1.6, -rig["L"] * 0.45, 0])
                 h[2] = rig["ph"]
                 place_leg(P, leg, h, meta_pitch=-80, paw_pitch=0)
+        t0, t1 = rig.get("lie_tail", (25, 4))
         for i, nm in enumerate(rig["tail"]):
-            P.turn(nm, rx=(25 if i == 0 else 4), rz=(20 + 6 * math.sin(TAU * ph)) * (1 if i else 0.5))
+            P.turn(nm, rx=(t0 if i == 0 else t1), rz=(20 + 6 * math.sin(TAU * ph)) * (1 if i else 0.5))
         blink(P, rig, ph, at=(0.2, 0.7), width=0.07)
         ears_move(P, rig, flick=12 * math.exp(-sq((ph - 0.45) * 35)))
         out.append(P)
@@ -588,10 +595,13 @@ def jump(body, rig, frames=27):
 
 # ====================================================================== making one
 
-def make(name, q, coat, path, size=1024, faces=9000, quick=False, eye=None, extras=None, step=None):
-    """One four-legged pet, built, painted, rigged, animated and exported to `path`."""
+def make(name, q, coat, path, size=1024, faces=9000, quick=False, eye=None, extras=None, step=None, extend=None):
+    """One four-legged pet, built, painted, rigged, animated and exported to `path` (extend(body, rig, q): adds
+    parts of its own before the mesh is made - a stegosaurus's plates)."""
     LP.fresh_scene()
     body, rig = build(name, q)
+    if extend is not None:
+        extend(body, rig, q)
     H = q["H"]
     step = step or H / 115
     ob, F, lo = LP.make_body_mesh(body, step, faces, pad=H * 0.12)
