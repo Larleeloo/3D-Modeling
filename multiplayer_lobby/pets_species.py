@@ -645,7 +645,121 @@ def kittens(out, only=None, quick=False):
                extras={"pet": "kitten", "variant": i, "breed": breed})
 
 
+# ====================================================================== the lizards
+
+LIZARD = dict(
+    body_len=0.14, width=0.032, thick=0.02, belly_h=0.012, neck=0.03,
+    head_len=0.068, head_w=0.025, head_h=0.018, snout=0.55, eye=0.0105,
+    leg_r=0.0064, arm_len=0.028, fore_len=0.03, thigh_len=0.032, shin_len=0.032, toe_r=0.0022, toe_len=0.018,
+    tail=dict(len=0.24, r=0.017, tip=0.0025, bones=9),
+    frames=(18, 10, 6), sweeps=(1.0, 1.5, 2.0), rough=0.5, tongue=(0.79, 0.17, 0.21),
+)
+
+
+def scales(P, N, col, freq=420.0, amount=0.2, seed=0, belly=None):
+    """Small scales: each a touch lighter or darker, the lines between them darker; bigger and squarer
+    under the belly."""
+    d1, d2, ident = worley(P, freq, seed=seed, jitter=0.8)
+    line = 1 - smoothstep(0.04, 0.16, d2 - d1)
+    tone = ((ident % 7) / 6.0 - 0.5) * 0.12
+    col = col * (1 + tone[:, None]) * (1 - amount * line[:, None])
+    if belly is not None:
+        b1, b2, _ = worley(P * np.array([1.0, 0.55, 1.0]), freq * 0.55, seed=seed + 3, jitter=0.35)
+        bl = 1 - smoothstep(0.03, 0.12, b2 - b1)
+        col = col * (1 - amount * 0.6 * (bl * belly)[:, None])
+    return col
+
+
+def lizard_face(P, N, R, body, col, lips, nostril="1a1410"):
+    """The mouth's line along the sides of the head, the nostrils."""
+    mz = body.extras["mouth_z"]
+    hc = body.extras["head_c"]
+    along = reg(R, "snout", "head", "jaw") * smoothstep(hc[1] + body.extras["sk"] * 0.6, hc[1] - body.extras["sk"] * 0.4,
+                                                        P[:, 1])
+    line = (1 - smoothstep(0.0006, 0.0014, np.abs(P[:, 2] - mz))) * along * smoothstep(0.1, 0.5, np.abs(N[:, 0]) + 0.3
+                                                                                        - N[:, 1] * 0.5)
+    col = darken(col, lips, line * 0.85)
+    for c in body.extras["nostrils"]:
+        col = darken(col, nostril, near(P, c, 0.0007, 0.0013) * 0.9)
+    return col
+
+
+def lizard_belly(P, N, R, body, lo=0.1, hi=-0.5):
+    return underside(P, N, body, lo, hi)
+
+
+def coat_emerald(P, N, R, body):
+    col = fill(P, "3bab3c")
+    col = lay(col, "5cc84a", reg(R, "head", "snout", "brow") * 0.6)
+    col = lay(col, "c8e27a", lizard_belly(P, N, R, body) * 0.9)
+    # darker chevrons down the back, light dots along the flanks
+    back = smoothstep(0.35, 0.8, N[:, 2]) * reg(R, "body", "neck", "tail")
+    chev = 0.5 + 0.5 * np.cos(2 * np.pi * (P[:, 1] * 38 + np.abs(P[:, 0]) * 30))
+    col = lay(col, "1f6e2c", smoothstep(0.72, 0.9, chev) * back * 0.75)
+    d1, d2, ident = worley(P, 150, seed=5, jitter=0.9)
+    dots = (1 - smoothstep(0.1, 0.16, d1)) * ((ident % 3) == 0) * smoothstep(0.1, 0.6, np.abs(N[:, 0]))
+    col = lay(col, "e6f5a8", dots * reg(R, "body", "neck") * 0.9)
+    col = lay(col, "2d8a34", reg(R, "toe") * 0.4)
+    col = scales(P, N, col, 430, 0.22, belly=lizard_belly(P, N, R, body))
+    return lizard_face(P, N, R, body, col, "1d4a1e")
+
+
+def coat_sapphire(P, N, R, body):
+    col = fill(P, "2c5fcf")
+    col = lay(col, "3f7fe6", reg(R, "head", "snout", "brow") * 0.6)
+    col = lay(col, "a7cdf4", lizard_belly(P, N, R, body) * 0.85)
+    # turquoise speckles, dark rings round the tail
+    d1, d2, ident = worley(P, 210, seed=9, jitter=0.95)
+    spk = (1 - smoothstep(0.12, 0.2, d1)) * ((ident % 2) == 0) * (1 - lizard_belly(P, N, R, body))
+    col = lay(col, "52d6dc", spk * 0.85)
+    td, tl = along_tail(P, body)
+    rings = smoothstep(0.55, 0.75, 0.5 + 0.5 * np.cos(2 * np.pi * td * 28)) * reg(R, "tail") * smoothstep(0.02, 0.06, td)
+    col = lay(col, "152a66", rings * 0.85)
+    col = lay(col, "1d3f97", smoothstep(0.5, 0.9, N[:, 2]) * reg(R, "body", "neck") * 0.35)
+    col = scales(P, N, col, 430, 0.24, seed=2, belly=lizard_belly(P, N, R, body))
+    return lizard_face(P, N, R, body, col, "13234f")
+
+
+def coat_ember(P, N, R, body):
+    col = fill(P, "e5641e")
+    col = lay(col, "f08a2c", reg(R, "head", "snout", "brow") * 0.5)
+    col = lay(col, "f7cf74", lizard_belly(P, N, R, body) * 0.9)
+    # dark spots, irregular (a leopard gecko's), bands on the tail
+    d1, d2, ident = worley(P * np.array([1.0, 0.8, 1.0]), 120, seed=13, jitter=0.95)
+    size = 0.2 + 0.1 * ((ident % 4) / 3.0) + 0.06 * fbm(P, 300, 2, 4)
+    spot = (1 - smoothstep(size - 0.04, size + 0.03, d1)) * (1 - lizard_belly(P, N, R, body))
+    col = lay(col, "35190c", spot * 0.92)
+    td, tl = along_tail(P, body)
+    bands = smoothstep(0.6, 0.8, 0.5 + 0.5 * np.cos(2 * np.pi * td * 20)) * reg(R, "tail") * smoothstep(0.03, 0.07, td)
+    col = lay(col, "3a1a0c", bands * 0.85 * (1 - lizard_belly(P, N, R, body) * 0.6))
+    col = scales(P, N, col, 400, 0.18, seed=6, belly=lizard_belly(P, N, R, body))
+    return lizard_face(P, N, R, body, col, "4a200e")
+
+
+def lizard_eye(iris, pupil="round", pupil_r=0.36):
+    return {"iris": iris, "pupil": pupil, "iris_r": 0.9, "pupil_r": pupil_r, "sclera": (0.35, 0.28, 0.14)}
+
+
+LIZARD_COLOURS = [
+    ("Emerald", dict(LIZARD), coat_emerald, lizard_eye((0.86, 0.58, 0.12))),
+    ("Sapphire", dict(LIZARD, crest=7), coat_sapphire, lizard_eye((0.9, 0.72, 0.2))),
+    ("Ember", dict(LIZARD, head_w=0.027, snout=0.62), coat_ember, lizard_eye((0.8, 0.46, 0.2), "slit", 0.24)),
+]
+
+
+def lizards(out, only=None, quick=False):
+    import pets_reptile as RP
+    for i, (colour, q, coat, eye) in enumerate(LIZARD_COLOURS):
+        if only is not None and i not in only:
+            continue
+        name = f"pet_lizard_{i}"
+        LP.log(f"{name}: {colour}")
+        RP.make_lizard(name, q, coat, os.path.join(out, name + ".glb"), quick=quick, eye=eye,
+                       extras={"pet": "lizard", "variant": i, "breed": colour})
+
+
 KINDS = {
     "puppy": puppies,
     "kitten": kittens,
+    "lizard": lizards,
 }
