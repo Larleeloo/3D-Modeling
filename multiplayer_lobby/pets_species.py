@@ -14,7 +14,7 @@ import numpy as np
 
 import lobby_pets as LP
 import pets_quadruped as Q
-from lobby_pets import fbm, smoothstep, srgb, value_noise, worley
+from lobby_pets import fbm, smoothstep, srgb, unit, value_noise, worley
 
 # ====================================================================== painting helpers
 
@@ -1047,10 +1047,87 @@ def tigers(out, only=None, quick=False):
                extras={"pet": "tiger", "variant": i, "breed": breed})
 
 
+# ====================================================================== the narwhals
+
+NARWHAL = dict(
+    len=0.34, girth=0.074, z=0.11, tail_up=0.1,
+    fluke=dict(span=0.09, chord=0.056, thick=0.0062, sweep=28),
+    flipper=dict(len=0.045, chord=0.026, thick=0.0055),
+    tusk=dict(len=0.17, r=0.0062, tip=0.0019, up=0.1),
+    eye=0.0115, hover=0.85, size=0.5, speeds=(1.2, 3.0, 6.0), rough=0.45,
+)
+
+
+def tusk_spiral(P, body, turns=7.0):
+    """Where on the tusk's spiral each point is: the groove (0..1, winding to the left as a narwhal's does)
+    and how far along the tusk (0 at the lip, 1 at the tip)."""
+    tb, tt = body.extras["tusk"]
+    a = tt - tb
+    La = np.linalg.norm(a)
+    a = a / La
+    t = (P - tb) @ a / La
+    e1 = unit(np.cross(a, [0, 0, 1]))
+    e2 = np.cross(a, e1)
+    v = P - tb
+    ang = np.arctan2(v @ e2, v @ e1)
+    return stripe(t * turns - ang / (2 * np.pi), 0.3), np.clip(t, 0, 1)
+
+
+def narwhal_coat(base, back, belly, spot, ivory, groove, seed=0, spots=1.0):
+    def coat(P, N, R, body):
+        Rg = body.extras["R"]
+        col = fill(P, base)
+        col = lay(col, back, smoothstep(0.1, 0.8, N[:, 2]) * 0.6)
+        col = lay(col, belly, smoothstep(-0.05, -0.6, N[:, 2]) * 0.9)
+        # mottled spots: crowded on the back, fewer down the sides, none underneath
+        d1, d2, ident = worley(P * np.array([1.0, 0.8, 1.0]), 95, seed=seed, jitter=0.9)
+        r = 0.16 + 0.22 * ((ident % 7) / 6.0)
+        sp = 1 - smoothstep(r - 0.07, r + 0.02, d1)
+        where = smoothstep(-0.3, 0.55, N[:, 2]) * (1 - reg(R, "tusk")) * (1 - 0.6 * reg(R, "head"))
+        col = lay(col, spot, sp * where * 0.8 * spots)
+        col = lay(col, spot, reg(R, "fluke", "flipper") * smoothstep(-0.2, 0.6, N[:, 2]) * 0.3)
+        # the smile: a little curved line low on the front of the head; the blowhole on top
+        m = body.extras["mouth"]
+        x = P[:, 0] / Rg
+        curve = m[2] + Rg * 0.22 * x * x
+        front = reg(R, "head") * smoothstep(0.0, -0.4, N[:, 1] - 0.3) * (1 - smoothstep(0.38, 0.48, np.abs(x)))
+        line = (1 - smoothstep(0.001, 0.002, np.abs(P[:, 2] - curve))) * front
+        col = darken(col, "2a1d26", line * 0.75)
+        hole = body.extras["blowhole"]
+        hd = np.hypot(P[:, 0] / 1.6, P[:, 1] - hole[1])
+        col = darken(col, "2a1d26", (1 - smoothstep(0.003, 0.0048, hd)) * smoothstep(0.6, 0.85, N[:, 2]) * 0.6)
+        # the tusk: ivory, its groove winding round, whiter to the tip
+        g, t = tusk_spiral(P, body)
+        tc = lay(lay(fill(P, ivory), groove, g * 0.65), "ffffff", smoothstep(0.6, 1.0, t) * 0.3)
+        tw = smoothstep(0.4, 0.7, reg(R, "tusk"))
+        col = col * (1 - tw[:, None]) + tc * tw[:, None]
+        return col
+    return coat
+
+
+NARWHAL_COLOURS = [
+    ("Arctic", narwhal_coat("cfd6de", "8e99a6", "f4f7fa", "4b5562", "efe6d0", "b4a385", seed=1)),
+    ("Bubblegum", narwhal_coat("f6a9c9", "e57aab", "ffe6f1", "c95b8e", "fff3f8", "e6a2c2", seed=2, spots=0.7)),
+    ("Lagoon", narwhal_coat("5cc8c2", "2e9c9f", "d9f6f2", "1f7480", "f3fbf8", "a3d6cd", seed=3, spots=0.8)),
+]
+
+
+def narwhals(out, only=None, quick=False):
+    import pets_narwhal as NW
+    for i, (colour, coat) in enumerate(NARWHAL_COLOURS):
+        if only is not None and i not in only:
+            continue
+        name = f"pet_narwhal_{i}"
+        LP.log(f"{name}: {colour}")
+        NW.make_narwhal(name, dict(NARWHAL), coat, os.path.join(out, name + ".glb"), quick=quick,
+                        extras={"pet": "narwhal", "variant": i, "breed": colour})
+
+
 KINDS = {
     "puppy": puppies,
     "kitten": kittens,
     "lizard": lizards,
     "snail": snails,
     "tiger": tigers,
+    "narwhal": narwhals,
 }

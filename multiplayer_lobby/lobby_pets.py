@@ -512,11 +512,12 @@ def euclidean(F, step):
     """The field remade as true distances (metres) to its surface. The solids' own distances are only
     bounds - a thin one (an ear, a fin) is pressed flat, and its distance grows several times slower
     than the real one - and occlusion measured with them comes out dark and speckled round them."""
-    from scipy.ndimage import distance_transform_edt
+    from scipy.ndimage import distance_transform_edt, gaussian_filter
     inside = F < 0
     out = distance_transform_edt(~inside)
     inn = distance_transform_edt(inside)
-    return (np.where(inside, -(inn - 0.5), out - 0.5) * step).astype(np.float32)
+    # (softened a little: whole cells make rings of shade on a smooth skin - a narwhal's)
+    return gaussian_filter(np.where(inside, -(inn - 0.5), out - 0.5), 2.0).astype(np.float32) * step
 
 
 def occlusion(F, lo, step, P, N, reach):
