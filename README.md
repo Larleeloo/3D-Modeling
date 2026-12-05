@@ -1821,7 +1821,8 @@ python items/item_spin_sprites.py draw /tmp/spin_cache /path/to/Larsons-Game/ass
 
 The 3D models of [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game)
 (Larson's Arcade, a multiplayer lobby in a retro arcade): two characters to
-play, a wardrobe for them, and the arcade. Every file is made by a script, run
+play, a wardrobe for them, the arcade, the rooms and the pets of its prize
+counter. Every file is made by a script, run
 in Blender 5.2 (or with Blender as a Python module), and lands in
 `multiplayer_lobby/export/` as a `.glb` for the game - copied into the game's
 `assets/models/` - and a `.blend` to open and change.
@@ -1832,13 +1833,21 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 | `lobby_animations.py` | the 16 animations, on either generic model's rig (`lobby_characters.py` runs it) |
 | `lobby_textures.py` | the cloth textures in `textures/`: denim, jersey, fleece, rib, leather, canvas, rubber, knit, hair, the T-shirts' prints |
 | `glb_finish.py` | the pass over every character export: the lips baked into the face, the skin and brows made neutral so the game can tint them, what the game does not read left out, the images made smaller |
-| `arcade_room.py` | `arcade_room.glb` / `.blend` and `arcade_cabinet.glb` / `.blend` |
+| `arcade_room.py` | `arcade_room.glb` / `.blend` and `arcade_cabinet.glb` / `.blend`, and the rooms the prize counter unlocks, `arcade_theme_office.glb`, `arcade_theme_medieval.glb` and `arcade_theme_beach.glb` |
 | `arcade_art.py` | the arcade's textures in `textures/` (`arcade_room.py` runs it) |
+| `arcade_theme_art.py` | the prize counter's rooms' textures in `textures/` (`arcade_room.py` runs it) |
+| `lobby_pets.py` | the pets, in `export/pets/`: `pet_<kind>_<n>.glb` / `.blend`, one a breed, colour or pattern (55 in all) - the shapes, coats, rig and clips every pet is made with |
+| `pets_species.py` | each pet's breeds and colours (in the game's order: the n-th is `pet_<kind>_<n>`) and what makes each one itself |
+| `pets_quadruped.py` | the four-legged body plan: the puppies, the kittens, the tiger and the stegosaurs |
+| `pets_reptile.py`, `pets_snail.py`, `pets_narwhal.py`, `pets_alien.py` | the lizard, the snail, the narwhal and the space alien, each its own shape, rig and gaits |
+| `pets_alien_coats.py` | the space alien's 20 patterns, painted onto one shape |
 
 ```bash
 python multiplayer_lobby/lobby_characters.py [feminine|masculine|both] [out_dir] [--fast]   # about 1.5 minutes a body
 python multiplayer_lobby/arcade_room.py [out_dir] [--new-art]                               # a few seconds
+python multiplayer_lobby/lobby_pets.py <puppy|kitten|lizard|snail|tiger|narwhal|stegosaurus|alien ...|all> [only=0,3] [out=dir] [quick]
 cp multiplayer_lobby/export/*.glb /path/to/Larsons-Multiplayer-Game/assets/models/
+cp multiplayer_lobby/export/pets/*.glb /path/to/Larsons-Multiplayer-Game/assets/models/pets/
 ```
 
 ### The characters
@@ -1895,3 +1904,36 @@ and named on a 10 cm grid: paint over it (or over the art) and save it as
 `arcade_cabinet_art.png`, then run `arcade_room.py` again. Art that is there
 is kept; `--new-art` makes the placeholder art again (a synthwave side, a lit
 marquee, an attract screen saying COMING SOON).
+
+### The pets
+
+The prize counter's pets, which follow their owners round the lobby: puppies
+and kittens in ten breeds each, a lizard in three colours, a snail in five, a
+full-sized tiger, a tiny narwhal in three colours that swims through the air,
+a tiny stegosaurus in three, and a space alien in twenty patterns (some glowing
+in the dark). Each is mid-poly (about 10,000 triangles, 12,000 for the tiger
+and the alien), with one skeleton and its clips: idle, walk, run, sprint, sit,
+lie and jump, and for the puppies and kittens happy (being petted) and eat (a
+treat).
+
+Every pet is made in code the same way:
+
+* **the shape**: solids put on its bones (ellipsoids, round cones, rounded
+  boxes) blended smoothly into one surface - their distances sampled on a grid,
+  the surface found by marching cubes, decimated to mid-poly and unwrapped;
+* **the coat** (or shell, scales or pattern): painted texel by texel from where
+  each texel is on the body and patterns of noise, spots and stripes, darkened
+  in the creases by ambient occlusion from the same distance field;
+* **the eyes**: glossy spheres of their own (almonds for the alien), painted
+  with an iris, a pupil and a catchlight, which blink;
+* **the rig and the clips**: bones where the solids were put, each vertex with
+  the bones of the solids nearest it; the clips authored pose by pose at 30
+  frames a second, the legs by inverse kinematics on the footfalls of each
+  gait and the spine, head, ears and tail by curves on the cycle.
+
+The armature's extras say what the game needs: `pet`, `variant` and `breed`,
+the metres a second each gait covers (`walk_speed`, `run_speed`,
+`sprint_speed`), its height (`size`) and, for the narwhal, how high it floats
+(`hover`). A puppy takes about a minute to build, a snail about 12 seconds, all
+twenty aliens about three minutes (the shape, rig and clips once, then each
+pattern painted on). It needs numpy, scipy and scikit-image in Blender's Python.
