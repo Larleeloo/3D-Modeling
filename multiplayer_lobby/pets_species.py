@@ -758,8 +758,162 @@ def lizards(out, only=None, quick=False):
                        extras={"pet": "lizard", "variant": i, "breed": colour})
 
 
+# ====================================================================== the snails
+
+SNAIL = dict(
+    foot_len=0.2, foot_w=0.03, foot_h=0.032, head_r=0.02, eye=0.0062,
+    stalk=dict(len=0.055, r=0.0034, feeler=0.016, out=0.32, fwd=0.38),
+    shell=dict(centre=(0, 0.03, 0.084), R=0.046, turns=3.2, grow=2.3, end=-78, apex=0.55, tilt=0.15, fat=1.22),
+    rough=0.4,
+)
+
+
+def shell_param(P, sp):
+    """Where on the shell's coil each point is: the angle along the coil (radians, growing to the
+    opening), the angle round the tube (0: outward, + towards the apex's side), and how far along (0..1)."""
+    from scipy.spatial import cKDTree
+    pts, th = sp["pts"], sp["th"]
+    m = 8
+    t = np.linspace(0, len(pts) - 1, (len(pts) - 1) * m + 1)
+    i0 = np.minimum(np.floor(t).astype(int), len(pts) - 2)
+    f = (t - i0)[:, None]
+    dense = pts[i0] * (1 - f) + pts[i0 + 1] * f
+    dth = th[i0] * (1 - f[:, 0]) + th[i0 + 1] * f[:, 0]
+    _, j = cKDTree(dense).query(P)
+    c, ax = sp["c"], sp["ax"]
+    on = dense[j]
+    rad = on - c - np.outer((on - c) @ ax, ax)
+    rad /= np.maximum(np.linalg.norm(rad, axis=1, keepdims=True), 1e-9)
+    v = P - on
+    psi = np.arctan2(np.einsum("ij,j->i", v, ax), np.einsum("ij,ij->i", v, rad))
+    theta = dth[j]
+    along = (theta - th[0]) / (th[-1] - th[0])
+    return theta, psi, along
+
+
+def snail_mouth(P, body):
+    """How much a point is inside the shell's opening (the hollow and the body showing in it): 1 deep in it,
+    0 on the lip and the shell. (By shape: the coat's regions cannot see a hollow.)"""
+    sp = body.extras["spiral"]
+    r1 = sp["r"][-1]
+    v = P - sp["end"]
+    t = v @ sp["tdir"]
+    rad = np.linalg.norm(v - np.outer(t, sp["tdir"]), axis=1)
+    return smoothstep(0.92, 0.8, rad / r1) * smoothstep(-0.3, -0.12, t / r1)
+
+
+def snail_body(P, N, R, body, base, sole, dark):
+    """The soft body: rounded tubercles (each a little lighter in its middle), the sole and fringe lighter,
+    the stalks darker towards their tips, the mantle in the shell's opening darker."""
+    col = fill(P, base)
+    soft = 1 - reg(R, "shell", "lip")
+    col = lay(col, sole, (np.maximum(underside(P, N, body, 0.2, -0.4), reg(R, "skirt") * smoothstep(0.2, -0.3, N[:, 2]))
+                          * 0.8) * soft)
+    d1, d2, ident = worley(P * np.array([1.0, 0.55, 1.0]), 210, seed=3, jitter=0.8)
+    dome = smoothstep(0.0, 0.42, d2 - d1)
+    bumps = soft * (1 - reg(R, "bulb"))
+    col = col * (1 - bumps * (0.13 * (1 - dome) - 0.04 * ((ident % 5) / 4.0 - 0.5)))[:, None]
+    col = lay(col, dark, reg(R, "stalk", "feeler") * 0.25 + reg(R, "bulb") * 0.6 + snail_mouth(P, body) * 0.12)
+    col = lay(col, dark, smoothstep(0.5, 0.9, N[:, 2]) * reg(R, "head", "body") * 0.2)
+    return col
+
+
+def snail_shell(P, N, R, body, col, paint):
+    """Lays the shell's colours (paint(theta, psi, along) -> colours) over the shell's points, the opening's
+    lip pale, fine growth lines across the coil."""
+    w = reg(R, "shell", "lip") * (1 - snail_mouth(P, body))
+    on = w > 0.02
+    if not on.any():
+        return col
+    theta, psi, along = shell_param(P[on], body.extras["spiral"])
+    sc = paint(P[on], theta, psi, along)
+    growth = 1 - smoothstep(0.0, 0.25, np.abs(np.sin(theta * 22 + 0.4 * np.sin(psi * 3))))
+    sc = sc * (1 - 0.12 * growth[:, None])
+    sc = sc * (0.9 + 0.1 * smoothstep(0.0, 0.25, along))[:, None]
+    col = col.copy()
+    col[on] = col[on] * (1 - w[on, None]) + sc * w[on, None]
+    lip = smoothstep(0.5, 0.9, reg(R, "lip")) * w
+    col = lay(col, "efe3cf", lip * 0.6)
+    return col
+
+
+def band(psi, at, width):
+    return 1 - smoothstep(width * 0.6, width, np.abs(((psi - at + np.pi) % (2 * np.pi)) - np.pi))
+
+
+def paint_garden(P, theta, psi, along):
+    c = fill(P, "b9874c")
+    c = lay(c, "d9b07a", smoothstep(-1.2, 0.6, psi) * 0.4)
+    flecks = smoothstep(0.1, 0.35, fbm(P, 220, 2, 17))
+    for at in (0.35, -0.25, 1.05):
+        c = lay(c, "4e2c14", band(psi, at, 0.2) * (1 - flecks * 0.7) * 0.9)
+    c = lay(c, "efd6a4", (1 - smoothstep(0.06, 0.12, np.abs(np.sin(theta * 5 + psi)))) * flecks * 0.5)
+    return c
+
+
+def paint_candy(P, theta, psi, along):
+    c = fill(P, "f7a3c8")
+    stripes = 0.5 + 0.5 * np.cos(psi * 4 + theta * 0.6)
+    c = lay(c, "fff2f7", smoothstep(0.55, 0.7, stripes))
+    c = lay(c, "e0408a", 1 - smoothstep(0.12, 0.24, stripes))
+    return c
+
+
+def paint_ocean(P, theta, psi, along):
+    c = lay(fill(P, "4fcfd2"), "1d58a6", smoothstep(0.15, 0.95, along))
+    wave = np.sin(psi * 3 + np.sin(theta * 3) * 0.8)
+    c = lay(c, "f2fbff", (1 - smoothstep(0.1, 0.26, np.abs(wave))) * 0.9)
+    c = lay(c, "0e3a78", band(psi, -0.9, 0.25) * 0.6)
+    return c
+
+
+def paint_sunshine(P, theta, psi, along):
+    c = fill(P, "f7c52c")
+    c = lay(c, "fbe27a", smoothstep(-0.8, 0.8, psi) * 0.5)
+    c = lay(c, "e8701c", band(psi, 0.15, 0.42) * 0.9)
+    c = lay(c, "7a3a12", band(psi, -0.45, 0.1) * 0.8)
+    return c
+
+
+def paint_lilac(P, theta, psi, along):
+    c = lay(fill(P, "b896e0"), "e4d3f7", smoothstep(0.6, 0.0, along) * 0.5)
+    for at in (0.55, -0.2):
+        c = lay(c, "e9dcf8", band(psi, at, 0.28) * 0.85)
+    c = lay(c, "6d45a8", band(psi, 0.18, 0.08) * 0.8)
+    c = lay(c, "6d45a8", band(psi, -0.62, 0.08) * 0.7)
+    return c
+
+
+def snail_coat(base, sole, dark, paint):
+    def coat(P, N, R, body):
+        col = snail_body(P, N, R, body, base, sole, dark)
+        return snail_shell(P, N, R, body, col, paint)
+    return coat
+
+
+SNAIL_COLOURS = [
+    ("Garden", dict(SNAIL), snail_coat("7d7062", "b9ad9c", "3a3129", paint_garden)),
+    ("Candy Pink", dict(SNAIL), snail_coat("d8b2c2", "f1dde5", "8a5a6e", paint_candy)),
+    ("Ocean Blue", dict(SNAIL), snail_coat("90a6b9", "cbd9e4", "3f5367", paint_ocean)),
+    ("Sunshine", dict(SNAIL), snail_coat("d9c38e", "f2e6c0", "7d6a3e", paint_sunshine)),
+    ("Lilac", dict(SNAIL), snail_coat("aa9cba", "dcd4e6", "5d4f70", paint_lilac)),
+]
+
+
+def snails(out, only=None, quick=False):
+    import pets_snail as SN
+    for i, (colour, q, coat) in enumerate(SNAIL_COLOURS):
+        if only is not None and i not in only:
+            continue
+        name = f"pet_snail_{i}"
+        LP.log(f"{name}: {colour}")
+        SN.make_snail(name, q, coat, os.path.join(out, name + ".glb"), quick=quick,
+                      extras={"pet": "snail", "variant": i, "breed": colour})
+
+
 KINDS = {
     "puppy": puppies,
     "kitten": kittens,
     "lizard": lizards,
+    "snail": snails,
 }
