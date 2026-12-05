@@ -314,7 +314,7 @@ def image(name):
         TX.save(name, TEXTURES)
     img = bpy.data.images.load(path, check_existing=True)
     img.name = "lobby_" + name
-    has_alpha = name.startswith("print_")
+    has_alpha = name.startswith(("print_", "mesh_"))
     img.file_format = 'PNG' if has_alpha else 'JPEG'
     img.pack()
     _images[name] = img
@@ -356,8 +356,9 @@ def material(name, tex=None, tint=None, color=(1.0, 1.0, 1.0), rough=0.8, metal=
             nt.links.new(ti.outputs["Color"], mix.inputs["A"])
             mix.inputs["B"].default_value = (*color, 1.0)
             nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+        if alpha == 'MASK' and not tex.startswith("mesh_"):
+            ti.extension = 'EXTEND'         # (a print: clear past its edges, not repeated; a net repeats)
         if alpha == 'MASK':
-            ti.extension = 'EXTEND'         # (a print: clear past its edges, not repeated)
             rnd = nt.nodes.new("ShaderNodeMath")
             rnd.operation = 'ROUND'
             nt.links.new(ti.outputs["Alpha"], rnd.inputs[0])
@@ -419,6 +420,31 @@ def mats():
         "watch_face": material("Watch_Face", None, color=(0.05, 0.05, 0.06), rough=0.15,
                                emit=(0.2, 1.0, 0.4), emit_strength=0.6),
         "hair": material("Hair", "hair", tint="hair", rough=0.55),
+        # the prize counter's clothes (Larsons-Multiplayer-Game's tokens/Unlockables)
+        # glowing ones: their glow (and colour) the wearer's colour made vivid ("<tint>_glow", the game's
+        # Avatar.GLOWS): the shader adds emission times the tint
+        "tophat": material("Tophat_Satin", None, color=(0.035, 0.035, 0.04), rough=0.3),
+        "glow_hat": material("Hat_Glow", None, tint="hat_glow", rough=0.3, emit=(1.0, 1.0, 1.0), emit_strength=2.2),
+        "mesh_top": material("Mesh_Top", "mesh_net", tint="shirt_glow", rough=0.45, alpha='MASK',
+                             emit=(1.0, 1.0, 1.0), emit_strength=1.3),
+        "mesh_bottom": material("Mesh_Bottom", "mesh_net", tint="pants_glow", rough=0.45, alpha='MASK',
+                                emit=(1.0, 1.0, 1.0), emit_strength=1.3),
+        "glow_band_top": material("Mesh_Band_Top", "rib", tint="shirt_glow", rough=0.6, emit=(1.0, 1.0, 1.0),
+                                  emit_strength=1.6),
+        "glow_band_bottom": material("Mesh_Band_Bottom", "rib", tint="pants_glow", rough=0.6,
+                                     emit=(1.0, 1.0, 1.0), emit_strength=1.6),
+        # light-up soles: the game sets each foot's tint ("lights_l", "lights_r") as it comes down
+        "lights_l": material("Sole_Lights_L", None, tint="lights_l", rough=0.25, emit=(1.0, 1.0, 1.0),
+                             emit_strength=3.5),
+        "lights_r": material("Sole_Lights_R", None, tint="lights_r", rough=0.25, emit=(1.0, 1.0, 1.0),
+                             emit_strength=3.5),
+        "clown_upper": material("Clown_Leather", "leather", tint="shoes", rough=0.28),
+        "clown_sole": material("Clown_Sole", "rubber", color=(1.0, 0.80, 0.10), rough=0.6),
+        "clown_laces": material("Clown_Laces", None, color=(0.97, 0.97, 0.95), rough=0.9),
+        "sheriff": material("Sheriff_Twill", "canvas", tint="shirt", rough=0.85),
+        "sheriff_trim": material("Sheriff_Trim", "canvas", tint="shirt", color=(0.80, 0.78, 0.74), rough=0.85),
+        "snaps": material("Pearl_Snaps", "snaps_pearl", rough=0.2),
+        "felt_ten": material("Hat_Felt_Tall", "fleece", tint="hat", rough=0.9),
     }
 
 
@@ -1459,6 +1485,32 @@ def side_trees(template, rig):
     return _SIDE_TREES[template.name]
 
 
+def leg_of(weights, names):
+    """The leg (Left, Right) whose bones weights follow most ((group, weight) pairs; names: each
+    group's name), or None: neither much (the torso)."""
+    side = {"Left": 0.0, "Right": 0.0}
+    for g, w in weights:
+        n = names.get(g, "")
+        if "Leg" in n or "Foot" in n or "Toe" in n:
+            for sd in side:
+                if sd in n:
+                    side[sd] += w
+    sd = max(side, key=side.get)
+    return sd if side[sd] >= 0.5 else None
+
+
+def leg_sides(bm, template, charts):
+    """The side each vertex of a trouser leg keeps to: the leg it follows (where the thighs touch, a
+    little of each thigh's skin is over the body's middle, and charts go by that), else its chart's."""
+    dl = bm.verts.layers.deform.active
+    names = {g.index: g.name for g in template.vertex_groups}
+    out = {}
+    for v, c in charts.items():
+        if c.endswith("_leg"):
+            out[v] = (leg_of(v[dl].items(), names) if dl is not None else None) or c.split("_")[0]
+    return out
+
+
 def settle(bm, weight, passes=30):
     """The cloth over a hollow or a bulge (the crotch) made one smooth sheet: smoothed without
     shrinking (each pass drawn toward its neighbours' middle, then pushed a little the other way),
@@ -2079,7 +2131,7 @@ def worn_over(outer, inner):
     if slot_o == slot_i:
         return False
     if (slot_o, slot_i) in (("shirt", "undertop"), ("pants", "underwear")):
-        return False
+        return outer in SHEER           # (the game leaves these off under any other top or trousers)
     return layer_of(outer) > layer_of(inner)
 
 
@@ -2120,25 +2172,28 @@ def outermost(surface, o, n, reach):
     return far
 
 
-def clear_of(bm, body, outer_cover, inner, gap):
+def clear_of(bm, body, outer_cover, inner, gap, sheer=False, legs=None):
     """Every vertex at least gap outside the garment under it, where that one is seen (inside the
     outer's margin, and a little beyond): measured along the skin's normal from the skin under the
-    vertex. Further in, the inner garment is not drawn (garment_cells) and need not be cleared. Over
-    a shoe, the lift is spread a little over the cloth round it, so that a hem rides over the shoe in
-    one even line, not vertex by vertex."""
+    vertex. Further in, the inner garment is not drawn (garment_cells) and need not be cleared - but
+    under a see-through one (sheer: SHEER) it is drawn all over, and is cleared all over (loose boxers
+    came out through the mesh pants between the legs). Over a shoe, the lift is spread a little over
+    the cloth round it, so that a hem rides over the shoe in one even line, not vertex by vertex.
+    legs: (the side each leg's vertex keeps to, each side's half of the body) - each measured from its
+    own leg's skin (wrap_over)."""
     reach = CLEAR_REACH * U
     lift, way = {}, {}
     for v in bm.verts:
-        b, n, _i, _d = body.find_nearest(v.co)
+        b, n, _i, _d = nearest_skin(v, body, legs)
         if b is None:
             continue
         way[v] = n
         if not inner.cover.on(b):
             continue
         inside = outer_cover(b)
-        if inside > reach:
+        if inside > reach and not sheer:
             continue
-        w = 1.0 if inside <= 0 else 1.0 - inside / reach
+        w = 1.0 if inside <= 0 or sheer else 1.0 - inside / reach
         far = outermost(inner.surface, b, n, 0.08 * U)
         if far is None:
             continue
@@ -2161,6 +2216,127 @@ def clear_of(bm, body, outer_cover, inner, gap):
             v.co += way[v] * a
             moved += 1
     return moved
+
+
+WRAP_REACH = 0.016          # metres round a vertex of a see-through garment that what is under it lifts it (wrap_over)
+WRAP_GAP = 0.005            # metres: the least room it is lifted to over the skin under it
+WRAP_UNDER = 0.008          # ... over a garment under it (the two follow their bones a little differently)
+
+
+def surface_points(ob, keep):
+    """Points of ob's surface where keep(point): its vertices and its faces' middles (the decimated
+    body's vertices are centimetres apart), each with the leg it follows (leg_of; a face's: that its
+    vertices all follow, or None)."""
+    me = ob.data
+    names = {g.index: g.name for g in ob.vertex_groups}
+    side = [leg_of([(g.group, g.weight) for g in v.groups], names) for v in me.vertices]
+    out = [(v.co.copy(), side[v.index]) for v in me.vertices if keep(v.co)]
+    for p in me.polygons:
+        c = p.center.copy()
+        if keep(c):
+            sides = {side[i] for i in p.vertices}
+            out.append((c, sides.pop() if len(sides) == 1 else None))
+    return out
+
+
+def nearest_skin(v, body, legs=None):
+    """The skin nearest a garment's vertex (find_nearest's): a trouser leg's (legs: the side each of
+    its vertices keeps to, each side's half of the body), its own leg's - where the thighs touch, the
+    other thigh's is as near, and its normal leads into this one."""
+    sd = legs[0].get(v) if legs else None
+    return (legs[1][sd] if sd else body).find_nearest(v.co)
+
+
+def wrap_over(bm, body, inside, gap, passes=2, legs=None):
+    """A see-through garment (SHEER) lifted over everything under it that is drawn through it (inside:
+    (point, leg it follows or None, least room over it) of the skin and of what is worn under it,
+    beneath it): each vertex out along the skin's normal under it until neither the skin there (gap)
+    nor any of those within WRAP_REACH of it (across that normal) has less room below it - all of them
+    for the nearest half of that, fading out beyond. Cloth draped and pushed out vertex by vertex skims
+    over a narrow bump (the bulge in front of the masculine body) that then comes out between its
+    vertices. A trouser leg's vertex (legs: as nearest_skin) over its own leg only. How many vertices
+    moved."""
+    if not inside:
+        return 0
+
+    def kd_of(sd):
+        idx = [i for i, (_p, s, _g) in enumerate(inside) if sd is None or s in (sd, None)]
+        kd = KDTree(len(idx))
+        for i in idx:
+            kd.insert(inside[i][0], i)
+        kd.balance()
+        return kd
+    kds = {sd: kd_of(sd) for sd in (None, "Left", "Right")}
+    reach = WRAP_REACH * U
+    moved = set()
+    for _ in range(passes):
+        lift = {}
+        for v in bm.verts:
+            hit = nearest_skin(v, body, legs)
+            if hit[0] is None:
+                continue
+            n = hit[1]
+            best = max(0.0, gap - (v.co - hit[0]).dot(n))
+            for co, i, _d in kds[legs[0].get(v) if legs else None].find_range(v.co, reach):
+                r = co - v.co
+                h = r.dot(n) + inside[i][2]
+                if h <= best:
+                    continue
+                t = min(1.0, max(0.0, 2.0 - 2.0 * (r - n * r.dot(n)).length / reach))
+                best = max(best, h * t * t * (3 - 2 * t))
+            if best > 0:
+                lift[v] = n * best
+        if not lift:
+            break
+        for v, d in lift.items():
+            v.co += d
+            moved.add(v)
+    return len(moved)
+
+
+TUCK_REACH = 0.015          # metres round where something came out through a see-through garment that it is tucked in (tuck)
+
+
+def tuck(outer, body, outer_cover, inner, gap):
+    """A see-through garment (SHEER) over another: wherever the inner one, under the outer's cover,
+    is not gap inside it (loose boxers at the inside of a thigh, which the skin's normals there do not
+    lead to from the cloth: clear_of), the inner pressed in toward the skin until it is - the cloth
+    round that spot with it, less and less to TUCK_REACH away - and never nearer the skin than 1 mm.
+    Under anything else the inner is hidden there, and on its own it is a little snugger there.
+    outer: the outer's finished surface (a BVH). How many vertices of the inner moved."""
+    me = inner.ob.data
+    under = {}
+    for v in me.vertices:
+        b, bn, _i, _d = body.find_nearest(v.co)
+        if b is not None and outer_cover(b) > 0:
+            under[v.index] = (b, bn)
+    need = {}
+    for i, (b, bn) in under.items():
+        p = me.vertices[i].co
+        loc, n, _f, _d = outer.find_nearest(p)
+        if loc is not None:
+            a = (p - loc).dot(n) + gap
+            if a > 0:
+                need[i] = a
+    if not need:
+        return 0
+    kd = KDTree(len(under))
+    for i in under:
+        kd.insert(me.vertices[i].co, i)
+    kd.balance()
+    reach = TUCK_REACH * U
+    move = {}
+    for i, a in need.items():
+        for _co, j, d in kd.find_range(me.vertices[i].co, reach):
+            t = 1.0 - d / reach
+            move[j] = max(move.get(j, 0.0), a * t * t * (3 - 2 * t))
+    for j, a in move.items():
+        b, bn = under[j]
+        v = me.vertices[j]
+        room = (v.co - b).dot(bn) - 0.001 * U
+        v.co -= bn * max(0.0, min(a, room))
+    me.update()
+    return len(move)
 
 
 # ------------------------------------------------------------------ the garments
@@ -2253,7 +2429,29 @@ GARMENTS = [
          offset=0.006, loose=dict(torso=dict(hull=True, hang=0.40, ease=0.002),
                                   limbs=dict(hull=True, hang=0.3, ease=(0.004, 0.008)), ramp=0.05),
          tile=0.10, mats=["jersey"], margin=(0.010, 0.016)),
+    # the prize counter's: see-through glowing mesh (what is under it still shows: SHEER), and a sheriff's
+    # western shirt (its collar, pockets, placket and snaps added: sheriff_details)
+    dict(name="shirt_mesh", start=TORSO | {"shoulders", "upperarms", "forearms", "head", "thighs_top"},
+         cuts=[("forearm", 0.93, "tight"), ("neck", 0.0, COLLAR_TILT), ("waist", -0.030, "below", -4.0, "free")],
+         offset=0.007, loose=dict(TOP_LOOSE, limbs=dict(hull=True, hang=0.2, ease=(0.006, 0.008)), ramp=0.06),
+         tile=0.07, mats=["mesh_top"], margin=(0.014, 0.030),
+         bands=[(1, 0.012, "glow_band_top"), (0, 0.016, "glow_band_top"), (2, 0.016, "glow_band_top")]),
+    dict(name="pants_mesh", start=HIPS | LEGS - {"feet"} | {"belly"},
+         cuts=[("waist", 0.022, "above", 6.0, "tight"), ("leg", 0.90, "tight")],
+         offset=0.009, loose=dict(torso=dict(hull=True, hang=0.35, ease=0.005),
+                                  limbs=dict(hull=True, hang=0.14, ease=(0.008, 0.014)), ramp=0.08, seat=-0.010),
+         tile=0.07, mats=["mesh_bottom"], margin=(0.012, 0.030),
+         bands=[(0, 0.026, "glow_band_bottom"), (1, 0.020, "glow_band_bottom")]),
+    dict(name="shirt_sheriff", start=TORSO | {"shoulders", "upperarms", "forearms", "head", "thighs_top"},
+         cuts=[("forearm", 0.95, "tight"), ("neck", 0.004, COLLAR_TILT), ("waist", -0.036, "below", -4.0, "free")],
+         offset=0.011, loose=dict(torso=dict(hull=True, hang=0.14, ease=0.010),
+                                  limbs=dict(hull=True, hang=0.2, ease=(0.008, 0.012)), ramp=0.07),
+         tile=0.10, mats=["sheriff", "sheriff_trim", "snaps"], margin=(0.014, 0.030),
+         bands=[(0, 0.045, "sheriff_trim")], details="sheriff"),
 ]
+# see-through: hides nothing (the skin and what is worn under it are drawn, and not cut for it), and is
+# worn over an undershirt or underwear (which the game draws under it: Cosmetics.sheer)
+SHEER = {"shirt_mesh", "pants_mesh"}
 
 
 def sleeve_seam(bm, rig):
@@ -2354,38 +2552,63 @@ def make_garment(spec, template, rig, arm, coll, M, tree, smooth_tree, worn):
     loosen(bm, rig, spec, charts, tdist)
     taubin(bm, 2)
     # off the skin: where the skin under it is drawn (near its edges) further than where it is hidden
-    hidden = {v: cover(orig[v]) > 0 for v in bm.verts}
+    # (under a see-through one it is drawn all over)
+    hidden = {v: cover(orig[v]) > 0 for v in bm.verts} if name not in SHEER else {}
     gap = lambda v: off * (0.35 if hidden.get(v) else 0.8)  # noqa: E731
     # (a trouser leg off its own leg only: pushed off whatever skin is nearest, the inside of one leg
     # can be pushed away from the other thigh and into its own)
     legs = {v for v in bm.verts if charts.get(v, "torso").endswith("_leg")}
+    own = leg_sides(bm, template, charts) if name in SHEER else {v: charts[v].split("_")[0] for v in legs}
     push_out(bm, tree, gap, [v for v in bm.verts if v not in legs])
     halves = side_trees(template, rig)
     for sd in ("Left", "Right"):
-        push_out(bm, halves[sd], gap, [v for v in legs if charts[v].startswith(sd)])
+        push_out(bm, halves[sd], gap, [v for v in legs if own[v] == sd])
     deep = {}
     for v in bm.verts:
         d = min(1.0, max(0.0, cover(orig[v]) / (0.03 * U)))
         deep[v] = d * d * (3 - 2 * d)
-    keep_to_side(bm, rig, charts, deep)
-    if any(f[reg] == REGIONS.index("groin") for f in bm.faces):
-        # the crotch: one smooth sheet over the hollow between the legs (and the bulge in front)
-        cw = crotch_weights(bm, orig, cover, spec.get("crotch", 0.04) * U)
-        settle(bm, cw, passes=30)
-        smooth_weights(bm, cw)
+    # (a see-through leg is not: the skin where the thighs meet is drawn under it, so each leg wraps
+    # its own thigh there - the two legs' cloth crossing inside the other thigh, where neither is seen)
+    sided = name not in SHEER
+    if sided:
         keep_to_side(bm, rig, charts, deep)
+    if any(f[reg] == REGIONS.index("groin") for f in bm.faces):
+        # the crotch: one smooth sheet over the hollow between the legs (and the bulge in front) - not
+        # see-through cloth: settled, it sank into the bulge, drawn under it (settle)
+        cw = crotch_weights(bm, orig, cover, spec.get("crotch", 0.04) * U)
+        settle(bm, cw if name not in SHEER else {}, passes=30)
+        if name not in SHEER:
+            # (see-through cloth moves as the skin it was cut from: smoothed, the crotch of the mesh
+            # pants moved unlike the underwear drawn under it, which came through it in a crouch)
+            smooth_weights(bm, cw)
+        if sided:
+            keep_to_side(bm, rig, charts, deep)
     left = untangle(bm, facing)
     if left:
         log(f"  {name}: {left} faces still turned over")
     # clear of what it is worn over, where that is seen
     under = [w for w in worn if worn_over(name, w.name)]
+    own_legs = (own, halves) if name in SHEER else None
     for w in under:
-        n = clear_of(bm, tree, cover, w, (SHOE_GAP if w.name.startswith("shoes_") else CLEAR_GAP) * U)
+        n = clear_of(bm, tree, cover, w, (SHOE_GAP if w.name.startswith("shoes_") else CLEAR_GAP) * U,
+                     sheer=name in SHEER, legs=own_legs)
         if n:
             log(f"  {name}: {n} vertices kept clear of {w.name}")
+    if name in SHEER:
+        # over all that is drawn through it: the skin, and what it is worn over (each point with the
+        # leg it follows)
+        inside = []
+        for ob, room in [(template, WRAP_GAP)] + [(w.ob, WRAP_UNDER) for w in under]:
+            inside += [(p, sd, room * U) for p, sd in surface_points(ob, lambda p: cover(tree.find_nearest(p)[0]) > 0)]
+        n = wrap_over(bm, tree, inside, WRAP_GAP * U, legs=own_legs)
+        if n:
+            log(f"  {name}: {n} vertices lifted over the skin and what is under it")
     if under:
         untangle(bm, facing, passes=8)
     smooth_boundary(bm, 3)
+    if name in SHEER:
+        # (untangled, the cloth can be drawn back in under what it was lifted over: lifted once more)
+        wrap_over(bm, tree, inside, WRAP_GAP * U, passes=4, legs=own_legs)
     if spec.get("glue") and tdist:
         # an elastic edge (a waistband, a leg opening, a sock's top) held to the skin it was cut from,
         # fading back to the drape glue metres in: there it moves just as that skin does, and the skin
@@ -2442,6 +2665,14 @@ def make_garment(spec, template, rig, arm, coll, M, tree, smooth_tree, worn):
     surface = bm_tree(bm)
     hem(bm, off * 0.9 + 0.003 * U)
     bm.normal_update()
+    if name in SHEER:
+        # what is worn under it and drawn through it, kept inside it
+        done = bm_tree(bm)
+        for w in under:
+            if not w.name.startswith("shoes_"):
+                n = tuck(done, tree, cover, w, CLEAR_GAP * U)
+                if n:
+                    log(f"  {name}: {n} vertices of {w.name} tucked in under it")
     bm.to_mesh(me)
     bm.free()
     ob = new_object(name, me, [g.name for g in template.vertex_groups], arm, coll)
@@ -2449,6 +2680,281 @@ def make_garment(spec, template, rig, arm, coll, M, tree, smooth_tree, worn):
         ob.data.materials.append(M[k])
     log(f"  {name}: {tris(ob)} triangles" + (f", over {', '.join(w.name for w in under)}" if under else ""))
     return Worn(name, ob, cover, surface)
+
+
+# ------------------------------------------------------------------ a sheriff's shirt
+def on_surface(tree, o, d, reach=0.5):
+    """Where the ray from o along d first meets tree: (point, normal), or None."""
+    hit = tree.ray_cast(o, d, reach)
+    if hit[0] is None:
+        return None
+    n = hit[1]
+    return hit[0], (n if n.dot(d) < 0 else -n)
+
+
+def weights_from(ob, src, k=4):
+    """ob's vertices weighted as the nearest of src's, so that it moves with src: the bones' weights
+    (the four strongest of the k nearest vertices', the nearer counting more) and src's other groups
+    (the template's marks, Cover_...) as the nearest vertex has them. (Summed together, a vertex's
+    marks - each 1.0 - crowd its bones out of the four kept, and a vertex left with no bone stays
+    behind where the armature stands.)"""
+    sm = src.data
+    kd = KDTree(len(sm.vertices))
+    for v in sm.vertices:
+        kd.insert(v.co, v.index)
+    kd.balance()
+    names = {g.index: g.name for g in src.vertex_groups}
+    rig = src.find_armature()
+    bones = {b.name for b in rig.data.bones if b.use_deform} if rig is not None else set(names.values())
+    for g in list(ob.vertex_groups):
+        ob.vertex_groups.remove(g)
+    groups = {g.name: ob.vertex_groups.new(name=g.name) for g in src.vertex_groups}
+    for v in ob.data.vertices:
+        acc = {}
+        near = kd.find_n(v.co, k)
+        for co, i, d in near:
+            for ge in sm.vertices[i].groups:
+                if names[ge.group] in bones:
+                    acc[ge.group] = acc.get(ge.group, 0.0) + ge.weight / (d + 1e-5)
+        top = sorted(acc.items(), key=lambda kv: -kv[1])[:4]
+        tot = sum(x for _, x in top) or 1.0
+        for gi, x in top:
+            groups[names[gi]].add([v.index], x / tot, 'REPLACE')
+        if near:
+            for ge in sm.vertices[near[0][1]].groups:
+                if names[ge.group] not in bones:
+                    groups[names[ge.group]].add([v.index], ge.weight, 'REPLACE')
+
+
+def patch(s, tree, rig, outline, off, mat, uv_scale=0.05, rows=6, cols=6, thick=0.0012):
+    """A flat piece laid on the front of tree (a pocket, its flap, the placket): outline(u, v) gives the
+    point (x across to the body's left, z up, in units) of the piece at u, v in 0..1; each is cast
+    back onto the surface along -fwd and lifted off it by off (units); a little edge round it."""
+    hits = []
+    for r in range(rows + 1):
+        row = []
+        for c in range(cols + 1):
+            x, z = outline(c / cols, r / rows)
+            o = rig.mid + rig.left * x + rig.up * (z - rig.level(rig.mid)) + rig.fwd * 0.4
+            hit = on_surface(tree, o, -rig.fwd)
+            if hit is None:
+                log(f"  (a patch missed the surface at {x / U:+.3f} m across, {z / U:.3f} m up: left off)")
+                return None
+            row.append(hit)
+        hits.append(row)
+    # the surface's normals are its facets': each eased over its neighbours' (twice), so that the piece
+    # lies smooth on it, not in steps, and is set off along those
+    ns = [[n.copy() for _p, n in row] for row in hits]
+    for _ in range(2):
+        ns = [[sum((ns[rr][cc] for rr in range(max(0, r - 1), min(rows, r + 1) + 1)
+                    for cc in range(max(0, c - 1), min(cols, c + 1) + 1)), Vector()).normalized()
+               for c in range(cols + 1)] for r in range(rows + 1)]
+    grid = [[(hits[r][c][0] + ns[r][c] * off, ns[r][c]) for c in range(cols + 1)] for r in range(rows + 1)]
+    top = [[s.bm.verts.new(p) for p, _n in row] for row in grid]
+    low = [[s.bm.verts.new(p - n * thick) for p, n in row] for row in grid]
+    for r in range(rows):
+        for c in range(cols):
+            f = s.bm.faces.new((top[r][c], top[r][c + 1], top[r + 1][c + 1], top[r + 1][c]))
+            f.material_index = mat
+            f.smooth = True
+            for lp in f.loops:
+                lp[s.uv].uv = (lp.vert.co.dot(rig.left) / (uv_scale * U), lp.vert.co.dot(rig.up) / (uv_scale * U))
+    # its edge, down to the back face (the back itself left open: it lies on the shirt); the fold
+    # round the top kept sharp
+    ring = [(0, c) for c in range(cols)] + [(r, cols) for r in range(rows)] + \
+           [(rows, c) for c in range(cols, 0, -1)] + [(r, 0) for r in range(rows, 0, -1)]
+    for i, (r, c) in enumerate(ring):
+        r2, c2 = ring[(i + 1) % len(ring)]
+        f = s.bm.faces.new((low[r][c], low[r2][c2], top[r2][c2], top[r][c]))
+        f.material_index = mat
+        e = s.bm.edges.get((top[r][c], top[r2][c2]))
+        if e is not None:
+            e.smooth = False
+    return grid
+
+
+def snap(s, p, n, rig, radius=0.0032, mat=2):
+    """A pearl snap at p on a surface facing n: a low domed button."""
+    ref = rig.up - n * rig.up.dot(n)
+    s.cylinder(p - n * 0.0006, p + n * 0.0016, radius, seg=12, mat=mat, ref=ref)
+    s.disc(p + n * 0.0019, n, ref, radius * 0.82, seg=12, mat=mat)
+
+
+def sheriff_details(w, rig, template, arm, coll, M):
+    """A sheriff's shirt's own parts, on the shirt w as made: a collar (a stand round the neckline and a
+    fall turned down over it, pointed at the front), two chest pockets with pointed flaps and a snap
+    each, a placket down the front with its snaps, and a strap on each shoulder - each laid on the
+    shirt's surface and weighted as the shirt beneath it, then joined to it (one part)."""
+    tree = w.surface
+    s = Shape()
+    nc = neck_centre(rig)
+
+    def above(p, gap):
+        """p, or the point gap out from the shirt's surface where p is nearer it than that (or inside)."""
+        loc, nrm, _i, _d = tree.find_nearest(p)
+        if loc is None:
+            return p
+        if nrm.dot(p - nc - rig.up * (p - nc).dot(rig.up)) < 0:
+            nrm = -nrm
+        return p if (p - loc).dot(nrm) >= gap else loc + nrm * gap
+
+    # the collar: round the shirt's neckline (its highest open edge), a stand and a fall turned down
+    # over it, pointed at the front
+    bm = bmesh.new()
+    bm.from_mesh(w.ob.data)
+    loops = rim_loops(bm, 24)
+    bm.free()
+    neck = max(loops, key=lambda lp: sum(rig.level(p) for p in lp) / len(lp)) if loops else None
+    if neck is not None:
+        def ang(p):
+            d = p - nc
+            return math.atan2(d.dot(rig.left), d.dot(rig.fwd))
+        pts = sorted(neck, key=ang)
+        angs = [ang(p) for p in pts]
+        two_pi = 2 * math.pi
+
+        def on_neck(th):
+            # the neckline where it crosses the half-plane at th: between the points either side of it
+            j = next((k for k, a in enumerate(angs) if a >= th), 0)
+            i = (j - 1) % len(pts)
+            span = (angs[j] - angs[i]) % two_pi or 1e-9
+            t = ((th - angs[i]) % two_pi) / span
+            return pts[i].lerp(pts[j], min(1.0, max(0.0, t)))
+        K = 72
+        ring = [-math.pi + two_pi * (i + 0.5) / K for i in range(K)]
+        base = [on_neck(th) for th in ring]
+        for _ in range(4):          # (the cut neckline is ragged at this scale)
+            base = [(base[i - 1] + base[i] * 2 + base[(i + 1) % K]) / 4 for i in range(K)]
+        rows = []
+        for th, p in zip(ring, base):
+            out = (p - nc) - rig.up * (p - nc).dot(rig.up)
+            out = out.normalized() if out.length > 1e-6 else rig.fwd
+            front = max(0.0, math.cos(th)) ** 2                     # 1 at the front, 0 from the sides back
+            pt = min(1.0, max(0.0, (math.radians(42) - abs(th)) / math.radians(30)))
+            pt = pt * pt * (3 - 2 * pt)                             # 1 at the points, 0 past 42 degrees
+            stand = (0.025 - 0.008 * front) * U
+            b0 = p + out * 0.0015 * U
+            top = b0 + rig.up * stand - out * 0.002 * U             # (leaning in to the neck a little)
+            fold = top + out * 0.007 * U + rig.up * 0.0025 * U
+            tip = b0 + out * (0.024 + 0.030 * pt) * U + rig.up * (stand - (0.040 + 0.046 * pt) * U)
+            rows.append([b0, top, fold, None, tip])
+        keep = [i for i, th in enumerate(ring) if abs(th) > math.radians(6)]
+        # the fall lies over the shirt: its edge and its middle kept off it, then evened out round the neck
+        for i in keep:
+            r = rows[i]
+            r[4] = above(r[4], 0.0035 * U)
+        for _ in range(3):
+            tips = {i: rows[i][4] for i in keep}
+            for a, i in enumerate(keep):
+                if 0 < a < len(keep) - 1:
+                    rows[i][4] = (tips[keep[a - 1]] + tips[i] * 2 + tips[keep[a + 1]]) / 4
+            for i in keep:
+                rows[i][4] = above(rows[i][4], 0.003 * U)
+        for i in keep:
+            r = rows[i]
+            r[3] = above(r[2].lerp(r[4], 0.5), 0.0045 * U)
+        cols = {i: [s.bm.verts.new(q) for q in rows[i]] for i in keep}
+        along = 0.0
+        for a in range(len(keep) - 1):
+            i, j = keep[a], keep[a + 1]
+            if j != i + 1:
+                continue
+            nxt = along + (rows[j][2] - rows[i][2]).length / (0.05 * U)
+            for k in range(4):
+                f = s.bm.faces.new((cols[i][k], cols[j][k], cols[j][k + 1], cols[i][k + 1]))
+                f.material_index = 1
+                for lp in f.loops:
+                    lp[s.uv].uv = (along if lp.vert in cols[i] else nxt, k / 4.0)
+            along = nxt
+        # (round the back the ring closes)
+        i, j = keep[-1], keep[0]
+        if (j - i) % K == 1:
+            for k in range(4):
+                f = s.bm.faces.new((cols[i][k], cols[j][k], cols[j][k + 1], cols[i][k + 1]))
+                f.material_index = 1
+    # the chest's height: the pockets' tops a little under the shoulders' line; as wide as the chest
+    # there allows (a narrow chest under the arms leaves room for less)
+    sh = rig.level(rig.head("LeftArm"))
+    chest_top = sh - 0.060 * U
+
+    def half_width(level, sgn):
+        x = 0.0
+        while x < 0.30 * U:
+            o = rig.mid + rig.left * (sgn * x) + rig.up * (level - rig.level(rig.mid)) + rig.fwd * 0.4
+            if on_surface(tree, o, -rig.fwd) is None:
+                break
+            x += 0.004 * U
+        return x
+    wt = min(half_width(chest_top - 0.034 * U, sgn) for sgn in (1, -1))
+    for sgn in (1, -1):
+        cx = sgn * 0.50 * wt
+        pw, ph = min(0.088 * U, 0.52 * wt), 0.100 * U
+
+        def pocket(u, v, cx=cx, pw=pw, ph=ph):
+            return cx + (u - 0.5) * pw, chest_top - 0.040 * U - v * ph
+
+        def flap(u, v, cx=cx, pw=pw):
+            # the western flap: straight across the top, down to a point in the middle
+            depth = 0.028 * U + 0.018 * U * (1.0 - abs(u - 0.5) * 2)
+            return cx + (u - 0.5) * (pw + 0.006 * U), chest_top - 0.034 * U - v * depth
+
+        patch(s, tree, rig, pocket, 0.0025 * U, 1, rows=6, cols=6, thick=0.0025 * U)
+        g = patch(s, tree, rig, flap, 0.0050 * U, 1, rows=3, cols=6, thick=0.0030 * U)
+        if g is not None:
+            p, nrm = g[-1][3]
+            snap(s, p + nrm * 0.0005 * U, nrm, rig)
+    # the placket down the middle, from the collar to the hem, with its snaps
+    low = min(rig.level(v.co) for v in w.ob.data.vertices) + 0.030 * U
+    top = rig.level(nc) - 0.030 * U
+
+    def placket(u, v):
+        return (u - 0.5) * 0.030 * U, top - v * (top - low)
+    g = patch(s, tree, rig, placket, 0.0014 * U, 1, rows=12, cols=2)
+    if g is not None:
+        for k in range(1, 12, 2):
+            p, nrm = g[k][1]
+            snap(s, p + nrm * 0.0004 * U, nrm, rig)
+    # a strap on each shoulder: from beside the collar out to the top of the arm, a snap at its inner end
+    for side, sgn in (("Left", 1), ("Right", -1)):
+        a = nc + rig.left * sgn * 0.045 * U
+        b = rig.head(side + "Arm") + rig.left * sgn * 0.010 * U
+        pts = []
+        for i in range(7):
+            t = i / 6
+            q = a.lerp(b, t)
+            row = []
+            for e in (-1, 1):
+                o = q + rig.fwd * e * 0.016 * U + rig.up * 0.3
+                hit = on_surface(tree, o, -rig.up)
+                if hit is None:
+                    break
+                row.append(hit)
+            if len(row) == 2:
+                pts.append(row)
+        if len(pts) < 2:
+            continue
+        top_v = [[s.bm.verts.new(p + nrm * 0.0028 * U) for p, nrm in row] for row in pts]
+        for i in range(len(pts) - 1):
+            f = s.bm.faces.new((top_v[i][0], top_v[i + 1][0], top_v[i + 1][1], top_v[i][1]))
+            f.material_index = 1
+        p, nrm = pts[0][0][0].lerp(pts[0][1][0], 0.5), pts[0][0][1]
+        snap(s, p + nrm * 0.0032 * U + (b - a).normalized() * 0.010 * U, nrm, rig, radius=0.0028)
+    bmesh.ops.recalc_face_normals(s.bm, faces=s.bm.faces)
+    me = bpy.data.meshes.new(w.name + "_details")
+    s.bm.to_mesh(me)
+    s.bm.free()
+    det = new_object(w.name + "_details", me, [], arm, coll)
+    for m in w.ob.data.materials:
+        det.data.materials.append(m)
+    weights_from(det, w.ob)
+    name = w.name
+    ob = join([w.ob, det], name)
+    w.ob, w.cells = ob, [ob]
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    w.surface = bm_tree(bm)             # (a necklace lies over the collar and the placket)
+    bm.free()
+    log(f"  {name}: collar, pockets, placket and straps added ({tris(ob)} triangles)")
 
 
 # ------------------------------------------------------------------ the cells
@@ -2554,7 +3060,7 @@ def body_cells(template, worn, arm, coll):
     bm.from_mesh(template.data)
     reg = bm.faces.layers.int.get("region")
     head = REGIONS.index("head")
-    fields = {w.name: w.cover for w in worn}
+    fields = {w.name: w.cover for w in worn if w.name not in SHEER}
     split_fields(bm, fields)
     sets = hide_sets(bm, fields)
     cells = cell_objects(bm, sets, lambda f: "body_head" if f[reg] == head else "body", template.data,
@@ -2573,7 +3079,7 @@ def body_cells(template, worn, arm, coll):
 def garment_cells(w, worn, tree, arm, coll):
     """w cut along the coverage of each garment worn over it, in cells named <name>, <name>~1 ...
     (by what hides them). Returns what each outer garment hides of it."""
-    outers = {o.name: o.cover for o in worn if worn_over(o.name, w.name)}
+    outers = {o.name: o.cover for o in worn if worn_over(o.name, w.name) and o.name not in SHEER}
     if not outers:
         return {}
     bm = bmesh.new()
@@ -2640,6 +3146,16 @@ SHOES = (
     dict(name="shoes_boots", collar=(0.196, 0.190, 0.200), off=0.009, sole=0.030, toe_room=0.016,
          spring=0.006, toe_cap=0.0, arch=0.008, laces=10, tongue=0.019, roll=0.0045, upper="leather_boot",
          bottom="rubber_dark", lace="laces_boot", covers="feet,calves"),
+    # the prize counter's: sneakers with a strip of lights round each sole (lights: each foot's own
+    # material, lit by the game as that foot comes down), and clown shoes - a round toe twice the foot's
+    # width far out in front (bulb: how much wider than the ball its round is; bulb_out: how much of that
+    # goes to the outside), turned out (splay, degrees) so the two toes stand apart, a thick yellow sole
+    dict(name="shoes_lightup", collar=(0.074, 0.062, 0.100), off=0.008, sole=0.030, toe_room=0.020,
+         spring=0.010, toe_cap=0.040, arch=0.0, laces=6, tongue=0.020, roll=0.0055, upper="canvas",
+         bottom="rubber", lace="laces", covers="feet", lights=True),
+    dict(name="shoes_clown", collar=(0.072, 0.060, 0.100), off=0.010, sole=0.028, toe_room=0.110,
+         spring=0.022, toe_cap=0.0, arch=0.0, laces=4, tongue=0.024, roll=0.0075, upper="clown_upper",
+         bottom="clown_sole", lace="clown_laces", covers="feet", bulb=0.55, bulb_out=1.0, splay=7.0),
 )
 SHIN_FRONT = 0.034          # metres from the ankle's joint forward to the front of the shin
 SHOE_VOXEL = 0.003          # metres: the remesh that melts the last, the foot and the leg into one upper
@@ -2761,10 +3277,11 @@ class ThroughRest:
         return self.cover(self.to_rest(p))
 
 
-def shoe_frame(template, rig, side):
+def shoe_frame(template, rig, side, splay=0.0):
     """One foot's frame: O at the back of its heel, on the floor (the foot's lowest point); X along the
     foot (toward the toes, level), Y to its left, Z up; length: heel to toe tip; pts: (x, y, z) of the
-    foot's skin in it; ankle: its joint."""
+    foot's skin in it; ankle: its joint. splay: degrees X is turned out from the foot's line (a long
+    shoe's toe kept clear of the other shoe's)."""
     me = template.data
     reg = me.attributes["region"].data
     feet = REGIONS.index("feet")
@@ -2776,13 +3293,16 @@ def shoe_frame(template, rig, side):
     floor = min(rig.level(p) for p in pts)
     X = rig.head(side + "ToeBase") - rig.head(side + "Foot")
     X = (X - rig.up * X.dot(rig.up)).normalized()
+    if splay:
+        out = rig.up.cross(X).normalized() * (1.0 if side == "Left" else -1.0)
+        X = (X * math.cos(math.radians(splay)) + out * math.sin(math.radians(splay))).normalized()
     Y = rig.up.cross(X).normalized()
     x0 = min(p.dot(X) for p in pts)
     heel = [p for p in pts if p.dot(X) < x0 + 0.03 * U]
     O = X * x0 + Y * (sum(p.dot(Y) for p in heel) / len(heel)) + rig.up * floor
     loc = [((p - O).dot(X), (p - O).dot(Y), (p - O).dot(rig.up)) for p in pts]
     return dict(O=O, X=X, Y=Y, Z=rig.up.copy(), floor=floor, length=max(q[0] for q in loc), pts=loc,
-                ankle=rig.head(side + "Foot"), knee=rig.head(side + "Leg"))
+                ankle=rig.head(side + "Foot"), knee=rig.head(side + "Leg"), side=side)
 
 
 def shoe_at(fr, x, y, z):
@@ -2856,10 +3376,27 @@ def last_outline(fr, spec, off):
         if x >= x_b:
             u = min(1.0, (x - x_b) / (end - x_b))
             hw = hw_b * max(0.0, 1.0 - u ** 2.4) ** (1 / 2.4)
-            return yc_m[kb], hw
+            if not bulb:
+                return yc_m[kb], hw
+            # a round toe, wider than the ball: a circle at the shoe's end, its middle moved out from the
+            # foot's by out (and the narrowing front with it past the toes, so the two end in one tip)
+            v = min(1.0, max(0.0, (x - L) / (end - L)))
+            yt = yc_m[kb] + out * v * v * (3 - 2 * v)
+            lo, hi = yt - hw, yt + hw
+            d = (x - xc) / R
+            c = R * math.sqrt(max(0.0, 1.0 - d * d))
+            if c > 0:
+                lo, hi = min(lo, yc_m[kb] + out - c), max(hi, yc_m[kb] + out + c)
+            return (lo + hi) / 2, (hi - lo) / 2
         t = (x - x_h) / (x_b - x_h)
         sm = t * t * (3 - 2 * t)
         return interp(yc_m, x), max(interp(hw_m, x), hw_h + (hw_b - hw_h) * sm)
+    bulb = spec.get("bulb", 0.0)
+    R = hw_b * (1.0 + bulb)
+    xc = end - R
+    # (bulb_out: the share of the round's width past the ball's that goes to the outside of the foot)
+    out = (1.0 if fr["side"] == "Left" else -1.0) * (R - hw_b) * spec.get("bulb_out", 0.0)
+    f.bulb = (xc, R) if bulb else None
     return f, -heel_room, end
 
 
@@ -2886,17 +3423,26 @@ def shoe_last(fr, spec, off, outline):
     base = spec["sole"] * U - 0.004 * U
     box_h = top_at(x_box) + off
 
+    bulb = getattr(f, "bulb", None)
+
     def height(x):
         if x <= x_throat:
             return rear
         if x < x_box:
             t = (x - x_throat) / (0.08 * L)
             h = top_at(x) + off
-            return h if t >= 1 else rear + (h - rear) * (t * t * (3 - 2 * t))
-        u = min(1.0, (x - x_box) / (x_end - x_box))
-        tip = base + 0.018 * U
-        h = tip + (box_h - tip) * max(0.0, 1.0 - u ** 2.6) ** (1 / 2.6)
-        return max(h, top_at(x) + off) if x <= L else h
+            h = h if t >= 1 else rear + (h - rear) * (t * t * (3 - 2 * t))
+        else:
+            u = min(1.0, (x - x_box) / (x_end - x_box))
+            tip = base + 0.018 * U
+            h = tip + (box_h - tip) * max(0.0, 1.0 - u ** 2.6) ** (1 / 2.6)
+            h = max(h, top_at(x) + off) if x <= L else h
+        if bulb:
+            # the clown's toe: a dome over its round, nearly as high as it is wide
+            xc, R = bulb
+            d = (x - xc) / R
+            h = max(h, base + 0.85 * R * math.sqrt(max(0.0, 1.0 - d * d)))
+        return h
     # a high shoe's walls (the plan of the heel and the midfoot, stood up to the collar) drawn in above
     # the ankle to the leg's line, closing on it SHAFT_TAPER up: above that the shaft is the leg's own
     # (foot_volume's tube round it), as a boot's or a high-top's is, not a block round the whole heel
@@ -2952,9 +3498,10 @@ def shoe_last(fr, spec, off, outline):
     return bm, height
 
 
-def shoe_sole(bm, fr, spec, outline, mat):
+def shoe_sole(bm, fr, spec, outline, mat, band=None):
     """The sole (closed): the plan's outline a little wider than the upper, from just under the floor
-    to sole high, its edges rounded; the toe turned up; a boot's with a gap under the arch."""
+    to sole high, its edges rounded; the toe turned up; a boot's with a gap under the arch. band: a
+    material for a strip round the middle of its wall (a light-up sole's lights), a little set in."""
     f, x_start, x_end = outline
     L = fr["length"]
     lip, h = 0.004 * U, spec["sole"] * U
@@ -2976,9 +3523,13 @@ def shoe_sole(bm, fr, spec, outline, mat):
         return arch * min(1.0, t / 0.12, (1 - t) / 0.25)
     pts = [(x, -1) for x in xs] + [(x, 1) for x in reversed(xs)]
     loops = []
-    # (inset, height): the bottom's face, its rounded edge, the wall, the top
-    for inset, z, follows_gap in ((0.004, -0.003, True), (0.0, 0.001, True), (0.0, h / U - 0.004, False),
-                                  (0.002, h / U, False)):
+    # (inset, height): the bottom's face, its rounded edge, the wall (a strip of lights in it), the top
+    rings = [(0.004, -0.003, True), (0.0, 0.001, True)]
+    if band is not None:
+        rings += [(0.0, h / U * 0.30, False), (0.0006, h / U * 0.32, False), (0.0006, h / U * 0.68, False),
+                  (0.0, h / U * 0.70, False)]
+    rings += [(0.0, h / U - 0.004, False), (0.002, h / U, False)]
+    for inset, z, follows_gap in rings:
         ring = []
         for x, sgn in pts:
             yc, hw = f(x)
@@ -2987,17 +3538,20 @@ def shoe_sole(bm, fr, spec, outline, mat):
             ring.append(bm.verts.new(shoe_at(fr, x, yc + sgn * hw, zz)))
         loops.append(ring)
     n = len(pts)
-    made = []
-    for r0, r1 in zip(loops, loops[1:]):
+    made, lit = [], []
+    for k, (r0, r1) in enumerate(zip(loops, loops[1:])):
         for i in range(n):
             j = (i + 1) % n
-            made.append(bm.faces.new((r0[i], r0[j], r1[j], r1[i])))
+            fc = bm.faces.new((r0[i], r0[j], r1[j], r1[i]))
+            (lit if band is not None and k == 3 else made).append(fc)
     made.append(bm.faces.new(list(reversed(loops[0]))))
     made.append(bm.faces.new(loops[-1]))
     ret = bmesh.ops.triangulate(bm, faces=made[-2:], quad_method='BEAUTY', ngon_method='BEAUTY')
     for fc in made[:-2] + ret["faces"]:
         fc.material_index = mat
-    return made
+    for fc in lit:
+        fc.material_index = band
+    return made + lit
 
 
 def lacing(fr, spec, height):
@@ -3447,7 +4001,7 @@ def make_shoe(spec, template, rig, arm, coll, M, tree, worn, plant=None):
     name, off = spec["name"], spec["off"] * U
     if plant is not None:
         template, rig, tree = plant.template, plant.rig, plant.tree
-    frames = {sd: shoe_frame(template, rig, sd) for sd in ("Left", "Right")}
+    frames = {sd: shoe_frame(template, rig, sd, spec.get("splay", 0.0)) for sd in ("Left", "Right")}
     outlines = {sd: last_outline(frames[sd], spec, off) for sd in frames}
     cover = shoe_cover(spec, template, rig, frames, plant.to_rest if plant else None)
     bm = bmesh.new()
@@ -3509,7 +4063,8 @@ def make_shoe(spec, template, rig, arm, coll, M, tree, worn, plant=None):
     for loop in rims:
         collar_roll(bm, loop, rig.up, spec["roll"] * U, 0)
     for side, fr in frames.items():
-        shoe_sole(bm, fr, spec, outlines[side], 1)
+        # (a light-up sole's strip: the left foot's lights material 3, the right's 4)
+        shoe_sole(bm, fr, spec, outlines[side], 1, band=(3 if side == "Left" else 4) if spec.get("lights") else None)
         grid = shoe_tongue(bm, fr, spec, surface, outlines[side], heights[side], 0)
         shoe_laces(bm, fr, spec, grid, 2)
     uv = bm.loops.layers.uv.verify()
@@ -3522,6 +4077,9 @@ def make_shoe(spec, template, rig, arm, coll, M, tree, worn, plant=None):
     ob.data.materials.append(M[spec["upper"]])
     ob.data.materials.append(M[spec["bottom"]])
     ob.data.materials.append(M[spec["lace"]])
+    if spec.get("lights"):
+        ob.data.materials.append(M["lights_l"])
+        ob.data.materials.append(M["lights_r"])
     for g in list(ob.vertex_groups):
         ob.vertex_groups.remove(g)
     for g in template.vertex_groups:
@@ -3664,6 +4222,33 @@ class Shape:
             f.material_index = mat
             f = self.bm.faces.new(r1)
             f.material_index = mat
+
+    def prism(self, centre, normal, ref, outline, depth, mat=0):
+        """A flat piece: outline (a loop of (x, y) in the plane, along ref and normal x ref) given depth
+        along normal, from centre back. Returns the front's vertices."""
+        normal = normal.normalized()
+        ref = (ref - normal * ref.dot(normal)).normalized()
+        other = normal.cross(ref)
+        front = [self.bm.verts.new(centre + ref * x + other * y) for x, y in outline]
+        back = [self.bm.verts.new(v.co - normal * depth) for v in front]
+        n = len(front)
+        f = self.bm.faces.new(front)
+        f.material_index = mat
+        f = self.bm.faces.new(list(reversed(back)))
+        f.material_index = mat
+        for i in range(n):
+            j = (i + 1) % n
+            f = self.bm.faces.new((front[j], front[i], back[i], back[j]))
+            f.material_index = mat
+        return front
+
+    def ball(self, centre, radius, mat=0, seg=8, rings=5):
+        """A small sphere."""
+        made = bmesh.ops.create_uvsphere(self.bm, u_segments=seg, v_segments=rings, radius=radius,
+                                         matrix=Matrix.Translation(centre))
+        for v in made["verts"]:
+            for f in v.link_faces:
+                f.material_index = mat
 
     def finish(self, name, arm, coll, materials, weights, covers=""):
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
@@ -3925,7 +4510,103 @@ def make_hats(template, rig, arm, coll, M):
     s.ring_tube(band_c, rig.fwd, rig.left, half, 0.0045, seg=24, sides=6, mat=0,
                 arc=(0.0, math.pi), squash=rise / half)
     out.append(s.finish("hat_headphones", arm, coll, [M["phones"], M["phones_pad"]], {B("Head"): 1.0}))
+    out.append(make_tophat(template, rig, arm, coll, M, eyes))
+    out.append(make_tengallon(template, rig, arm, coll, M, eyes))
     return out
+
+
+def lathed_hat(s, template, rig, eyes, level, tip_deg, room, profile, brim_w, curl, glow=(), seg=48):
+    """A hat turned on a lathe round the head (as the bucket hat is): its crown's foot level (units above
+    the eyes), tipped back tip_deg, room metres round the head for the hair; profile as lathe()'s, the
+    brim's rings marked by their way out (metres) from the crown; curl(th, t) metres the brim's ring at
+    t of the way out (0..1) is lifted at th round the head (0 the front, pi/2 its left); glow: the
+    profile's segments (between ring k and k + 1) made of material 1. Returns (rings, base, axis)."""
+    base_level = rig.level(eyes) + level
+    c, w, d = head_section(template, rig, base_level + 0.010)
+    tip = math.radians(tip_deg)
+    axis = (rig.up * math.cos(tip) - rig.fwd * math.sin(tip)).normalized()
+    base = c + rig.up * (base_level - rig.level(c)) - rig.fwd * 0.004
+    radii = (w + room * U, d + room * U)
+    rings = lathe(s, base, axis, rig.fwd, radii, profile, seg=seg, mat=0)
+    fwd = (rig.fwd - axis * rig.fwd.dot(axis)).normalized()
+    left = axis.cross(fwd).normalized()
+    for k, ((_scale, extra, h), ring) in enumerate(zip(profile, rings)):
+        if h > 0.0005 * U or brim_w <= 0:
+            continue                      # (the crown)
+        t = min(1.1, extra / brim_w)
+        for i, v in enumerate(ring):
+            th = 2 * math.pi * i / seg
+            v.co += axis * curl(th, t) * U
+    ring_of = {v: k for k, ring in enumerate(rings) for v in ring}
+    for f in s.bm.faces:
+        ks = [ring_of.get(v) for v in f.verts]
+        if None not in ks and min(ks) in glow:
+            f.material_index = 1
+    return rings, base, axis, fwd, left, radii
+
+
+def make_tophat(template, rig, arm, coll, M, eyes):
+    """The glowing top hat: a tall crown of black satin, a little narrower at its waist than at its top,
+    a flat top with a rounded edge, and a narrow brim curled up at the sides and dipping front and back;
+    the band round the crown's foot, the top's edge and the brim's rim glow in the hat's colour."""
+    H, bw, thick = 0.150 * U, 0.048, 0.004
+    profile = [
+        (0.02, 0.0, H), (0.60, 0.0, H), (0.95, 0.0, H),                                   # 0-2 the top
+        (1.020, 0.0, H - 0.003 * U), (1.045, 0.0, H - 0.008 * U), (1.040, 0.0, H - 0.016 * U),  # 3-5 its edge
+        (1.0, 0.0, H * 0.55), (0.985, 0.0, H * 0.30), (1.0, 0.0, 0.036 * U),              # 6-8 the crown
+        (1.0, 0.0018, 0.034 * U), (1.0, 0.0018, 0.008 * U), (1.0, 0.0, 0.006 * U),        # 9-11 the band
+        (1.0, 0.0, 0.0),                                                                  # 12 its foot
+        (1.0, bw * 0.5, -0.0005 * U), (1.0, bw, 0.0),                                     # 13-14 the brim
+        (1.0, bw + 0.0025, -0.0025 * U), (1.0, bw, -thick * U),                           # 15-16 its rim
+        (1.0, bw * 0.5, -thick * U - 0.0008 * U), (1.0, 0.004, -thick * U),               # 17-18 under it
+        (0.97, 0.004, 0.006 * U),
+    ]
+
+    def curl(th, t):
+        return 0.016 * math.sin(th) ** 2 * t * t - 0.004 * math.cos(th) ** 2 * t
+
+    s = Shape()
+    lathed_hat(s, template, rig, eyes, 0.030, 5.0, 0.018, profile, bw, curl, glow={2, 3, 4, 8, 9, 10, 14, 15})
+    return s.finish("hat_tophat", arm, coll, [M["tophat"], M["glow_hat"]], {B("Head"): 1.0})
+
+
+def make_tengallon(template, rig, arm, coll, M, eyes):
+    """The 10 gallon hat: a tall, rounded crown with a crease down its middle from front to back and its
+    front pinched in either side, a dark band round its foot, and a wide brim curled up hard at the sides
+    and dipping at the front and back."""
+    H, bw, thick = 0.140 * U, 0.088, 0.0045
+    profile = [
+        (0.02, 0.0, H + 0.004 * U), (0.25, 0.0, H + 0.004 * U), (0.45, 0.0, H + 0.002 * U),
+        (0.62, 0.0, H - 0.002 * U), (0.78, 0.0, H - 0.010 * U), (0.90, 0.0, H - 0.024 * U),
+        (0.97, 0.0, H - 0.044 * U), (1.0, 0.0, H * 0.52), (1.0, 0.0, 0.032 * U),            # 0-8 the crown
+        (1.0, 0.0015, 0.030 * U), (1.0, 0.0015, 0.004 * U), (1.0, 0.0, 0.002 * U),          # 9-11 the band
+        (1.0, 0.0, 0.0),                                                                  # 12 its foot
+        (1.0, bw * 0.3, -0.0006 * U), (1.0, bw * 0.65, -0.0006 * U), (1.0, bw, 0.0),        # 13-15 the brim
+        (1.0, bw + 0.003, -0.003 * U), (1.0, bw, -thick * U),                             # 16-17 its edge
+        (1.0, bw * 0.65, -thick * U - 0.001 * U), (1.0, bw * 0.3, -thick * U - 0.001 * U),
+        (1.0, 0.004, -thick * U), (0.97, 0.004, 0.006 * U),
+    ]
+
+    def curl(th, t):
+        return 0.042 * math.sin(th) ** 2 * t ** 1.6 - 0.012 * math.cos(th) ** 2 * t
+
+    s = Shape()
+    rings, base, axis, fwd, left, radii = lathed_hat(s, template, rig, eyes, 0.024, 6.0, 0.022, profile, bw, curl,
+                                                     glow={9})
+    # the crease down the top, front to back, and the front pinched in either side of it
+    a, b = radii
+    for k in range(0, 8):
+        for v in rings[k]:
+            p = v.co - base
+            h = p.dot(axis) / H
+            x, y = p.dot(left) / a, p.dot(fwd) / b
+            up = min(1.0, max(0.0, (h - 0.62) / 0.38))
+            v.co -= axis * 0.034 * U * math.exp(-(x / 0.30) ** 2) * up * up * (1.0 - 0.35 * max(0.0, -y))
+            if y > 0.25:
+                pinch = math.exp(-((abs(x) - 0.42) / 0.18) ** 2) * min(1.0, (y - 0.25) / 0.4)
+                pinch *= min(1.0, max(0.0, (h - 0.45) / 0.3))
+                v.co -= (left * math.copysign(1.0, x) * a * 0.20 + fwd * b * 0.06) * pinch
+    return s.finish("hat_tengallon", arm, coll, [M["felt_ten"], M["hat_band"]], {B("Head"): 1.0})
 
 
 def make_glasses(rig, template, arm, coll, M):
@@ -4078,7 +4759,8 @@ def make_jewelry(rig, template, arm, coll, M, worn=None):
     # worn over it (a variant for each top that reaches there: necklace_<style>@<top>, which the game draws
     # instead while that top is worn)
     surfaces = [None] + [w for w in (worn or []) if w.name.startswith(("shirt_", "undertop_"))]
-    for style, drop, mats, weights_note in (("chain", 0.060, ["gold"], None), ("pendant", 0.105, ["gold", "gem"], None)):
+    for style, drop, mats, weights_note in (("chain", 0.060, ["gold"], None), ("pendant", 0.105, ["gold", "gem"], None),
+                                            ("badge", 0.110, ["gold"], None)):
         made = {}
         for w in surfaces:
             path = chain_path(rig, tree, None if w is None else w.surface, drop)
@@ -4096,6 +4778,8 @@ def make_jewelry(rig, template, arm, coll, M, worn=None):
                 s.disc(pend + nrm * 0.0022, nrm, rig.up, 0.008, seg=6, mat=1)
                 s.ring_tube(pend, nrm, rig.up, 0.008, 0.0012, seg=6, sides=4, mat=0)
                 s.ring_tube(low - rig.up * 0.0015, rig.left, rig.up, 0.0022, 0.0006, seg=8, sides=4, mat=0)
+            if style == "badge":
+                sheriff_star(s, rig, path, tree if w is None else w.surface)
             name = f"necklace_{style}" + ("" if w is None else "@" + w.name)
             ob = s.finish(name, arm, coll, [M[m] for m in mats], {B("Spine2"): 1.0})
             for g in list(ob.vertex_groups):
@@ -4124,6 +4808,38 @@ def make_jewelry(rig, template, arm, coll, M, worn=None):
             out.append(s.finish("wrist_watch", arm, coll, [M["gold"], M["watch_face"]],
                                 {B(side + "ForeArm"): 0.7, B(side + "Hand"): 0.3}))
     return out
+
+
+def sheriff_star(s, rig, path, surface):
+    """A sheriff's six-pointed star, a ball on each point and a raised boss in the middle, hung from the
+    chain's lowest point on a little ring and lying flat on what is under it."""
+    low = min(path, key=lambda p: rig.level(p))
+    mid = neck_centre(rig)
+    out = (low - mid) - rig.up * (low - mid).dot(rig.up)
+    out = out.normalized() if out.length > 1e-6 else rig.fwd
+    R, r = 0.0170, 0.0090                       # units: the points' and the notches' radius
+    c = low - rig.up * (R + 0.0040)
+    hit = on_surface(surface, c + out * 0.10, -out)
+    nrm = out
+    if hit is not None:
+        nrm = (hit[1] + out * 0.5).normalized()
+        c = hit[0] + hit[1] * 0.0026
+    up = rig.up - nrm * rig.up.dot(nrm)
+    outline = []
+    for i in range(12):
+        a = math.pi / 2 + 2 * math.pi * i / 12
+        rad = R if i % 2 == 0 else r
+        outline.append((math.cos(a) * rad, math.sin(a) * rad))
+    s.prism(c, nrm, up.cross(nrm), outline, 0.0016, mat=0)
+    other = nrm.cross(up.cross(nrm).normalized())
+    ref = up.cross(nrm).normalized()
+    for i in range(0, 12, 2):
+        a = math.pi / 2 + 2 * math.pi * i / 12
+        s.ball(c + (ref * math.cos(a) + other * math.sin(a)) * (R + 0.0012) - nrm * 0.0008, 0.0021, mat=0)
+    s.cylinder(c - nrm * 0.0004, c + nrm * 0.0012, 0.0062, seg=16, mat=0, ref=ref)
+    s.ring_tube(c + nrm * 0.0012, nrm, ref, 0.0055, 0.0007, seg=16, sides=4, mat=0)
+    # the ring it hangs from, on the chain
+    s.ring_tube(low - rig.up * 0.0022, ref, rig.up, 0.0026, 0.0007, seg=10, sides=4, mat=0)
 
 
 # ================================================================== hair
@@ -4369,7 +5085,12 @@ def build(body, out_dir, fast=False):
     log(f"{body}: opened in {time.time() - t0:.0f} s")
     show_all_collections()
     arm = bpy.data.objects[ARM]
-    made = {} if fast else LA.author(body)
+    # LOBBY_ONLY=shirt_mesh,shoes_clown,...: a quick look at a few clothes (only those garments and shoes,
+    # and of the animations the idle alone, or those LOBBY_CLIPS=walk,crouch_idle,... names too; not a
+    # model for the game)
+    only = {n for n in os.environ.get("LOBBY_ONLY", "").split(",") if n} or None
+    clips = ("idle",) + tuple(n for n in os.environ.get("LOBBY_CLIPS", "").split(",") if n and n != "idle")
+    made = {} if fast else LA.author(body, names=clips if only else LA.NAMES)
     log(f"{body}: animations in {time.time() - t0:.0f} s")
     if arm.animation_data:
         arm.animation_data.action = None
@@ -4388,13 +5109,16 @@ def build(body, out_dir, fast=False):
     tree, smooth_tree = body_tree(template), drape_tree(template)
     log("clothes")
     # from the skin out, so that each is made over what it is worn over
-    items = sorted([("garment", s) for s in GARMENTS] + [("shoe", s) for s in SHOES],
+    items = sorted([("garment", s) for s in GARMENTS if only is None or s["name"] in only]
+                   + [("shoe", s) for s in SHOES if only is None or s["name"] in only],
                    key=lambda it: layer_of(it[1]["name"]))
     worn = []
     plant = Planted(arm, made["idle"], template) if made.get("idle") else None
     for kind, spec in items:
         if kind == "garment":
             worn.append(make_garment(spec, template, rig, arm, coll, M, tree, smooth_tree, worn))
+            if spec.get("details") == "sheriff":
+                sheriff_details(worn[-1], rig, template, arm, coll, M)
         else:
             worn.append(make_shoe(spec, template, rig, arm, coll, M, tree, worn, plant))
     if plant is not None:

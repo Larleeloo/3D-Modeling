@@ -245,11 +245,44 @@ def stripes_trim(n=256):
     return img
 
 
+def mesh_net(n=256, cells=8, thread=0.36):
+    """A glowing mesh's net (RGBA): diamond holes (clear) between round threads, light and neutral (the
+    game tints them). The threads cover a little over half of it, so that from far off, where the
+    texture is averaged, the net stays (a cut-out under half covered would vanish)."""
+    y, x = np.mgrid[0:n, 0:n] / n * cells
+    u, v = (x + y) % 1.0, (x - y) % 1.0
+    d = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v))     # to the nearest thread's middle
+    half = thread / 2
+    alpha = np.clip((half - d) / 0.03 + 0.5, 0.0, 1.0)
+    # round threads: lighter along their middles, a knot brighter where two cross
+    shade = 0.78 + 0.22 * np.clip(1.0 - d / half, 0.0, 1.0)
+    knot = np.clip(1.0 - (np.minimum(u, 1 - u) + np.minimum(v, 1 - v)) / (thread * 1.2), 0.0, 1.0)
+    shade = np.clip(shade + 0.12 * knot, 0.0, 1.0)
+    img = np.zeros((n, n, 4), np.uint8)
+    img[..., 0] = img[..., 1] = img[..., 2] = (shade * 245).astype(np.uint8)
+    img[..., 3] = (alpha * 255).astype(np.uint8)
+    return img
+
+
+def snaps_pearl(n=64):
+    """A pearl snap's face: a pearly disc, lighter to the top left, a ring round its edge."""
+    y, x = (np.mgrid[0:n, 0:n] + 0.5) / n * 2 - 1
+    r = np.sqrt(x * x + y * y)
+    lit = np.clip(0.75 + 0.25 * (-x - y) / 1.4 - 0.25 * r * r, 0.0, 1.0)
+    ring = (r > 0.80) & (r < 0.95)
+    img = np.zeros((n, n, 3), np.uint8)
+    img[..., 0] = (lit * 246).astype(np.uint8)
+    img[..., 1] = (lit * 240).astype(np.uint8)
+    img[..., 2] = (lit * 232).astype(np.uint8)
+    img[ring] = (176, 170, 160)
+    return img
+
+
 TEXTURES = {
     "jersey": jersey, "fleece": fleece, "rib": rib, "denim": denim, "canvas": canvas, "leather": leather,
     "rubber": rubber, "hair": hair, "knit_hat": knit_hat,
     "print_joystick": print_joystick, "print_arcade": print_arcade, "print_1up": print_1up,
-    "stripes_trim": stripes_trim,
+    "stripes_trim": stripes_trim, "mesh_net": mesh_net, "snaps_pearl": snaps_pearl,
 }
 
 
