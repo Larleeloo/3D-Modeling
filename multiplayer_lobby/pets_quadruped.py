@@ -130,7 +130,7 @@ def build(name, q):
     eye_up = q.get("eye_up", 0.12)
     for s, side in ((1, "l"), (-1, "r")):
         gaze = unit([s * math.sin(spread), -math.cos(spread), eye_up])
-        c = head_c + np.array([s * sk * q.get("eye_x", 0.45), -sk * 0.8, sk * q.get("eye_z", 0.05)])
+        c = head_c + np.array([s * sk * q.get("eye_x", 0.45), -sk * q.get("eye_y", 0.8), sk * q.get("eye_z", 0.05)])
         c = c - gaze * er * q.get("eye_sink", 0.35)
         B.add(Ellipsoid(c + gaze * er * 0.2, [er * 1.08] * 3, "head", "socket", k=er * 0.45, sub=True))
         B.bone("eye_" + side, c, c + gaze * er * 1.5, "head", zone=0)

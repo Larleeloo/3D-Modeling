@@ -911,9 +911,146 @@ def snails(out, only=None, quick=False):
                       extras={"pet": "snail", "variant": i, "breed": colour})
 
 
+# ====================================================================== the tiger
+
+# a grown Bengal tiger, full size (metres): long and low, a broad head with ruffs at the cheeks, small round
+# ears, thick legs and big paws, the long tail hanging low and turning up at its end
+TIGER = dict(
+    H=0.95, L=0.98, depth=0.48, width=0.19, hip_h=0.93, paw=0.08, leg_r=0.074, rump=0.2, arm_len=1.2,
+    neck_angle=76, neck=0.22, neck_r=0.13, skull=0.16, skull_w=1.12, skull_l=1.15, skull_h=0.8,
+    muzzle=0.15, muzzle_r=0.095, muzzle_h=0.85, muzzle_taper=0.9, muzzle_z=0.38, snout_drop=0.14, pads=0.72,
+    cheek=1.5, nose=0.03, nose_up=0.55, belly=0.86,
+    eye=0.021, eye_spread=14, eye_x=0.4, eye_y=1.02, eye_z=0.12, eye_sink=0.32, eye_up=0.05, brow=1,
+    ears=dict(kind="erect", len=0.075, width=0.055, thin=0.36, x=0.66, y=0.22, z=0.58, out=34, fwd=-4, tip=0.55),
+    tail=dict(kind="plain", bones=9, len=0.95, r=0.05, tip=0.034, up=-72, curl=80, tip_bones=2),
+    thigh_r=0.16, shin_r=0.78, frames=(34, 22, 16), sweeps=(1.3, 1.2, 1.6), rough=0.85,
+)
+
+
+def stripe(phase, w):
+    """Stripes (1 on a stripe) at whole numbers of phase, w wide (of the gap between)."""
+    v = 0.5 + 0.5 * np.cos(2 * np.pi * phase)
+    return smoothstep(1 - w - 0.08, 1 - w + 0.04, v)
+
+
+def hash01(k, seed=0):
+    """A number 0..1 for each whole number k (the same every time)."""
+    return np.abs(np.modf(np.sin(k * 12.9898 + seed * 78.233) * 43758.5453)[0])
+
+
+def brush(phase, along, seed, width=0.32, ends=(-0.15, 0.55), forks=0.3, aa=0.035):
+    """Stripes like brush strokes, 0..1: one at each whole number of phase, `along` running down each (1 where
+    it starts); each its own width, ending in a point at its own place (ends: along's range), some forked into
+    two near their ends."""
+    k = np.floor(phase + 0.5)
+    d = np.abs(phase - k)                                    # across: 0 on its middle, 0.5 between two
+    h1, h2, h3 = hash01(k, seed), hash01(k, seed + 1), hash01(k, seed + 2)
+    end = ends[0] + (ends[1] - ends[0]) * h1
+    t = np.clip((along - end) / 0.55, 0, 1) ** 0.6            # 0 at its end, 1 well up it
+    w = width * (0.55 + 0.75 * h2) * t
+    out = 1 - smoothstep(w * 0.5 - aa, w * 0.5 + aa, d)
+    fork = (h3 < forks) * (1 - smoothstep(end + 0.12, end + 0.4, along))
+    gap = 1 - smoothstep(w * 0.16 - aa * 0.5, w * 0.16 + aa * 0.5, d)
+    return np.clip(out * (1 - gap * fork), 0, 1)
+
+
+def tiger_stripes(P, N, R, body, f=12.5, seed=0):
+    """A tiger's stripes, 0..1: down the flanks from the spine like brush strokes (each its own width and
+    length, some forked), round the hind legs' outsides, a few on the forelegs, rings on the tail, the marks
+    of the face."""
+    H, depth, sk = body.extras["H"], body.extras["depth"], body.extras["sk"]
+    hc = body.extras["head_c"]
+    along = np.clip((P[:, 2] - (H - depth)) / depth, -0.5, 1.5)         # 0 under the chest, 1 on the back
+    wob = 0.6 * fbm(P, 3.0, 3, seed) + 0.12 * fbm(P, 11.0, 2, seed + 1)
+    torso = reg(R, "chest", "brisket", "belly", "rump", "back", "neck", "shoulder")
+    # (the two sides' stripes meet at the spine a little out of step)
+    phase = P[:, 1] * f + (H - P[:, 2]) * f * 0.1 + wob + 0.22 * np.tanh(P[:, 0] / 0.03)
+    out = torso * brush(phase, along, seed + 3, 0.36, ends=(-0.05, 0.6), forks=0.4)
+    # the hind legs: bands round the outside of the thigh, curving
+    sidex = np.sign(P[:, 0])
+    outer = smoothstep(-0.1, 0.4, N[:, 0] * sidex)
+    hind = reg(R, "leg_h") * smoothstep(0.15, 0.35, P[:, 2] / H)
+    hp = P[:, 2] * f * 1.1 + (P[:, 1] - body.extras["yH"]) * f * 0.7 + wob
+    out = np.maximum(out, hind * brush(hp, outer * 1.6 - 0.3, seed + 7, 0.36, ends=(-0.3, 0.6)))
+    # the forelegs: a few thin ones high up on the outside, more on the inside
+    fore = reg(R, "leg_f") * smoothstep(0.22, 0.42, P[:, 2] / H)
+    out = np.maximum(out, fore * brush(P[:, 2] * f * 1.4 + wob * 0.5, (1 - outer) * 1.4 - 0.2, seed + 11, 0.26,
+                                       ends=(-0.2, 0.7), forks=0))
+    # the tail: rings, wider towards its end, its end black
+    td, tl = along_tail(P, body)
+    tails = reg(R, "tail", "tail_tip")
+    u = td / tl
+    out = np.maximum(out, tails * np.maximum(stripe(td * f * 0.55 + wob * 0.2, 0.22 + 0.2 * u), smoothstep(0.86, 0.9, u)))
+    # the face: bars curving over the forehead (parted in the middle), lines back across the cheeks
+    head = reg(R, "head", "brow")
+    x, y, z = np.abs(P[:, 0]), P[:, 1] - hc[1], P[:, 2] - hc[2]
+    top = head * smoothstep(0.38 * sk, 0.52 * sk, z) * smoothstep(-0.3, 0.2, N[:, 2] - N[:, 1] * 0.8)
+    bars = brush(z / sk * 4.6 - (x / sk) * 1.4 + wob * 0.1, 1.3 - x / sk * 1.5, seed + 13, 0.36,
+                 ends=(-0.2, 0.45), forks=0)
+    out = np.maximum(out, top * bars * smoothstep(0.03 * sk, 0.08 * sk, x))
+    out = np.maximum(out, top * (1 - smoothstep(0.025 * sk, 0.05 * sk, x)) * smoothstep(0.35 * sk, 0.5 * sk, z))
+    sides = reg(R, "cheek", "head") * smoothstep(0.3, 0.6, np.abs(N[:, 0])) * (z < 0.3 * sk)
+    cheeks = brush(z / sk * 3.2 - y / sk * 1.4 + 0.3 + wob * 0.08, (y / sk + 0.5) * 1.4, seed + 17, 0.46,
+                   ends=(-0.1, 0.4), forks=0.5)
+    out = np.maximum(out, sides * cheeks)
+    return np.clip(out, 0, 1)
+
+
+def coat_tiger(P, N, R, body):
+    hc, sk = body.extras["head_c"], body.extras["sk"]
+    col = fill(P, "d66a1f")
+    col = lay(col, "b85416", smoothstep(0.3, 0.9, N[:, 2]) * 0.45)                  # deeper along the back
+    col = lay(col, "e5913f", smoothstep(0.2, -0.3, N[:, 2]) * 0.4)                  # paler low on the sides
+    white = "f3ede2"
+    belly = underside(P, N, body, 0.05, -0.55) * (1 - 0.6 * legs_of(R))
+    inner = legs_of(R) * smoothstep(-0.3, -0.75, N[:, 0] * np.sign(P[:, 0]))       # the legs' insides
+    col = lay(col, white, np.maximum(belly, inner * 0.8) * 0.92)
+    # the face's white: the muzzle, the chin, the cheeks' ruffs below the eyes, spots over the eyes
+    x, y, z = np.abs(P[:, 0]), P[:, 1] - hc[1], P[:, 2] - hc[2]
+    face_w = reg(R, "pads") * smoothstep(0.55, 0.2, N[:, 2]) + reg(R, "chin") + reg(R, "muzzle") * smoothstep(0.0, -0.5, N[:, 2])
+    face_w = face_w + reg(R, "cheek") * smoothstep(0.05 * sk, -0.25 * sk, z)
+    for c in [e[0] for e in body.eyes]:
+        face_w = face_w + near(P, c + np.array([0, sk * 0.05, sk * 0.27]), sk * 0.11, sk * 0.2) * reg(R, "head", "brow")
+    col = lay(col, white, np.clip(face_w, 0, 1) * 0.95)
+    col = lay(col, "ece3d2", reg(R, "paw") * smoothstep(0.1, -0.6, N[:, 2]) * 0.5)
+    st = tiger_stripes(P, N, R, body)
+    col = darken(col, "15100c", st * (0.95 - 0.35 * belly))
+    # the ears: black backs with a white spot, white fur inside
+    back = np.zeros(len(P))
+    spot = np.zeros(len(P))
+    for (base, tip, front) in body.extras.get("ears", []):
+        behind = smoothstep(0.0, -0.4, N @ front)
+        back = np.maximum(back, behind)
+        mid = base + (tip - base) * 0.45
+        spot = np.maximum(spot, behind * near(P, mid, sk * 0.09, sk * 0.16))
+    ear = reg(R, "ear")
+    col = lay(col, "1b1410", ear * back * 0.95)
+    col = lay(col, white, ear * spot)
+    col = lay(col, "efe6d8", inner_ear(P, N, R, body) * 0.9)
+    # whiskers' roots: rows of dark dots on the white pads
+    d1, d2, ident = worley(P * np.array([1.0, 1.0, 1.6]), 150.0, seed=21, jitter=0.5)
+    dots = (1 - smoothstep(0.1, 0.2, d1)) * reg(R, "pads") * smoothstep(-0.3, 0.2, P[:, 2] - body.extras["nose"][2] + 0.02)
+    col = darken(col, "2a1f19", dots * 0.7)
+    col = fur(P, N, col, 0.06, scale=4.0, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="b56d64", rims="120d0a", ear_in="efe6d8", rim_w=sk * 0.06, mouth="191210")
+
+
+def tigers(out, only=None, quick=False):
+    for i, breed in enumerate(["Bengal Tiger"]):
+        if only is not None and i not in only:
+            continue
+        name = f"pet_tiger_{i}"
+        LP.log(f"{name}: {breed}")
+        Q.make(name, dict(TIGER), coat_tiger, os.path.join(out, name + ".glb"), quick=quick, size=2048, faces=12000,
+               step=0.0055, eye={"iris": (0.86, 0.6, 0.14), "pupil": "round", "iris_r": 0.9, "pupil_r": 0.36,
+                                 "sclera": (0.75, 0.68, 0.55)},
+               extras={"pet": "tiger", "variant": i, "breed": breed})
+
+
 KINDS = {
     "puppy": puppies,
     "kitten": kittens,
     "lizard": lizards,
     "snail": snails,
+    "tiger": tigers,
 }
