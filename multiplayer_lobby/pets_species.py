@@ -79,7 +79,7 @@ def near(P, c, r0, r1):
 def eye_rims(P, body, width):
     """The dark rims round the eyes (1 at the eye's edge, fading over `width`)."""
     out = np.zeros(len(P))
-    for (c, r, g, u, bone) in body.eyes:
+    for (c, r, g, u, bone, _shape) in body.eyes:
         d = np.linalg.norm(P - c, axis=1) - r * 1.05
         out = np.maximum(out, 1 - smoothstep(0, width, d))
     return out
@@ -301,7 +301,7 @@ def coat_shiba(P, N, R, body):
         N[:, 0])) * 0.8)
     w = np.maximum(w, reg(R, "paw") * 0.9)
     # dots over the eyes
-    for (c, r, g, u, bone) in body.eyes:
+    for (c, r, g, u, bone, _shape) in body.eyes:
         w = np.maximum(w, near(P, c + np.array([0, 0.004, r * 1.9]), 0.002, 0.006) * reg(R, "head", "brow"))
     w = np.maximum(w, reg(R, "ear_in") * 0.9)
     col = lay(col, cream, smoothstep(0.35, 0.65, w + value_noise(P, 60, 12) * 0.15))
@@ -1250,6 +1250,15 @@ def stegosaurs(out, only=None, quick=False):
                extend=stego_parts, extras={"pet": "stegosaurus", "variant": i, "breed": colour})
 
 
+# ====================================================================== the space aliens
+
+def aliens(out, only=None, quick=False):
+    """The twenty patterns (pets_alien_coats.PATTERNS) on the one shape (pets_alien.py), made once."""
+    import pets_alien
+    import pets_alien_coats
+    pets_alien.make_aliens(out, pets_alien_coats.PATTERNS, only=only, quick=quick)
+
+
 KINDS = {
     "puppy": puppies,
     "kitten": kittens,
@@ -1258,4 +1267,5 @@ KINDS = {
     "tiger": tigers,
     "narwhal": narwhals,
     "stegosaurus": stegosaurs,
+    "alien": aliens,
 }

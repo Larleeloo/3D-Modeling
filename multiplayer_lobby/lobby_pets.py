@@ -3,18 +3,18 @@ The arcade's pets - the prize counter's (Larsons-Multiplayer-Game: tokens/Unlock
 rigged and fully animated models that follow their owner round the lobby, and that later games can
 play as characters.
 
-  pet          file(s) in export/pets/        breeds or colours
-  puppy        pet_puppy_<0..9>.glb           10 breeds, each its own shape and skeleton
-  kitten       pet_kitten_<0..9>.glb          10 breeds
-  lizard       pet_lizard.glb                 3 colours: the body's parts body@0 .. body@2
-  snail        pet_snail.glb                  5 colours
-  tiger        pet_tiger.glb                  a full-sized Bengal tiger
-  narwhal      pet_narwhal.glb                3 colours (tiny, swims through the air)
-  stegosaurus  pet_stegosaurus.glb            3 colours (tiny)
-  alien        pet_alien.glb                  20 patterns
+  pet          file(s) in export/pets/        breeds or colours                       made in
+  puppy        pet_puppy_<0..9>.glb           10 breeds, each its own shape and skeleton pets_quadruped
+  kitten       pet_kitten_<0..9>.glb          10 breeds                                pets_quadruped
+  lizard       pet_lizard_<0..2>.glb          3 colours                                pets_reptile
+  snail        pet_snail_<0..4>.glb           5 colours                                pets_snail
+  tiger        pet_tiger_0.glb                a full-sized Bengal tiger                pets_quadruped
+  narwhal      pet_narwhal_<0..2>.glb         3 colours (tiny, swims through the air)  pets_narwhal
+  stegosaurus  pet_stegosaurus_<0..2>.glb     3 colours (tiny)                         pets_quadruped
+  alien        pet_alien_<0..19>.glb          20 patterns, some glowing in the dark    pets_alien
 
-The breeds' and colours' order is the game's (Unlockables.PUPPIES ...): the n-th is variant n. A part
-whose name ends in @<n> is drawn for variant n alone; the rest for every one.
+(each with its .blend). The breeds and colours themselves are in pets_species.py (the aliens' patterns in
+pets_alien_coats.py), in the game's order (Unlockables.PUPPIES ...): the n-th is variant n.
 
 Every pet is made in code, the same way (pets_*.py say what each is):
 
@@ -24,14 +24,16 @@ Every pet is made in code, the same way (pets_*.py say what each is):
   coat      painted texel by texel from where each texel is on the body (which solid it is on, how
             far along the body, which way it faces) and patterns of noise, spots and stripes,
             darkened in the creases (ambient occlusion from the same field)
-  eyes      spheres of their own, glossy, painted with an iris, a pupil and a catchlight
+  eyes      spheres of their own (stretched to almonds for the alien), glossy, painted with an iris, a
+            pupil and a catchlight
   rig       bones where the solids were put; each vertex goes with the bones of the solids nearest
             it, shared with the next bone up or down the limb near a joint
   clips     authored a pose a frame at 30 frames a second: the legs set by inverse kinematics on
             the footfalls of a gait, the spine, head, ears and tail by curves on the cycle
 
-The armature's extras (the game reads them): "pet" (puppy), "variant" (3), "walk_speed" and
-"run_speed" (metres a second the walk and run cover at their own pace), "size" (its height).
+The armature's extras (the game reads them): "pet" (puppy), "variant" (3), "breed" (its name),
+"walk_speed", "run_speed" and "sprint_speed" (metres a second each gait covers at its own pace), "size"
+(its height) and "hover" (how high over the floor a swimmer floats: the narwhal).
 
     /opt/bpy52/bin/python multiplayer_lobby/lobby_pets.py <pet ...|all> [only=0,3] [out=<dir>]
         [quick] (fewer clips, smaller texture: a look while working on one)
@@ -302,7 +304,7 @@ class Body:
         self.name = name
         self.bones = {}
         self.solids = []
-        self.eyes = []                  # (centre, radius, gaze, up, bone)
+        self.eyes = []                  # (centre, radius, gaze, up, bone, shape)
         self.extras = {}
 
     def bone(self, name, head, tail, parent=None, zone=None):
@@ -312,8 +314,9 @@ class Body:
     def add(self, *solids):
         self.solids.extend(solids)
 
-    def eye(self, centre, radius, gaze, up=(0, 0, 1), bone="head"):
-        self.eyes.append((np.asarray(centre, float), float(radius), unit(gaze), unit(up), bone))
+    def eye(self, centre, radius, gaze, up=(0, 0, 1), bone="head", shape=None):
+        """An eye: a ball of `radius`, or stretched by shape (across, up, along the gaze) - an alien's almond."""
+        self.eyes.append((np.asarray(centre, float), float(radius), unit(gaze), unit(up), bone, shape))
 
     def children(self, name):
         return [b for b in self.bones.values() if b.parent == name]
@@ -588,17 +591,19 @@ def material(name, image=None, rough=0.75, metal=0.0, colour=(1, 1, 1), emit_ima
 
 # ====================================================================== eyes
 
-def eye_mesh(centre, radius, gaze, up, rings=10, segs=18):
-    """A sphere with its pole along the gaze, UVs a disc seen down the gaze (the back at the rim)."""
+def eye_mesh(centre, radius, gaze, up, rings=10, segs=18, shape=None):
+    """A sphere with its pole along the gaze, UVs a disc seen down the gaze (the back at the rim); shape
+    stretches it (across, up, along the gaze)."""
     g, u = unit(gaze), unit(up)
     x = unit(np.cross(u, g))
     y = np.cross(g, x)
+    sx, sy, sg = (1.0, 1.0, 1.0) if shape is None else shape
     verts, uvs = [], []
     for i in range(rings + 1):
         th = math.pi * i / rings                     # 0 at the front pole
         for j in range(segs):
             ph = 2 * math.pi * j / segs
-            d = g * math.cos(th) + (x * math.cos(ph) + y * math.sin(ph)) * math.sin(th)
+            d = g * (sg * math.cos(th)) + (x * (sx * math.cos(ph)) + y * (sy * math.sin(ph))) * math.sin(th)
             verts.append(centre + d * radius)
             rr = 0.5 * th / math.pi                   # the disc: front at the middle, back at the rim
             uvs.append((0.5 + rr * math.cos(ph), 0.5 + rr * math.sin(ph)))
@@ -896,8 +901,8 @@ def paint(body, ob, F, lo, step, size, coat, variant, tau, ao_reach):
 def add_eyes(body, arm, eye_img, eye_glow=None, name="eyes", rough=0.12):
     """The eyes as one object, on their bones (each eye wholly on its own)."""
     verts, faces, uvs, owners = [], [], [], []
-    for (c, r, g, u, bone) in body.eyes:
-        v, f, uv = eye_mesh(c, r, g, u)
+    for (c, r, g, u, bone, shape) in body.eyes:
+        v, f, uv = eye_mesh(c, r, g, u, shape=shape)
         base = len(verts)
         verts.extend(v)
         faces.extend([tuple(i + base for i in ff) for ff in f])
