@@ -420,11 +420,13 @@ def select_only(ob):
     bpy.context.view_layer.objects.active = ob
 
 
-def unwrap(ob, margin=0.004):
+def unwrap(ob, margin=0.004, angle=35):
+    """UV islands by smart projection. A wide angle limit joins faces turned well apart into one island,
+    and on a thin part (an ear) its front and back then land on the same texels: 35 degrees never did."""
     select_only(ob)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=margin, area_weight=0.0,
+    bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=margin, area_weight=0.0,
                              correct_aspect=True, scale_to_bounds=False)
     bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -458,6 +460,7 @@ def rasterize(ob, size):
     pos = np.zeros((size, size, 3), np.float32)
     nor = np.zeros((size, size, 3), np.float32)
     mask = np.zeros((size, size), bool)
+    hits = np.zeros((size, size), np.int16)        # triangles strictly over each texel (2+: UVs overlap)
     px = tuv * size - 0.5
     for t in range(len(tv)):
         p = px[t]
@@ -483,11 +486,13 @@ def rasterize(ob, size):
         w = np.clip(w, 0, None)
         w /= w.sum(axis=1, keepdims=True)
         iy, ix = ys[inside], xs[inside]
+        strict = (w0 > 0.02) & (w1 > 0.02) & (w2 > 0.02)
+        hits[ys[strict], xs[strict]] += 1
         pos[iy, ix] = w @ co[tv[t]]
         nn = w @ nrm[tv[t]]
         nor[iy, ix] = nn / np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)
         mask[iy, ix] = True
-    return pos, nor, mask
+    return pos, nor, mask, int((hits > 1).sum())
 
 
 def regions(body, P, tau):
@@ -503,8 +508,20 @@ def regions(body, P, tau):
     return out
 
 
+def euclidean(F, step):
+    """The field remade as true distances (metres) to its surface. The solids' own distances are only
+    bounds - a thin one (an ear, a fin) is pressed flat, and its distance grows several times slower
+    than the real one - and occlusion measured with them comes out dark and speckled round them."""
+    from scipy.ndimage import distance_transform_edt
+    inside = F < 0
+    out = distance_transform_edt(~inside)
+    inn = distance_transform_edt(inside)
+    return (np.where(inside, -(inn - 0.5), out - 0.5) * step).astype(np.float32)
+
+
 def occlusion(F, lo, step, P, N, reach):
-    """Ambient occlusion from the field: how much the surface round a point closes over it (1: open)."""
+    """Ambient occlusion from the field (true distances: euclidean): how much the surface round a point
+    closes over it (1: open)."""
     ao = np.zeros(len(P))
     tot = 0.0
     for i, d in enumerate(reach * np.array([0.12, 0.25, 0.5, 1.0])):
@@ -854,12 +871,19 @@ def make_body_mesh(body, step, faces, pad, name="body"):
 
 def paint(body, ob, F, lo, step, size, coat, variant, tau, ao_reach):
     t = time.time()
-    pos, nor, mask = rasterize(ob, size)
+    # where the UV map lays two parts on the same texels, unwrap again with islands of faces turned less apart
+    for angle in (None, 28, 22, 16):
+        if angle is not None:
+            unwrap(ob, angle=angle)
+        pos, nor, mask, over = rasterize(ob, size)
+        if over <= size * size // 100000:          # (a few texels: a smaller angle packs the map worse)
+            break
+        log(f"{body.name}: {over:,} texels where the UV map overlaps itself" + ("" if angle == 16 else ": again"))
     P, N = pos[mask].astype(float), nor[mask].astype(float)
     R = regions(body, P, tau)
     col = np.clip(coat(P, N, R, variant), 0, 1)
     if ao_reach > 0:
-        ao = occlusion(F, lo, step, P, N, ao_reach)
+        ao = occlusion(euclidean(F, step), lo, step, P, N, ao_reach)
         col = col * (0.45 + 0.55 * ao)[:, None]
     img = np.zeros((size, size, 3))
     img[mask] = col

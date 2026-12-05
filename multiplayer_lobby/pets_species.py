@@ -40,6 +40,15 @@ def lay(col, hexcol, w):
     return col * (1 - w[:, None]) + c * w[:, None]
 
 
+def darken(col, hexcol, w):
+    """Lays colour hexcol over col by weight w, but never lighter than the coat already is."""
+    c = srgb(hexcol) if isinstance(hexcol, str) else np.asarray(hexcol, float)
+    w = np.clip(np.asarray(w, float), 0, 1)
+    if np.ndim(w) == 0:
+        w = np.full(len(col), float(w))
+    return col * (1 - w[:, None]) + np.minimum(col, c[None, :]) * w[:, None]
+
+
 def fur(P, N, col, amount=0.07, scale=1.0, seed=0, legs=None):
     """A fur's grain: fine streaks along the body (down the legs), and a soft unevenness."""
     k = 1.0 / scale
@@ -53,6 +62,11 @@ def fur(P, N, col, amount=0.07, scale=1.0, seed=0, legs=None):
 
 def facing_down(N, lo=-0.1, hi=-0.75):
     return smoothstep(lo, hi, N[:, 2])
+
+
+def underside(P, N, body, lo=-0.1, hi=-0.75):
+    """facing_down, but not in the eyes' sockets (whose upper rims face down as well)."""
+    return facing_down(N, lo, hi) * (1 - eye_rims(P, body, body.extras["sk"] * 0.18))
 
 
 def near(P, c, r0, r1):
@@ -76,7 +90,8 @@ def mouth_line(R, sharp=0.32):
     if np.isscalar(m) or np.isscalar(c):
         return 0.0
     t = np.minimum(m, c) / np.maximum(m + c, 1e-6)
-    return smoothstep(sharp, 0.48, t)
+    # (only where the two are most of the point: elsewhere both are tiny, and their ratio is noise)
+    return smoothstep(sharp, 0.48, t) * smoothstep(0.25, 0.6, m + c)
 
 
 def side(P):
@@ -346,6 +361,291 @@ def puppies(out, only=None, quick=False):
                extras={"pet": "puppy", "variant": i, "breed": breed})
 
 
+# ====================================================================== the kittens
+
+KITTEN = dict(
+    H=0.16, L=0.115, depth=0.082, width=0.047, hip_h=0.162, paw=0.0172, leg_r=0.0116, rump=0.044,
+    neck_angle=30, neck=0.03, neck_r=0.027, skull=0.05, skull_w=1.06, skull_l=0.95, skull_h=0.92,
+    muzzle=0.009, muzzle_r=0.019, muzzle_h=0.72, muzzle_taper=0.95, muzzle_z=0.4, snout_drop=0.02, pads=0.66,
+    cheek=1.0, nose=0.0058, nose_up=0.6, belly=1.0,
+    eye=0.0122, eye_spread=16, eye_x=0.42, eye_z=0.06, eye_sink=0.22, eye_up=0.04,
+    ears=dict(kind="erect", len=0.046, width=0.024, thin=0.2, x=0.56, y=0.1, z=0.6, out=22, fwd=2, tip=0.1),
+    tail=dict(kind="plain", bones=7, len=0.16, r=0.0105, tip=0.0068, up=52, curl=48, fluff=1.0),
+    thigh_r=0.022, shin_r=0.8, frames=(20, 12, 10), sweeps=(0.5, 0.7, 0.95), rough=0.85,
+)
+
+
+def kit(**over):
+    q = {k: (dict(v) if isinstance(v, dict) else v) for k, v in KITTEN.items()}
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(q.get(k), dict):
+            q[k].update(v)
+        else:
+            q[k] = v
+    return q
+
+
+def cat_eye(iris, pupil="wide", pupil_r=0.34):
+    return {"iris": iris, "pupil": pupil, "iris_r": 0.94, "pupil_r": pupil_r, "sclera": (0.85, 0.82, 0.7)}
+
+
+def inner_ear(P, N, R, body):
+    """The inside of an upright ear (its front), 0..1."""
+    w = np.zeros(len(P))
+    for (base, tip, front) in body.extras.get("ears", []):
+        d = tip - base
+        t = np.clip((P - base) @ d / (d @ d), 0, 1)
+        across = np.linalg.norm((P - base) - np.outer(t, d), axis=1)
+        face = smoothstep(0.1, 0.5, N @ front)
+        w = np.maximum(w, face * (1 - smoothstep(0.55, 0.95, t)) * smoothstep(0.28, 0.42, t))
+    return w * reg(R, "ear")
+
+
+def ear_t(P, body):
+    """How far up the nearest upright ear each point is (0 at its base, 1 at its tip; < 0 below it)."""
+    best = np.full(len(P), 1e9)
+    out = np.full(len(P), -1.0)
+    for (base, tip, front) in body.extras.get("ears", []):
+        d = tip - base
+        t = (P - base) @ d / (d @ d)
+        tc = np.clip(t, 0, 1)
+        dist = np.linalg.norm((P - base) - np.outer(tc, d), axis=1)
+        closer = dist < best
+        best = np.where(closer, dist, best)
+        out = np.where(closer, t, out)
+    return out
+
+
+def philtrum(P, R, body, width=0.16):
+    """The short line from the nose down to the mouth (a cat's), 0..1."""
+    c, r = body.extras["nose"], body.extras["nose_r"]
+    below = smoothstep(0.2, 0.8, (c[2] - P[:, 2]) / r) * (1 - smoothstep(2.2, 3.4, (c[2] - P[:, 2]) / r))
+    across = 1 - smoothstep(width * 0.5, width, np.abs(P[:, 0]) / r)
+    front = smoothstep(0.0, 0.4, reg(R, "pads", "chin", "muzzle"))
+    return below * across * front * (P[:, 1] < c[1] + r * 1.5)
+
+
+def along_tail(P, body):
+    """How far along the tail each point is (metres from its root), and how near the tail (0..1)."""
+    pts = body.extras["tail"]
+    best = np.full(len(P), 1e9)
+    dist = np.zeros(len(P))
+    acc = 0.0
+    for a, b in zip(pts[:-1], pts[1:]):
+        ab = b - a
+        L = np.linalg.norm(ab)
+        t = np.clip((P - a) @ ab / (L * L), 0, 1)
+        d = np.linalg.norm(P - a - np.outer(t, ab), axis=1)
+        closer = d < best
+        best = np.where(closer, d, best)
+        dist = np.where(closer, acc + t * L, dist)
+        acc += L
+    return dist, acc
+
+
+def tabby(P, N, R, body, f=95.0, width=0.26, seed=0):
+    """A mackerel tabby's stripes, 0..1: round the body (bending back as they go down), rings on the legs and
+    the tail, the M on the forehead and the lines back from the eyes; a dark line down the spine."""
+    H, sk = body.extras["H"], body.extras["sk"]
+    hc = body.extras["head_c"]
+    wob = 0.34 * fbm(P, 20, 3, seed + 3)
+    broken = smoothstep(-0.35, 0.05, fbm(P, 34, 2, seed + 9))        # stripes breaking into pieces
+    def band(phase, w=width):
+        v = 0.5 + 0.5 * np.cos(2 * np.pi * phase)
+        return smoothstep(1 - w - 0.12, 1 - w + 0.06, v)
+    torso = reg(R, "chest", "brisket", "belly", "rump", "back", "neck", "ruff", "shoulder")
+    ring = band(P[:, 1] * f + (H - P[:, 2]) * f * 0.45 + wob) * smoothstep(-0.55, 0.1, N[:, 2])
+    spine = (1 - smoothstep(0.004, 0.009, np.abs(P[:, 0]))) * smoothstep(0.55, 0.85, N[:, 2])
+    out = torso * np.maximum(ring * broken, spine)
+    legs = reg(R, "leg_f", "leg_h")
+    out = np.maximum(out, legs * band(P[:, 2] * f * 0.9 + wob) * smoothstep(0.05, 0.35, np.abs(N[:, 0]) + 0.2))
+    td, tl = along_tail(P, body)
+    tails = reg(R, "tail", "tail_tip")
+    out = np.maximum(out, tails * band(td * f * 0.75 + wob * 0.5, width + 0.08))
+    head = reg(R, "head", "brow")
+    up = smoothstep(hc[2] - 0.1 * sk, hc[2] + 0.35 * sk, P[:, 2]) * smoothstep(-0.2, 0.4, N[:, 2] - N[:, 1] * 0.6)
+    m = np.zeros(len(P))
+    for xi in (-0.36, 0.0, 0.36):
+        m = np.maximum(m, 1 - smoothstep(0.045 * sk, 0.1 * sk, np.abs(P[:, 0] - xi * sk * (1 + 0.25 * (P[:, 1] - hc[1]) / sk))))
+    out = np.maximum(out, head * up * m)
+    cheek = reg(R, "cheek", "head") * smoothstep(0.3, 0.8, np.abs(N[:, 0]))
+    out = np.maximum(out, cheek * band((P[:, 2] - hc[2]) * f * 1.6 + 0.3 + wob * 0.3, 0.3) * 0.85)
+    return np.clip(out, 0, 1)
+
+
+def cat_face(P, N, R, body, col, nose="e89a9a", rims="2a1f1a", ear_in="e6a7a0", rim_w=0.0022, mouth="4a3530"):
+    col = lay(col, ear_in, inner_ear(P, N, R, body) * 0.85)
+    col = darken(col, mouth, np.maximum(mouth_line(R, 0.3) * 0.7, philtrum(P, R, body) * 0.6))
+    col = nose_paint(P, R, body, col, nose)
+    col = darken(col, rims, eye_rims(P, body, rim_w) * 0.9)
+    return col
+
+
+def light_chin(P, N, R, body, col, hexcol, amount=0.9):
+    w = reg(R, "chin") + reg(R, "pads") * smoothstep(0.3, -0.5, N[:, 2])
+    return lay(col, hexcol, np.clip(w, 0, 1) * amount)
+
+
+def coat_orange_tabby(P, N, R, body):
+    col = fill(P, "e58a35")
+    col = lay(col, "f3c48a", underside(P, N, body, 0.1, -0.6) * 0.8)
+    col = lay(col, "b5561a", tabby(P, N, R, body, 100, 0.27) * 0.85)
+    col = light_chin(P, N, R, body, col, "f8e2c2")
+    col = lay(col, "f4d2a4", reg(R, "brisket") * smoothstep(-0.2, -0.7, N[:, 1] + N[:, 2] * 0.5) * 0.6)
+    col = fur(P, N, col, 0.06, scale=0.6, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="e8908a")
+
+
+def points(P, N, R, body):
+    """A pointed cat's points (the face, ears, paws and tail darker), 0..1."""
+    hc, sk = body.extras["head_c"], body.extras["sk"]
+    face = reg(R, "pads", "chin", "nose", "muzzle")
+    face = face + near(P, hc + np.array([0, -sk * 0.95, -sk * 0.2]), sk * 0.5, sk * 1.0) * reg(R, "head", "cheek", "brow")
+    zrel = (P[:, 2] - hc[2]) / sk
+    ears = reg(R, "ear") * np.maximum(smoothstep(0.75, 0.95, zrel) * (1 - smoothstep(0.75, 0.95, N[:, 2])),
+                                      smoothstep(0.5, 0.7, ear_t(P, body)))
+    legs = reg(R, "leg_f", "leg_h", "paw") * (1 - smoothstep(0.03, 0.09, P[:, 2]))
+    td, tl = along_tail(P, body)
+    tail = reg(R, "tail", "tail_tip") * smoothstep(0.0, 0.5, td / max(tl, 1e-6))
+    return np.clip(np.maximum.reduce([face, ears, legs, tail]), 0, 1)
+
+
+def coat_siamese(P, N, R, body):
+    col = fill(P, "efe3cf")
+    col = lay(col, "d9c3a3", smoothstep(0.4, 0.95, N[:, 2]) * 0.4)
+    pt = points(P, N, R, body)
+    col = lay(col, "3e2a22", smoothstep(0.15, 0.75, pt + 0.1 * value_noise(P, 60, 5)))
+    col = fur(P, N, col, 0.04, scale=0.6, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="3a2824", ear_in="4a3029")
+
+
+def coat_black_cat(P, N, R, body):
+    col = fill(P, "17151a")
+    col = fur(P, N, col, 0.12, scale=0.6, legs=legs_of(R))
+    col = lay(col, "2e2b33", smoothstep(0.55, 0.95, N[:, 2]) * 0.35)
+    return cat_face(P, N, R, body, col, nose="1d1a1d", ear_in="3a2b30", rims="070607")
+
+
+def coat_calico(P, N, R, body):
+    col = fill(P, "f4efe6")
+    under = np.maximum(underside(P, N, body, 0.25, -0.35), reg(R, "brisket", "chin", "pads", "paw"))
+    under = np.maximum(under, reg(R, "leg_f", "leg_h") * (1 - smoothstep(0.05, 0.09, P[:, 2])))
+    orange = smoothstep(0.0, 0.1, fbm(P, 8, 3, 21)) * (1 - under)
+    black = smoothstep(0.02, 0.12, fbm(P, 9, 3, 47)) * (1 - under) * (1 - orange)
+    col = lay(col, "e08a3a", orange)
+    col = lay(col, "1f1a1a", black)
+    col = fur(P, N, col, 0.05, scale=0.6, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="e79b97")
+
+
+def coat_tuxedo(P, N, R, body):
+    col = fill(P, "17161a")
+    w = underside(P, N, body, 0.2, -0.35)
+    w = np.maximum(w, reg(R, "brisket") * smoothstep(-0.1, -0.6, N[:, 1]))
+    w = np.maximum(w, reg(R, "neck") * smoothstep(-0.1, -0.7, N[:, 2] + 0.3 * N[:, 1]))
+    w = np.maximum(w, reg(R, "pads", "chin") * smoothstep(0.6, 0.1, N[:, 2]))
+    w = np.maximum(w, reg(R, "paw", "leg_f", "leg_h") * (1 - smoothstep(0.025, 0.04, P[:, 2])))
+    col = lay(col, "f3f1ec", smoothstep(0.35, 0.65, w + value_noise(P, 70, 13) * 0.1))
+    col = fur(P, N, col, 0.1, scale=0.6, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="2a2224", ear_in="3d2c31")
+
+
+def coat_russian_blue(P, N, R, body):
+    col = fill(P, "7f8b98")
+    col = lay(col, "a5b0bc", smoothstep(0.2, 0.9, value_noise(P * np.array([1, 1, 1]), 300, 8)) * 0.35)
+    col = lay(col, "6c7783", smoothstep(0.4, 0.95, N[:, 2]) * 0.3)
+    col = fur(P, N, col, 0.05, scale=0.5, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="5d6570", ear_in="8f8a92")
+
+
+def coat_bengal(P, N, R, body):
+    col = fill(P, "d6984a")
+    col = lay(col, "f0d7aa", underside(P, N, body, 0.15, -0.5) * 0.85)
+    d1, d2, ident = worley(P * np.array([1.0, 0.72, 1.0]), 80, seed=11, jitter=0.9)
+    r = 0.27 + 0.12 * ((ident % 5) / 4.0)
+    solid = (ident % 3) == 0
+    ring = 1 - smoothstep(0.06, 0.12, np.abs(d1 - r))
+    ring = ring * (0.25 + 0.75 * smoothstep(-0.15, 0.2, fbm(P, 160, 2, 17)))
+    inside = 1 - smoothstep(r - 0.06, r, d1)
+    ring = np.where(solid, inside, ring)
+    inside = np.where(solid, 0.0, inside)
+    body_w = reg(R, "chest", "belly", "rump", "back", "neck", "shoulder", "leg_f", "leg_h") * smoothstep(-0.6, 0.0, N[:, 2])
+    col = lay(col, "b36a2a", inside * body_w * 0.7)
+    col = lay(col, "2c1a0f", np.clip(ring, 0, 1) * body_w * 0.95)
+    col = lay(col, "2c1a0f", tabby(P, N, R, body, 95, 0.3) * reg(R, "head", "tail", "tail_tip", "cheek") * 0.9)
+    col = light_chin(P, N, R, body, col, "f5e6c8")
+    col = fur(P, N, col, 0.04, scale=0.6, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="b0705a")
+
+
+def coat_sphynx(P, N, R, body):
+    col = fill(P, "e7b9a5")
+    col = lay(col, "d79a88", smoothstep(0.1, 0.35, fbm(P, 14, 3, 31)) * 0.5)
+    hc, sk = body.extras["head_c"], body.extras["sk"]
+    # wrinkles: on the forehead, the neck and over the shoulders
+    wr = 0.5 + 0.5 * np.sin(2 * np.pi * (P[:, 2] * 260 + 0.6 * fbm(P, 40, 2, 3)))
+    where = reg(R, "head") * smoothstep(hc[2], hc[2] + sk * 0.5, P[:, 2]) * smoothstep(-0.3, 0.3, -N[:, 1] + N[:, 2])
+    where = np.maximum(where, reg(R, "neck", "shoulder") * 0.8)
+    col = lay(col, "b97d6c", smoothstep(0.82, 0.97, wr) * where * 0.7)
+    col = lay(col, "f1c9b8", smoothstep(0.4, 0.9, N[:, 2]) * 0.2)
+    col = fur(P, N, col, 0.03, scale=0.4, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="d48d82", ear_in="f0b3a8", rims="7d5048")
+
+
+def coat_scottish_fold(P, N, R, body):
+    col = fill(P, "b8bcc2")
+    col = lay(col, "e6e7ea", underside(P, N, body, 0.15, -0.55) * 0.75)
+    col = lay(col, "4b5058", tabby(P, N, R, body, 95, 0.27, seed=4) * 0.85)
+    col = light_chin(P, N, R, body, col, "f1f1f3")
+    col = fur(P, N, col, 0.06, scale=0.5, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="c78c8a")
+
+
+def coat_maine_coon(P, N, R, body):
+    col = fill(P, "8c6640")
+    col = lay(col, "d0b087", underside(P, N, body, 0.1, -0.55) * 0.8)
+    col = lay(col, "c7a274", reg(R, "ruff") * smoothstep(-0.1, -0.6, N[:, 1] + 0.4 * N[:, 2]) * 0.7)
+    col = lay(col, "362214", tabby(P, N, R, body, 80, 0.3, seed=7) * 0.85)
+    col = light_chin(P, N, R, body, col, "efe2cc")
+    col = lay(col, "2a1a10", reg(R, "tuft"))
+    col = fur(P, N, col, 0.1, scale=0.8, legs=legs_of(R))
+    return cat_face(P, N, R, body, col, nose="b66f62")
+
+
+KITTEN_BREEDS = [
+    ("Orange Tabby", kit(), coat_orange_tabby, cat_eye((0.83, 0.62, 0.2))),
+    ("Siamese", kit(width=0.039, skull_l=1.02, skull_w=1.0, muzzle=0.013, muzzle_r=0.017, leg_r=0.0098,
+                    ears=dict(len=0.052, width=0.026, out=26)), coat_siamese, cat_eye((0.3, 0.55, 0.92))),
+    ("Black Cat", kit(rough=0.62), coat_black_cat, cat_eye((0.86, 0.75, 0.16))),
+    ("Calico", kit(), coat_calico, cat_eye((0.5, 0.66, 0.24))),
+    ("Tuxedo", kit(), coat_tuxedo, cat_eye((0.62, 0.72, 0.22))),
+    ("Russian Blue", kit(ears=dict(len=0.05, width=0.026)), coat_russian_blue, cat_eye((0.36, 0.7, 0.36))),
+    ("Bengal", kit(width=0.045, leg_r=0.011, rough=0.7), coat_bengal, cat_eye((0.62, 0.66, 0.2))),
+    ("Sphynx", kit(width=0.038, skull_l=1.0, belly=1.05, leg_r=0.0095,
+                   ears=dict(len=0.06, width=0.031, out=30, thin=0.18), tail=dict(r=0.007, tip=0.004),
+                   rough=0.55), coat_sphynx, cat_eye((0.45, 0.68, 0.5), pupil_r=0.28)),
+    ("Scottish Fold", kit(skull_w=1.12, skull_h=0.95, cheek=1.1, eye=0.0132,
+                          ears=dict(kind="fold", len=0.03, width=0.02, thin=0.26, x=0.5, z=0.66)),
+     coat_scottish_fold, cat_eye((0.8, 0.5, 0.18), pupil_r=0.4)),
+    ("Maine Coon", kit(H=0.19, L=0.13, depth=0.09, width=0.05, hip_h=0.19, paw=0.018, leg_r=0.012, skull=0.054,
+                       ruff=1.35, muzzle=0.012, muzzle_r=0.021,
+                       ears=dict(len=0.05, width=0.026, tuft=0.4),
+                       tail=dict(len=0.18, r=0.016, tip=0.011, fluff=1.5)), coat_maine_coon,
+     cat_eye((0.78, 0.66, 0.22))),
+]
+
+
+def kittens(out, only=None, quick=False):
+    for i, (breed, q, coat, eye) in enumerate(KITTEN_BREEDS):
+        if only is not None and i not in only:
+            continue
+        name = f"pet_kitten_{i}"
+        LP.log(f"{name}: {breed}")
+        Q.make(name, q, coat, os.path.join(out, name + ".glb"), quick=quick, eye=eye,
+               extras={"pet": "kitten", "variant": i, "breed": breed})
+
+
 KINDS = {
     "puppy": puppies,
+    "kitten": kittens,
 }

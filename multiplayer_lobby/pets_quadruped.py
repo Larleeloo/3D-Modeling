@@ -198,6 +198,7 @@ def build(name, q):
     rig["eyes"] = ["eye_l", "eye_r"]
     rig["shoulder_h"] = H - depth * 0.5
     B.extras["size"] = float(max(H, head_c[2] + sk))
+    B.extras.update(H=H, L=L, yF=yF, yH=yH, depth=depth, sk=sk, paw_h=ph)
     return B, rig
 
 
@@ -216,11 +217,22 @@ def ears(B, q, head_c, sk):
             B.bone("ear_" + side, base - d * el * 0.1, tip, "head", zone=el * 0.25)
             B.add(Cone(base, tip, ew, ew * e.get("tip", 0.12), "ear_" + side, "ear", k=ew * 0.6,
                        flat=flat, thin=th))
+            front = -flat if flat[1] > 0 else flat         # across the ear, towards the face's front
             if e.get("inner", True):
-                # the hollow: carved from the front
-                B.add(Cone(base + d * el * 0.18 - flat * ew * 0.55 * th * (-1 if flat[1] > 0 else 1),
-                           tip - d * el * 0.1, ew * 0.62, ew * 0.08, "ear_" + side, "ear_in", k=ew * 0.15,
-                           flat=flat, thin=th * 0.5, sub=True))
+                # the hollow: carved from the front, centred on the ear's front face (so it opens cleanly, never
+                # leaving a skin thinner than the grid over it), its round bottom well above where the ear
+                # leaves the skull (lower, it digs a pit under the skull's edge, and a pit and the lip over it
+                # land on the same texels of the UV map)
+                t0, t1, tp = 0.5, 0.88, e.get("tip", 0.12)
+                face0, face1 = ew * (1 - t0 * (1 - tp)) * th, ew * (1 - t1 * (1 - tp)) * th
+                B.add(Cone(base + d * el * t0 + front * face0, base + d * el * t1 + front * face1,
+                           ew * 0.4, ew * 0.08, "ear_" + side, "ear_in", k=ew * 0.12, flat=flat, thin=th * 0.8,
+                           sub=True))
+            if e.get("tuft"):
+                # a lynx's tuft at the tip (a Maine Coon's)
+                B.add(Cone(tip - d * el * 0.08, tip + d * el * e["tuft"], ew * 0.13, ew * 0.02, "ear_" + side,
+                           "tuft", k=ew * 0.08))
+            B.extras.setdefault("ears", []).append((base, tip, front))
         elif kind in ("flop", "long"):            # hanging at the sides: a retriever's, a beagle's
             d = unit([s * e.get("out", 0.35), e.get("back", 0.05), -1])
             mid = base + unit([s * 0.8, 0.0, 0.25]) * ew * 0.6
@@ -283,6 +295,7 @@ def tail(B, q, rig, yH, hipz, rr):
         B.add(Cone(pts[i], pts[i + 1], ra, rb, nm, region, k=min(ra, rb) * 0.6 if i else r0 * 1.2))
     rig["tail"] = names
     rig["tail_curl"] = curl
+    B.extras["tail"] = [np.array(p) for p in pts]
 
 
 # ====================================================================== the clips
