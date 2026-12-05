@@ -1884,7 +1884,9 @@ a small part of it and the game draws only that.
 
 **The room** is 30 x 20 metres and 4.2 high: 29 cabinets in rows, three
 pinball tables, air hockey, a claw machine, a prize counter with its shelves of
-plush, a token machine, a snack machine, a lit dance floor with its speakers, a
+plush, a token machine, a snack machine, a lit dance floor with its speakers and
+a jukebox behind it (red lacquer and chrome, its arched crown lit, neon tubes up
+its sides, a record behind its window; `USE_jukebox`, kind `jukebox`), a
 mirror under a STYLE sign by the entrance, neon signs, posters, a patterned
 carpet, the ceiling's panels and 24 lamps (as glTF point lights, with a
 `range`). For the game it marks, with empties: `COL_*`, a solid box (the

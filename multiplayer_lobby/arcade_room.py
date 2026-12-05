@@ -37,7 +37,7 @@ What the game reads from the room (empties, read by the game's mp/RoomLayout):
     CABINET_<n>     where an arcade cabinet stands; "yaw": the way its screen faces,
                     "id": the USE_ marker that is its controls
     USE_<id>        something to walk up to and use: "kind" (cabinet, machine,
-                    wardrobe), "label", "radius" (metres) and "facing" (degrees,
+                    wardrobe, jukebox), "label", "radius" (metres) and "facing" (degrees,
                     the way a player faces to use it)
 
 and its point lights (custom properties: "range", how far in metres each reaches;
@@ -816,6 +816,92 @@ class Room:
         self.light("stage_cyan", 11.6, 3.2, 7.0, (0.1, 0.8, 1.0), 55, 5.5)
         self.light("stage_yellow", 10.4, 3.2, 5.8, (1.0, 0.85, 0.2), 35, 5.0)
 
+    def jukebox(self):
+        """The jukebox, against the right wall between the stage's speakers, under the DANCE sign:
+        a cabinet in red lacquer and chrome, its arched crown lit, neon tubes up its sides, a record
+        behind glass and the grille the music comes out of. Players walk up to it (from the dance
+        floor) and pay a token a song."""
+        b, m = self.b, self.m
+        xf, xb, zc, w = 14.3, X1 - 0.05, 5.8, 0.5     # its front, its back (at the wall), its middle, half its width
+        z0, z1 = zc - w, zc + w
+        top = 1.35                                      # where the arch springs from (its crown is w higher)
+        red = material("jukebox_red", color=(0.42, 0.03, 0.05), rough=0.28, metal=0.15)
+        glow = material("jukebox_glow", color=(0.45, 0.16, 0.04), emit=(1.0, 0.38, 0.08), strength=0.6)
+        pink, yellow = self.neon_mat("pink", ART.PINK, 4.0), self.neon_mat("yellow", ART.YELLOW, 4.0)
+        cyan, orange = self.neon_mat("cyan", ART.CYAN, 3.0), self.neon_mat("orange", (255, 110, 20), 3.0)
+
+        # the plinth, and the cabinet below the window (its front is the grille and the buttons)
+        b.box((xf + 0.03, 0, z0 + 0.03), (xb, 0.1, z1 - 0.03), m["chrome"])
+        b.box((xf, 0.1, z0), (xb, 0.98, z1), red)
+        # the grille: black cloth behind chrome bars, framed in chrome, a pink tube under it
+        gz0, gz1, gy0, gy1 = z0 + 0.12, z1 - 0.12, 0.2, 0.78
+        b.box((xf - 0.006, gy0, gz0), (xf, gy1, gz1), m["black"], faces=("-x",))
+        for i in range(11):
+            z = gz0 + 0.03 + (gz1 - gz0 - 0.06) * i / 10
+            b.box((xf - 0.03, gy0, z - 0.011), (xf - 0.006, gy1, z + 0.011), m["chrome"])
+        for y in (gy0 - 0.025, gy1):
+            b.box((xf - 0.035, y, gz0 - 0.025), (xf, y + 0.025, gz1 + 0.025), m["chrome"])
+        for z in (gz0 - 0.025, gz1):
+            b.box((xf - 0.035, gy0, z), (xf, gy1, z + 0.025), m["chrome"])
+        b.box((xf - 0.03, 0.135, gz0), (xf - 0.005, 0.155, gz1), pink)
+        # the selector: a chrome shelf with a row of buttons
+        b.box((xf - 0.07, 0.84, z0 + 0.1), (xf, 0.95, z1 - 0.1), m["chrome"])
+        cols = ["white", "red", "yellow", "white", "cyan", "pink", "white", "orange", "green", "white"]
+        for i, c in enumerate(cols):
+            z = z0 + 0.17 + (2 * w - 0.34) * i / (len(cols) - 1)
+            b.box((xf - 0.085, 0.87, z - 0.022), (xf - 0.07, 0.92, z + 0.022), m["plastic"], swatch=c)
+
+        # the window: a recess, a record standing in it on its turntable, its arm, the rack either side (no
+        # glass: lit from in front, a pane only clouded it)
+        wy0, wy1, back = 0.98, top, xf + 0.3
+        b.box((xf, wy0, z0), (xb, wy0 + 0.02, z1), red)                     # its floor
+        b.box((back, wy0, z0), (xb, wy1, z1), m["black"])                   # its back
+        for zz in ((z0, z0 + 0.06), (z1 - 0.06, z1)):
+            b.box((xf, wy0, zz[0]), (back, wy1, zz[1]), red)                # its sides
+        b.box((xf + 0.02, wy0 + 0.02, zc - 0.17), (back, wy0 + 0.05, zc + 0.17), m["chrome"])
+        b.cylinder((back - 0.012, 1.17, zc), (-1, 0, 0), 0.15, 0.01, m["black"], seg=28)
+        b.cylinder((back - 0.024, 1.17, zc), (-1, 0, 0), 0.05, 0.004, m["plastic"], seg=18, swatch="red")
+        b.cylinder((back - 0.028, 1.17, zc), (-1, 0, 0), 0.008, 0.03, m["chrome"], seg=8)
+        b.cylinder((back - 0.03, 1.31, zc + 0.19), (0, -0.55, -0.45), 0.008, 0.2, m["chrome"], seg=8)
+        for side in (-1, 1):
+            for k in range(7):
+                z = zc + side * (0.24 + 0.022 * k)
+                b.cylinder((back - 0.17, 1.12, z), (0, 0, 1), 0.11, 0.006, m["black"], seg=22, caps=True)
+
+        # the crown: an arch over it all, lit from within, rimmed in chrome, two neon arcs on its face
+        seg = 28
+
+        def arc(r, k):
+            a = math.pi * k / seg
+            return top + r * math.sin(a), zc + r * math.cos(a)
+
+        for k in range(seg):
+            (ya, za), (yb, zb) = arc(w, k), arc(w, k + 1)
+            n = (0, (ya + yb) / 2 - top, (za + zb) / 2 - zc)
+            b.face([(xf, ya, za), (xb, ya, za), (xb, yb, zb), (xf, yb, zb)], red, None, n)
+        b.face([(xf - 0.002, *arc(w - 0.03, k)) for k in range(seg + 1)], glow, None, (-1, 0, 0))
+
+        def band(r0, r1, x, mat):
+            for k in range(seg):
+                pts = [(x, *arc(r0, k)), (x, *arc(r1, k)), (x, *arc(r1, k + 1)), (x, *arc(r0, k + 1))]
+                b.face(pts, mat, None, (-1, 0, 0))
+
+        band(w - 0.03, w + 0.005, xf - 0.012, m["chrome"])
+        band(w - 0.09, w - 0.06, xf - 0.016, pink)
+        band(0.2, 0.23, xf - 0.016, yellow)
+        b.box((xf - 0.016, top, z0 - 0.005), (xf, top + 0.025, z1 + 0.005), m["chrome"])
+        # the neon tubes up its front corners, in three colours, with chrome caps
+        for z in (z0 + 0.05, z1 - 0.05):
+            for (y0, y1), mat in zip(((0.12, 0.5), (0.5, 0.9), (0.9, top)), (orange, yellow, cyan)):
+                b.cylinder((xf - 0.02, y0, z), (0, 1, 0), 0.045, y1 - y0, mat, seg=14, caps=False)
+            for y in (0.1, 0.48, 0.88, top - 0.02):
+                b.cylinder((xf - 0.02, y, z), (0, 1, 0), 0.055, 0.04, m["chrome"], seg=14)
+        text_mesh("sign_jukebox", "JUKEBOX", 0.075, m["black"], self.coll, (xf - 0.012, top + 0.32, zc), -90,
+                  depth=0.008)
+
+        self.col("jukebox", (xf - 0.08, 0, z0 - 0.01), (X1, top + w, z1 + 0.01))
+        self.use("jukebox", "jukebox", "Jukebox", xf - 0.75, zc, 1.1, 90)
+
     def snacks(self):
         """Two vending machines on the left wall, tables and stools before them."""
         b, m = self.b, self.m
@@ -958,6 +1044,7 @@ class Room:
         self.pinball()
         self.air_hockey()
         self.stage()
+        self.jukebox()
         self.snacks()
         self.lounge()
         self.claw()
