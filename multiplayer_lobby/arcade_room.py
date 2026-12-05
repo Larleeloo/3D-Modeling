@@ -5,14 +5,20 @@ bpy module, as the characters are made:
 
     python arcade_room.py [out_dir] [--new-art]                       # (the bpy module)
     blender --background --python arcade_room.py -- [out_dir] [--new-art]
+    python arcade_room.py [out_dir] --theme=office,medieval,beach     # only those rooms (seconds)
 
 It writes, to out_dir (export/ by default):
 
     arcade_cabinet.glb    one arcade cabinet; the game stands one wherever the room marks a cabinet
-    arcade_room.glb       the room, decorated, with what the game needs marked in it
+    arcade_room.glb       the room, decorated, with what the game needs marked in it; its floor,
+                          walls, ceiling, doors and posters are the object arcade_shell (and the
+                          OPEN sign shell_sign_open), what a room unlocked at the prize counter
+                          takes the place of
+    arcade_theme_<name>.glb   those rooms (office, medieval, beach): see THEMES below
     arcade_cabinet.blend, arcade_room.blend    the same, to open and change by hand
 
-and the textures it uses to textures/ (made by arcade_art.py), among them
+and the textures it uses to textures/ (made by arcade_art.py, and the rooms' by
+arcade_theme_art.py), among them
 
     textures/cabinet_template.png    the cabinet's art laid flat, each part named and ruled
                                      in 10 cm squares: paint over it (or over the art), save
@@ -34,7 +40,9 @@ What the game reads from the room (empties, read by the game's mp/RoomLayout):
                     wardrobe), "label", "radius" (metres) and "facing" (degrees,
                     the way a player faces to use it)
 
-and its point lights (custom property "range": how far, in metres, each reaches).
+and its point lights (custom properties: "range", how far in metres each reaches;
+"shell": 1 on the shell's own lamps, which a room unlocked turns off for its own; and
+"flicker": 1 on a flame's, which the game makes waver).
 """
 
 import math
@@ -49,6 +57,7 @@ from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import arcade_art as ART  # noqa: E402
+import arcade_theme_art as THART  # noqa: E402
 
 TEX = os.path.join(HERE, "textures")
 
@@ -82,10 +91,13 @@ def image(name):
 
 
 def material(name, color=(0.8, 0.8, 0.8), rough=0.6, metal=0.0, tex=None, emit=None, strength=0.0,
-             emit_tex=False, alpha=None, double=False):
+             emit_tex=False, alpha=None, double=False, base_tex=True):
     """A Principled material as the glTF exporter writes it: a colour or a
     texture, how rough and metallic, what light it gives (a colour, or its
-    texture when emit_tex) and how strongly, see-through (alpha) or not."""
+    texture when emit_tex - in the colour emit, if one is given) and how strongly, see-through (alpha: a number,
+    blended; 'MASK', cut out where the texture's alpha is under a half) or
+    not. base_tex False: the texture only gives light (a sky, a view through
+    a window), the colour stays color."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -97,12 +109,30 @@ def material(name, color=(0.8, 0.8, 0.8), rough=0.6, metal=0.0, tex=None, emit=N
     if tex:
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = image(tex)
-        nt.links.new(node.outputs["Color"], p.inputs["Base Color"])
+        if base_tex:
+            nt.links.new(node.outputs["Color"], p.inputs["Base Color"])
     if emit is not None or emit_tex:
         p.inputs["Emission Color"].default_value = (*(emit or (1, 1, 1)), 1.0)
         p.inputs["Emission Strength"].default_value = strength
         if emit_tex and node is not None:
-            nt.links.new(node.outputs["Color"], p.inputs["Emission Color"])
+            if emit is not None:
+                # the texture's light in that colour (the exporter writes the colour as the emissive factor)
+                mix = nt.nodes.new("ShaderNodeMix")
+                mix.data_type = 'RGBA'
+                mix.blend_type = 'MULTIPLY'
+                mix.inputs["Factor"].default_value = 1.0
+                nt.links.new(node.outputs["Color"], mix.inputs["A"])
+                mix.inputs["B"].default_value = (*emit, 1.0)
+                nt.links.new(mix.outputs["Result"], p.inputs["Emission Color"])
+            else:
+                nt.links.new(node.outputs["Color"], p.inputs["Emission Color"])
+    if alpha == 'MASK':
+        if node is not None:
+            rnd = nt.nodes.new("ShaderNodeMath")
+            rnd.operation = 'ROUND'
+            nt.links.new(node.outputs["Alpha"], rnd.inputs[0])
+            nt.links.new(rnd.outputs[0], p.inputs["Alpha"])
+        alpha = None
     if alpha is not None:
         p.inputs["Alpha"].default_value = alpha
         if hasattr(m, "surface_render_method"):
@@ -458,7 +488,26 @@ def make_cabinet(coll):
 # ------------------------------------------------------------------ the room
 
 X0, X1, Z0, Z1, H = -15.0, 15.0, -10.0, 10.0, 4.2
+# the room's two pillars (x, z), 0.6 m square, floor to ceiling
+PILLARS = ((1.4, -3.0), (1.4, 3.6))
 WAINSCOT = 1.1
+
+
+def lamp(name, coll, x, y, z, rgb, watts, rng, flicker=False):
+    """A point light at (x, y, z) (game), its colour, its power (Blender's watts) and how far it
+    reaches (metres, the custom property "range" the game reads); flicker: a flame's (the game makes
+    it waver)."""
+    ld = bpy.data.lights.new(name, 'POINT')
+    ld.energy = watts
+    ld.color = rgb
+    ld.shadow_soft_size = 0.3
+    ob = bpy.data.objects.new(name, ld)
+    ob.location = G(x, y, z)
+    ob["range"] = float(rng)
+    if flicker:
+        ob["flicker"] = 1
+    coll.objects.link(ob)
+    return ob
 
 
 class Room:
@@ -467,6 +516,9 @@ class Room:
         self.marks = collection("markers")
         self.lights = collection("lights")
         self.b = Builder()          # everything that does not move, in one mesh
+        self.sb = Builder()         # but the room's shell (floor, walls, ceiling, their lights, the
+        #                             doors, the posters): its own mesh, arcade_shell, which a room
+        #                             a player has unlocked takes the place of (arcade_theme_*.glb)
         self.ncol = 0
         self.nuse = 0
         self.ncab = 0
@@ -522,15 +574,11 @@ class Room:
         empty(f"USE_{ident}", self.marks, G(x, y, z), 'SPHERE', 0.25,
               props={"kind": kind, "label": label, "radius": float(radius), "facing": float(facing)})
 
-    def light(self, name, x, y, z, rgb, watts, rng):
-        ld = bpy.data.lights.new(name, 'POINT')
-        ld.energy = watts
-        ld.color = rgb
-        ld.shadow_soft_size = 0.3
-        ob = bpy.data.objects.new(name, ld)
-        ob.location = G(x, y, z)
-        ob["range"] = float(rng)
-        self.lights.objects.link(ob)
+    def light(self, name, x, y, z, rgb, watts, rng, shell=False):
+        """A lamp; shell: one of the shell's, which an unlocked room's own lamps take the place of."""
+        ob = lamp(name, self.lights, x, y, z, rgb, watts, rng)
+        if shell:
+            ob["shell"] = 1
 
     def cabinet(self, x, z, yaw):
         """An arcade cabinet stands here (the game draws arcade_cabinet.glb), its screen facing yaw."""
@@ -544,7 +592,7 @@ class Room:
     # --- decorating
 
     def shell(self):
-        b, m = self.b, self.m
+        b, m = self.sb, self.m
         # the floor: carpet, 2.4 m to a repeat
         b.face([(X0, 0, Z0), (X0, 0, Z1), (X1, 0, Z1), (X1, 0, Z0)], m["carpet"],
                [(X0 / 2.4, -Z0 / 2.4), (X0 / 2.4, -Z1 / 2.4), (X1 / 2.4, -Z1 / 2.4), (X1 / 2.4, -Z0 / 2.4)],
@@ -581,11 +629,11 @@ class Room:
                 b.box((x - 0.6, H - 0.05, z - 0.3), (x + 0.6, H, z + 0.3), m["panel_light"], faces=("-y",))
                 b.box((x - 0.64, H - 0.06, z - 0.34), (x + 0.64, H - 0.05, z + 0.34), m["chrome"],
                       faces=("-y", "+x", "-x", "+z", "-z"))
-                self.light(f"ceiling_{x:+.0f}_{z:+.0f}", x, H - 0.35, z, (0.85, 0.9, 1.0), 120, 9.0)
+                self.light(f"ceiling_{x:+.0f}_{z:+.0f}", x, H - 0.35, z, (0.85, 0.9, 1.0), 120, 9.0, shell=True)
 
     def entrance(self):
         """Glass doors in the front wall onto the night, an OPEN sign over them and a mat."""
-        b, m = self.b, self.m
+        b, m = self.sb, self.m
         z = Z1 - 0.02
         b.box((-1.7, 0, z - 0.06), (1.7, 2.6, z), m["chrome"], faces=("-z",))
         b.box((-1.6, 0.0, z - 0.07), (1.6, 2.5, z - 0.065), m["night"], faces=("-z",))
@@ -593,10 +641,10 @@ class Room:
             b.box((x0, 0.02, z - 0.12), (x0 + 1.53, 2.46, z - 0.1), m["glass"])
             b.box((x0 + (1.3 if x0 < 0 else 0.15), 0.9, z - 0.18), (x0 + (1.38 if x0 < 0 else 0.23), 1.5, z - 0.12),
                   m["chrome"])
-        text_mesh("sign_open", "OPEN", 0.42, self.neon_mat("red", (255, 50, 60), 7.0), self.coll,
+        text_mesh("shell_sign_open", "OPEN", 0.42, self.neon_mat("red", (255, 50, 60), 7.0), self.coll,
                   (0, 2.95, Z1 - 0.06), 180)
         b.box((-1.4, 0.0, Z1 - 1.6), (1.4, 0.012, Z1 - 0.1), m["rug"])
-        self.light("entrance", 0, 2.9, Z1 - 1.0, (1.0, 0.85, 0.7), 50, 6.0)
+        self.light("entrance", 0, 2.9, Z1 - 1.0, (1.0, 0.85, 0.7), 50, 6.0, shell=True)
 
     def signs(self):
         c = self.coll
@@ -854,7 +902,7 @@ class Room:
 
     def pillars(self):
         b, m = self.b, self.m
-        for i, (x, z) in enumerate(((1.4, -3.0), (1.4, 3.6))):
+        for i, (x, z) in enumerate(PILLARS):
             b.box((x - 0.3, 0, z - 0.3), (x + 0.3, H, z + 0.3), m["violet"], faces=("+x", "-x", "+z", "-z"))
             for y, col, name in ((1.1, ART.PINK, "pink"), (3.2, ART.CYAN, "cyan")):
                 b.box((x - 0.32, y - 0.03, z - 0.32), (x + 0.32, y + 0.03, z + 0.32), self.neon_mat(name, col, 5.0),
@@ -863,7 +911,7 @@ class Room:
 
     def posters(self):
         """Posters in frames on the walls, for games the arcade does not have yet."""
-        b, m = self.b, self.m
+        b, m = self.sb, self.m
         spots = [("drive", X0, 2.5, -6.0, 90), ("robots", X0, 2.5, -1.6, 90), ("space", X0, 2.5, 6.8, 90),
                  ("space", -11.5, 2.4, Z1, 180), ("drive", -1.0, 2.4, Z0, 0), ("robots", X1, 2.4, 0.4, -90),
                  ("drive", X1, 2.4, -6.0, -90)]
@@ -919,9 +967,751 @@ class Room:
         self.bins()
         self.spawns()
         ob = self.b.finish("arcade_room", self.coll)
-        log(f"room: {len(ob.data.polygons)} faces, {self.ncol} solid boxes, {self.ncab} cabinets, "
-            f"{self.nuse} things to use, {len(self.lights.objects)} lights")
+        shell = self.sb.finish("arcade_shell", self.coll)
+        log(f"room: {len(ob.data.polygons)} faces and its shell {len(shell.data.polygons)}, {self.ncol} solid "
+            f"boxes, {self.ncab} cabinets, {self.nuse} things to use, {len(self.lights.objects)} lights")
         return ob
+
+
+# ------------------------------------------------------------------ the rooms players unlock
+
+# The rooms a player can unlock at the prize counter (Larsons-Multiplayer-Game's tokens/Unlockables:
+# room_office, room_medieval, room_beach). Each is drawn for that player alone, in place of the
+# arcade's shell (arcade_shell: its floor, walls, ceiling, their lamps, the doors and the posters):
+# everything else - the cabinets, the counter, the signs, where it is solid - stays as it is, so a
+# room is all on the walls, the floor and overhead, and nothing new stands where a player walks.
+# Each is written to arcade_theme_<name>.glb: one mesh, its lamps ("range", "flicker" for a flame)
+# and an empty THEME whose custom properties set the light round it (the game's renderer options):
+# sky and ground (the light from above and below, 0..1 each of r, g, b), fog and fog_density, clear
+# (the colour behind everything) and, outdoors, sun (the way toward it) and sun_color.
+
+THEMES = ("office", "medieval", "beach")
+
+# a wall: where a point a metres along it (from X0 or Z0) and y up lies, d metres in from it (game);
+# the way into the room; its length; the way along it
+WALLS = {
+    "back": (lambda a, y, d: (X0 + a, y, Z0 + d), (0, 0, 1), X1 - X0, (1, 0, 0)),
+    "front": (lambda a, y, d: (X0 + a, y, Z1 - d), (0, 0, -1), X1 - X0, (1, 0, 0)),
+    "left": (lambda a, y, d: (X0 + d, y, Z0 + a), (1, 0, 0), Z1 - Z0, (0, 0, 1)),
+    "right": (lambda a, y, d: (X1 - d, y, Z0 + a), (-1, 0, 0), Z1 - Z0, (0, 0, 1)),
+}
+
+
+def wall_at(wall, x, z):
+    """How far along wall (game x or z) a point is."""
+    return (x - X0) if wall in ("back", "front") else (z - Z0)
+
+
+def wall_face(b, m, wall, a0, a1, y0, y1, tile, d=0.0, uvs=None):
+    P, n, _L, _A = WALLS[wall]
+    pts = [P(a0, y0, d), P(a1, y0, d), P(a1, y1, d), P(a0, y1, d)]
+    if uvs is None:
+        uvs = [(a0 / tile, y0 / tile), (a1 / tile, y0 / tile), (a1 / tile, y1 / tile), (a0 / tile, y1 / tile)]
+    b.face(pts, m, uvs, n)
+
+
+def wall_with_holes(b, m, wall, holes, tile, y0=0.0, y1=H):
+    """A wall's face, into the room, with rectangular holes (a0, a1, y0, y1) cut in it."""
+    _P, _n, L, _A = WALLS[wall]
+    A = sorted({0.0, L} | {h[k] for h in holes for k in (0, 1)})
+    Y = sorted({y0, y1} | {h[k] for h in holes for k in (2, 3) if y0 < h[k] < y1})
+    for i in range(len(A) - 1):
+        for j in range(len(Y) - 1):
+            ca, cy = (A[i] + A[i + 1]) / 2, (Y[j] + Y[j + 1]) / 2
+            if any(h[0] < ca < h[1] and h[2] < cy < h[3] for h in holes):
+                continue
+            wall_face(b, m, wall, A[i], A[i + 1], Y[j], Y[j + 1], tile)
+
+
+def reveal(b, m, wall, hole, depth, tile):
+    """The four sides of a hole in a wall, depth deep (out of the room)."""
+    P, n, _L, along = WALLS[wall]
+    a0, a1, y0, y1 = hole
+    sides = [((a0, y0), (a1, y0), (0, 1, 0)), ((a1, y1), (a0, y1), (0, -1, 0)),
+             ((a0, y1), (a0, y0), along), ((a1, y0), (a1, y1), tuple(-k for k in along))]
+    for (pa, py), (qa, qy), facing in sides:
+        pts = [P(pa, py, 0), P(qa, qy, 0), P(qa, qy, -depth), P(pa, py, -depth)]
+        span = math.hypot(qa - pa, qy - py)
+        b.face(pts, m, [(0, 0), (span / tile, 0), (span / tile, depth / tile), (0, depth / tile)], facing)
+
+
+def clip(poly, keep):
+    """Sutherland-Hodgman: the part of a convex polygon (points, each (position, uv)) where keep(p) >= 0."""
+    out = []
+    for i in range(len(poly)):
+        (p, pu), (q, qu) = poly[i], poly[(i + 1) % len(poly)]
+        fp, fq = keep(p), keep(q)
+        if fp >= 0:
+            out.append((p, pu))
+        if (fp >= 0) != (fq >= 0):
+            t = fp / (fp - fq)
+            out.append((p.lerp(q, t), (pu[0] + (qu[0] - pu[0]) * t, pu[1] + (qu[1] - pu[1]) * t)))
+    return out
+
+
+def sunlit(b, pane, d, mats, tiles, lift=0.004):
+    """Where the sun through a window's pane (its four corners, game) falls along d: on the floor,
+    and on whichever wall it reaches first - a piece of each in mats[floor | wall], its texture as
+    that surface's own (tiles) and giving light."""
+    d = Vector(d).normalized()
+    corners = [Vector(p) for p in pane]
+    planes = [("floor", Vector((0, 1, 0)), lift),
+              ("left", Vector((1, 0, 0)), X0 + lift), ("right", Vector((-1, 0, 0)), -X1 + lift),
+              ("back", Vector((0, 0, 1)), Z0 + lift), ("front", Vector((0, 0, -1)), -Z1 + lift)]
+    for name, n, c in planes:
+        den = d.dot(n)
+        if den >= -1e-6:
+            continue                                    # (the sun runs away from it)
+        poly = []
+        for p in corners:
+            t = (c - p.dot(n)) / den
+            q = p + d * t
+            if name == "floor":
+                uv = (q.x / tiles["floor"], -q.z / tiles["floor"])
+            elif name in ("left", "right"):
+                uv = ((q.z - Z0) / tiles["wall"], q.y / tiles["wall"])
+            else:
+                uv = ((q.x - X0) / tiles["wall"], q.y / tiles["wall"])
+            poly.append((q, uv))
+        # only what lies on that face of the room (a ray leaves a box by the face it meets first)
+        e = 1e-4
+        for keep in (lambda q: q.x - X0 + e, lambda q: X1 - q.x + e, lambda q: q.z - Z0 + e,
+                     lambda q: Z1 - q.z + e, lambda q: q.y + e, lambda q: H - q.y + e):
+            poly = clip(poly, keep)
+            if len(poly) < 3:
+                break
+        if len(poly) >= 3:
+            b.face([tuple(q) for q, _uv in poly], mats["floor" if name == "floor" else "wall"],
+                   [uv for _q, uv in poly], tuple(n))
+
+
+def beam_of_light(b, pane, d, m):
+    """The sunbeam from a pane down to the floor: its four sides, faint (dust in the air)."""
+    d = Vector(d).normalized()
+    ends = [Vector(p) + d * (p[1] / -d.y) for p in pane]
+    for i in range(4):
+        j = (i + 1) % 4
+        b.face([pane[i], pane[j], tuple(ends[j]), tuple(ends[i])], m, None)
+
+
+def panes_of(wall, hole, cols, rows, frame, d=0.0):
+    """A window's panes (the corners of each, game) inside its frame."""
+    P, _n, _L, _A = WALLS[wall]
+    a0, a1, y0, y1 = hole
+    out = []
+    for i in range(cols):
+        for j in range(rows):
+            pa0 = a0 + frame + (a1 - a0 - frame) * i / cols
+            pa1 = a0 + (a1 - a0 - frame) * (i + 1) / cols
+            py0 = y0 + frame + (y1 - y0 - frame) * j / rows
+            py1 = y0 + (y1 - y0 - frame) * (j + 1) / rows
+            out.append([P(pa0, py0, d), P(pa1, py0, d), P(pa1, py1, d), P(pa0, py1, d)])
+    return out
+
+
+def wall_box(b, m, wall, a0, a1, y0, y1, d0, d1, tile=None, swatch=None):
+    """A box against a wall: a0..a1 along it, y0..y1 up, d0..d1 in from it (negative: out)."""
+    P, _n, _L, _A = WALLS[wall]
+    p, q = P(a0, y0, d0), P(a1, y1, d1)
+    b.box(tuple(min(p[k], q[k]) for k in range(3)), tuple(max(p[k], q[k]) for k in range(3)), m, tile=tile,
+          swatch=swatch)
+
+
+def window(t, m, wall, hole, view_u, depth=0.16, cols=2, rows=2, frame=0.05, sill=True):
+    """A window in a wall (the hole cut by the wall's maker): its reveal, a sill, a frame with its
+    bars, and the view beyond (view_u: which part of the view, across)."""
+    b = t.b
+    P, n, _L, _A = WALLS[wall]
+    a0, a1, y0, y1 = hole
+    reveal(b, m["reveal"], wall, hole, depth, 1.0)
+    pts = [P(a0, y0, -depth), P(a1, y0, -depth), P(a1, y1, -depth), P(a0, y1, -depth)]
+    u0, u1 = view_u
+    b.face(pts, m["view"], [(u0, 0.04), (u1, 0.04), (u1, 0.96), (u0, 0.96)], n)
+    fd = -depth + 0.06
+    for (pa0, pa1, py0, py1) in ((a0, a1, y0, y0 + frame), (a0, a1, y1 - frame, y1), (a0, a0 + frame, y0, y1),
+                                 (a1 - frame, a1, y0, y1)):
+        wall_box(b, m["frame"], wall, pa0, pa1, py0, py1, fd - 0.04, fd)
+    for i in range(1, cols):
+        c = a0 + (a1 - a0) * i / cols
+        wall_box(b, m["frame"], wall, c - frame / 2, c + frame / 2, y0, y1, fd - 0.04, fd)
+    for j in range(1, rows):
+        c = y0 + (y1 - y0) * j / rows
+        wall_box(b, m["frame"], wall, a0, a1, c - frame / 2, c + frame / 2, fd - 0.04, fd)
+    if sill:
+        wall_box(b, m["sill"], wall, a0 - 0.06, a1 + 0.06, y0 - 0.035, y0, -0.02, 0.06)
+
+
+def clad_pillars(b, m, half, tile, foot=None, head=None):
+    """The room's pillars dressed for a room: each in a sleeve a little wider than it (half: its
+    half width, over the neon bands at 0.32), with a foot (material, half width, height) and a head
+    (material, half width, from, to) if given. Solid as before, a few centimetres wider: nothing new
+    where a player walks."""
+    sides = ("+x", "-x", "+z", "-z")
+    for x, z in PILLARS:
+        b.box((x - half, 0.0, z - half), (x + half, H, z + half), m, tile=tile, faces=sides)
+        if foot is not None:
+            fm, fh, fy = foot
+            b.box((x - fh, 0.0, z - fh), (x + fh, fy, z + fh), fm, tile=tile, faces=sides + ("+y",))
+        if head is not None:
+            hm, hh, y0, y1 = head
+            b.box((x - hh, y0, z - hh), (x + hh, y1, z + hh), hm, tile=tile, faces=sides + ("-y", "+y"))
+
+
+class Theme:
+    """One of the rooms a player can unlock, as it is made: its mesh (one Builder), its lamps, the
+    THEME empty with the light round it."""
+
+    def __init__(self, name):
+        self.name = name
+        self.coll = collection("theme")
+        self.lights = collection("theme_lights")
+        self.b = Builder()
+
+    def lamp(self, name, x, y, z, rgb, watts, rng, flicker=False):
+        lamp(f"{self.name}_{name}", self.lights, x, y, z, rgb, watts, rng, flicker)
+
+    def env(self, **props):
+        empty("THEME", self.coll, G(0, 0, 0), 'PLAIN_AXES', 0.5,
+              props={k: (list(map(float, v)) if isinstance(v, (tuple, list)) else float(v)) for k, v in props.items()})
+
+    def finish(self):
+        ob = self.b.finish(f"theme_{self.name}", self.coll)
+        log(f"theme {self.name}: {len(ob.data.polygons)} faces, {len(self.lights.objects)} lamps")
+        return ob
+
+
+# the sun, as the office's windows let it in: from the front right, 27 degrees up (the way it shines)
+OFFICE_SUN = (-0.80, -0.45, -0.40)
+
+
+def theme_office():
+    """Your arcade as an office: carpet tiles, ceiling tiles and their lights, plain walls, windows
+    onto a city by day - the sun through those on its sunny side laid across the floor and up the
+    left wall, in shafts through the air - blinds drawn on the others, a whiteboard and a clock,
+    plants in pots, glass doors."""
+    t = Theme("office")
+    b = t.b
+    sun_floor, sun_wall, sunlight = 6.0, 2.2, (1.0, 0.82, 0.55)
+    m = {
+        "carpet": material("office_carpet", tex="office_carpet.jpg", rough=0.95),
+        "carpet_sun": material("office_carpet_sun", tex="office_carpet.jpg", rough=0.95, emit_tex=True,
+                               emit=sunlight, strength=sun_floor),
+        "wall": material("office_wall", tex="office_wall.jpg", rough=0.9),
+        "wall_sun": material("office_wall_sun", tex="office_wall.jpg", rough=0.9, emit_tex=True, emit=sunlight,
+                             strength=sun_wall),
+        "reveal": material("office_reveal", tex="office_wall.jpg", rough=0.9),
+        "ceiling": material("office_ceiling", tex="office_ceiling.jpg", rough=0.9),
+        "troffer": material("office_troffer", color=(0.95, 0.97, 1.0), emit=(0.92, 0.95, 1.0), strength=4.0),
+        "frame": material("office_frame", color=(0.22, 0.23, 0.25), rough=0.35, metal=0.7),
+        "sill": material("office_sill", color=(0.9, 0.9, 0.88), rough=0.45),
+        "view": material("office_view", color=(0.0, 0.0, 0.0), tex="office_view.jpg", emit_tex=True, strength=1.1,
+                         rough=1.0, base_tex=False),
+        "blind": material("office_blind", color=(0.84, 0.82, 0.76), rough=0.6),
+        "skirting": material("office_skirting", color=(0.2, 0.2, 0.22), rough=0.6),
+        "board": material("office_whiteboard", tex="office_whiteboard.jpg", rough=0.25),
+        "clock": material("office_clock", tex="office_clock.jpg", rough=0.4),
+        "glass": material("office_glass", color=(0.7, 0.8, 0.85), rough=0.05, alpha=0.2, double=True),
+        "beam": material("office_sunbeam", color=(0.0, 0.0, 0.0), emit=(1.0, 0.88, 0.66), strength=1.0, alpha=0.045,
+                         double=True),
+        "pot": material("office_pot", color=(0.12, 0.12, 0.13), rough=0.5),
+        "soil": material("office_soil", color=(0.08, 0.05, 0.03), rough=1.0),
+        "leaf": material("office_leaf", color=(0.10, 0.36, 0.12), rough=0.6, double=True),
+    }
+    # the floor and the ceiling
+    b.face([(X0, 0, Z0), (X0, 0, Z1), (X1, 0, Z1), (X1, 0, Z0)], m["carpet"],
+           [(X0 / 2, -Z0 / 2), (X0 / 2, -Z1 / 2), (X1 / 2, -Z1 / 2), (X1 / 2, -Z0 / 2)], (0, 1, 0))
+    b.face([(X0, H, Z0), (X1, H, Z0), (X1, H, Z1), (X0, H, Z1)], m["ceiling"],
+           [(X0 / 1.2, Z0 / 1.2), (X1 / 1.2, Z0 / 1.2), (X1 / 1.2, Z1 / 1.2), (X0 / 1.2, Z1 / 1.2)], (0, -1, 0))
+    for x in (-11.0, -4.5, 2.0, 8.5):
+        for z in (-6.5, 0.0, 6.5):
+            b.box((x - 0.6, H - 0.02, z - 0.3), (x + 0.6, H, z + 0.3), m["troffer"], faces=("-y",))
+            b.box((x - 0.63, H - 0.025, z - 0.33), (x + 0.63, H - 0.005, z + 0.33), m["frame"],
+                  faces=("-y", "+x", "-x", "+z", "-z"))
+            t.lamp(f"panel_{x:+.0f}_{z:+.0f}", x, H - 0.3, z, (0.92, 0.95, 1.0), 80, 9.0)
+    # the pillars, plastered and painted like the walls
+    clad_pillars(b, m["wall"], 0.34, 2.0, foot=(m["skirting"], 0.355, 0.09))
+    # the windows: (wall, a0, a1) - sun through them or blinds drawn
+    sill, head = 1.0, 2.75
+    sunny = [("front", 0.7, 2.5), ("front", 3.3, 5.1), ("right", 8.8, 10.6), ("right", 11.0, 12.8)]
+    blinds = [("front", 17.6, 19.4), ("front", 20.2, 22.0), ("front", 24.4, 26.2), ("front", 27.2, 29.0)]
+    shut = [("back", 0.8, 2.8), ("left", 9.3, 11.1)]
+    holes = {w: [] for w in WALLS}
+    for wall, a0, a1 in sunny + blinds + shut:
+        holes[wall].append((a0, a1, sill, head))
+    # the doors' way through the front wall
+    holes["front"].append((15.0 - 1.7, 15.0 + 1.7, 0.0, 2.6))
+    for wall in WALLS:
+        wall_with_holes(b, m["wall"], wall, holes[wall], 2.0)
+        _P, _n, L, _A = WALLS[wall]
+        # the skirting, but where the doors are
+        for a0, a1 in ((0.0, 13.3), (16.7, L)) if wall == "front" else ((0.0, L),):
+            wall_box(b, m["skirting"], wall, a0, a1, 0.0, 0.09, 0.0, 0.015)
+    for wall, a0, a1 in sunny + blinds + shut:
+        L = WALLS[wall][2]
+        window(t, m, wall, (a0, a1, sill, head), (0.1 + 0.8 * a0 / L, 0.1 + 0.8 * a0 / L + 0.22))
+    for wall, a0, a1 in blinds:
+        for k in range(17):
+            y = sill + 0.05 + k * (head - sill - 0.1) / 16
+            wall_box(b, m["blind"], wall, a0 + 0.04, a1 - 0.04, y - 0.018, y + 0.018, 0.012, 0.02)
+        wall_box(b, m["blind"], wall, a0 - 0.03, a1 + 0.03, head - 0.06, head + 0.04, 0.0, 0.06)
+    for wall, a0, a1 in sunny:
+        for pane in panes_of(wall, (a0, a1, sill, head), 2, 2, 0.05):
+            sunlit(b, pane, OFFICE_SUN, {"floor": m["carpet_sun"], "wall": m["wall_sun"]},
+                   {"floor": 2.0, "wall": 2.0})
+            beam_of_light(b, pane, OFFICE_SUN, m["beam"])
+        P = WALLS[wall][0]
+        x, y, z = P((a0 + a1) / 2, 1.9, 1.4)
+        t.lamp(f"window_{wall}_{a0:.0f}", x, y, z, (1.0, 0.9, 0.76), 55, 6.5)
+    # the doors: glass in steel, the city's daylight beyond
+    z = Z1 - 0.02
+    b.box((-1.72, 0, z - 0.05), (1.72, 2.62, z + 0.1), m["frame"], faces=("-z",))
+    b.face([(-1.62, 0.0, Z1 + 0.25), (1.62, 0.0, Z1 + 0.25), (1.62, 2.55, Z1 + 0.25), (-1.62, 2.55, Z1 + 0.25)],
+           m["view"], [(0.42, 0.0), (0.58, 0.0), (0.58, 0.92), (0.42, 0.92)], (0, 0, -1))
+    reveal(b, m["reveal"], "front", (13.3, 16.7, 0.0, 2.6), 0.25, 1.0)
+    for x0 in (-1.6, 0.02):
+        b.box((x0, 0.02, z - 0.1), (x0 + 1.58, 2.5, z - 0.08), m["glass"])
+        for (lo, hi) in (((x0, 0.0, z - 0.12), (x0 + 1.58, 0.1, z - 0.06)),
+                         ((x0, 2.48, z - 0.12), (x0 + 1.58, 2.56, z - 0.06)),
+                         ((x0, 0.0, z - 0.12), (x0 + 0.06, 2.56, z - 0.06)),
+                         ((x0 + 1.52, 0.0, z - 0.12), (x0 + 1.58, 2.56, z - 0.06))):
+            b.box(lo, hi, m["frame"])
+        hx = x0 + (1.42 if x0 < 0 else 0.16)
+        b.box((hx - 0.015, 0.8, z - 0.2), (hx + 0.015, 1.6, z - 0.16), m["frame"])
+    t.lamp("doors", 0.0, 2.6, Z1 - 1.2, (1.0, 0.95, 0.88), 40, 6.0)
+    # the whiteboard on the back wall, a clock over it
+    a = wall_at("back", 0.0, 0.0)
+    wall_box(b, m["frame"], "back", a - 1.25, a + 1.25, 0.88, 2.12, 0.0, 0.025)
+    P = WALLS["back"][0]
+    b.face([P(a - 1.2, 0.93, 0.027), P(a + 1.2, 0.93, 0.027), P(a + 1.2, 2.07, 0.027), P(a - 1.2, 2.07, 0.027)],
+           m["board"], [(0, 0), (1, 0), (1, 1), (0, 1)], (0, 0, 1))
+    wall_box(b, m["frame"], "back", a - 1.0, a + 1.0, 0.86, 0.9, 0.025, 0.09)
+    cx, cy, r = 0.0, 3.0, 0.21
+    ring = [(cx + r * math.cos(2 * math.pi * k / 32), cy + r * math.sin(2 * math.pi * k / 32)) for k in range(32)]
+    b.face([(x, y, Z0 + 0.045) for x, y in ring], m["clock"],
+           [(0.5 + 0.5 * math.cos(2 * math.pi * k / 32), 0.5 + 0.5 * math.sin(2 * math.pi * k / 32)) for k in range(32)],
+           (0, 0, 1))
+    b.cylinder((cx, cy, Z0), (0, 0, 1), r + 0.02, 0.044, m["frame"], seg=32)
+    # plants in the two front corners and one at the back left
+    for i, (x, z) in enumerate(((-14.45, 9.45), (14.45, 9.45), (-14.45, -9.45))):
+        b.cylinder((x, 0, z), (0, 1, 0), 0.2, 0.42, m["pot"], seg=20, r2=0.24)
+        b.cylinder((x, 0.4, z), (0, 1, 0), 0.215, 0.005, m["soil"], seg=20)
+        rr = rng_leaves(i)
+        for k in range(16):
+            ang = 2 * math.pi * k / 16 + rr[k] * 0.4
+            lean = 0.25 + 0.35 * rr[(k + 5) % 16]
+            length = 0.75 + 0.55 * rr[(k + 9) % 16]
+            base = Vector((x, 0.42, z))
+            tip = base + Vector((math.cos(ang) * lean, 1.0, math.sin(ang) * lean)).normalized() * length
+            side = Vector((-math.sin(ang), 0, math.cos(ang))) * 0.045
+            mid = base.lerp(tip, 0.45)
+            b.face([tuple(base), tuple(mid - side), tuple(tip), tuple(mid + side)], m["leaf"], None)
+    t.env(sky=(0.36, 0.37, 0.4), ground=(0.2, 0.19, 0.18), fog=(0.62, 0.66, 0.72), fog_density=0.006,
+          clear=(0.62, 0.72, 0.86))
+    return t.finish()
+
+
+def rng_leaves(seed):
+    import random
+    r = random.Random(seed * 7919 + 13)
+    return [r.random() for _ in range(16)]
+
+
+def theme_medieval():
+    """Your arcade inside a castle: walls of dressed stone on a plinth, a flagged floor, an oak
+    ceiling on great beams, banners on poles, torches burning in iron brackets, two candle wheels
+    hung from the beams, stained glass, a studded door in an arch and a long red rug to it."""
+    t = Theme("medieval")
+    b = t.b
+    m = {
+        "floor": material("castle_floor", tex="castle_floor.jpg", rough=0.8),
+        "stone": material("castle_stone", tex="castle_stone.jpg", rough=0.85),
+        "plinth": material("castle_plinth", color=(0.62, 0.6, 0.56), tex="castle_stone.jpg", rough=0.85),
+        "wood": material("castle_wood", tex="castle_wood.jpg", rough=0.7),
+        "iron": material("castle_iron", color=(0.06, 0.06, 0.065), rough=0.45, metal=0.8),
+        "flame": material("castle_flame", color=(0.0, 0.0, 0.0), tex="castle_flame.png", emit_tex=True, strength=3.0,
+                          alpha='MASK', double=True, rough=1.0, base_tex=False),
+        "glass": material("castle_glass", color=(0.0, 0.0, 0.0), tex="castle_glass.png", emit_tex=True, strength=0.9,
+                          alpha='MASK', rough=0.2, base_tex=False),
+        "rug": material("castle_rug", tex="castle_rug.jpg", rough=0.95),
+        "candle": material("castle_candle", color=(0.92, 0.88, 0.76), rough=0.7),
+    }
+    banners = [material(f"castle_banner_{k}", tex=f"castle_banner_{k}.png", alpha='MASK', rough=0.9, double=True)
+               for k in range(3)]
+    # the floor; the walls on their plinth; the ceiling's boards
+    b.face([(X0, 0, Z0), (X0, 0, Z1), (X1, 0, Z1), (X1, 0, Z0)], m["floor"],
+           [(X0 / 3, -Z0 / 3), (X0 / 3, -Z1 / 3), (X1 / 3, -Z1 / 3), (X1 / 3, -Z0 / 3)], (0, 1, 0))
+    for wall in WALLS:
+        wall_with_holes(b, m["stone"], wall, [], 2.0)
+        L = WALLS[wall][2]
+        spans = ((0.0, 13.25), (16.75, L)) if wall == "front" else ((0.0, L),)
+        for a0, a1 in spans:
+            wall_box(b, m["plinth"], wall, a0, a1, 0.0, 0.42, 0.0, 0.06, tile=1.0)
+    b.face([(X0, H, Z0), (X1, H, Z0), (X1, H, Z1), (X0, H, Z1)], m["wood"],
+           [(Z0 / 1.0, X0 / 1.0), (Z0, X1), (Z1, X1), (Z1, X0)], (0, -1, 0))
+    for x in (-12.0, -7.5, -3.0, 1.4, 6.0, 10.5):
+        b.box((x - 0.18, H - 0.42, Z0), (x + 0.18, H, Z1), m["wood"], tile=1.0, faces=("-y", "+x", "-x"))
+        for z, sgn in ((Z0, 1), (Z1, -1)):
+            zz = (z, z + 0.45) if sgn > 0 else (z - 0.45, z)
+            b.box((x - 0.22, H - 0.75, zz[0]), (x + 0.22, H - 0.42, zz[1]), m["plinth"], tile=1.0)
+    for z in (-6.0, 0.0, 6.0):
+        b.box((X0, H - 0.3, z - 0.12), (X1, H, z + 0.12), m["wood"], tile=1.0, faces=("-y", "+z", "-z"))
+    # the pillars in dressed stone, on a plinth, a capital under the beam they hold
+    clad_pillars(b, m["stone"], 0.36, 2.0, foot=(m["plinth"], 0.39, 0.38),
+                 head=(m["plinth"], 0.42, H - 0.72, H - 0.42))
+
+    # banners on poles, torches either side: (wall, a, torches' spread)
+    hangs = [("back", 2.6, 1.7), ("back", 15.4, 1.8), ("left", 2.0, 1.4), ("left", 9.4, 1.3), ("left", 17.0, 1.6),
+             ("right", 10.8, 1.4), ("front", 3.0, 1.6)]
+    P = None
+    for i, (wall, a, spread) in enumerate(hangs):
+        P, n, _L, along = WALLS[wall]
+        w2 = 0.5
+        b.face([P(a - w2, 2.05, 0.05), P(a + w2, 2.05, 0.05), P(a + w2, 4.0, 0.05), P(a - w2, 4.0, 0.05)],
+               banners[i % 3], [(0, 0), (1, 0), (1, 1), (0, 1)], n)
+        p0, p1 = Vector(P(a - w2 - 0.12, 4.02, 0.08)), Vector(P(a + w2 + 0.12, 4.02, 0.08))
+        b.cylinder(tuple(p0), tuple(p1 - p0), 0.025, (p1 - p0).length, m["wood"], seg=8)
+        for e in (p0, p1):
+            b.sphere(tuple(e), 0.04, m["iron"], seg=8, rings=4)
+            wall_box(b, m["iron"], wall, wall_at(wall, *(e.x, e.z)) - 0.015, wall_at(wall, *(e.x, e.z)) + 0.015,
+                     4.0, 4.06, 0.0, 0.09)
+        for sgn in (-1, 1):
+            torch(t, m, wall, a + sgn * spread, f"{wall}_{i}_{sgn:+d}")
+    # torches either side of the doors, and along the walls where nothing else hangs
+    for wall, a in (("front", 15.0 - 2.4), ("front", 15.0 + 2.4), ("front", 20.4), ("front", 25.2),
+                    ("right", 18.6)):
+        torch(t, m, wall, a, f"{wall}_{a:.0f}")
+    # stained glass high in the front wall
+    for a in (11.0, 18.9, 23.2, 27.6):
+        P, n, _L, _A = WALLS["front"]
+        b.face([P(a - 0.45, 1.55, 0.012), P(a + 0.45, 1.55, 0.012), P(a + 0.45, 3.8, 0.012), P(a - 0.45, 3.8, 0.012)],
+               m["glass"], [(0, 0), (1, 0), (1, 1), (0, 1)], n)
+        wall_box(b, m["plinth"], "front", a - 0.56, a + 0.56, 1.42, 1.55, 0.0, 0.1, tile=1.0)
+    # the door: two leaves of oak in a stone arch, iron straps and rings
+    z = Z1
+    b.box((-1.6, 0.0, z - 0.1), (1.6, 2.9, z - 0.02), m["wood"], tile=1.0)
+    b.box((-0.015, 0.0, z - 0.11), (0.015, 2.9, z - 0.02), m["iron"])
+    for y in (0.4, 1.4, 2.4):
+        b.box((-1.55, y, z - 0.12), (1.55, y + 0.07, z - 0.09), m["iron"])
+    for x in (-0.25, 0.25):
+        b.cylinder((x, 1.25, z - 0.12), (0, 0, -1), 0.03, 0.03, m["iron"], seg=10)
+        torus(b, (x, 1.12, z - 0.14), 0.11, 0.012, m["iron"])
+    for k in range(13):
+        a0, a1 = math.pi * k / 13, math.pi * (k + 1) / 13
+        r0, r1 = 1.72, 2.12
+        cx, cy = 0.0, 2.9
+        pts = [(cx + r0 * math.cos(a0), cy + r0 * math.sin(a0) * 0.45), (cx + r1 * math.cos(a0), cy + r1 * math.sin(a0) * 0.45),
+               (cx + r1 * math.cos(a1), cy + r1 * math.sin(a1) * 0.45), (cx + r0 * math.cos(a1), cy + r0 * math.sin(a1) * 0.45)]
+        for zz, facing in ((z - 0.14, (0, 0, -1)),):
+            b.face([(px, py, zz) for px, py in pts], m["plinth"],
+                   [(px / 1.0, py / 1.0) for px, py in pts], facing)
+        b.face([(px, py, z - 0.14) for px, py in pts[1:3]] + [(px, py, z) for px, py in pts[2:0:-1]], m["plinth"],
+               None, (math.cos((a0 + a1) / 2), math.sin((a0 + a1) / 2), 0))
+    for x in (-1.92, 1.92):
+        b.box((x - 0.2, 0.0, z - 0.14), (x + 0.2, 2.9, z), m["plinth"], tile=1.0)
+    # the rug from the door
+    b.face([(-1.0, 0.006, Z1 - 0.15), (1.0, 0.006, Z1 - 0.15), (1.0, 0.006, Z1 - 7.0), (-1.0, 0.006, Z1 - 7.0)],
+           m["rug"], [(0, 0), (1, 0), (1, 6.85 / 4.0), (0, 6.85 / 4.0)], (0, 1, 0))
+    # two wheels of candles hung from the beams
+    for i, (x, z) in enumerate(((-3.0, 4.2), (6.0, -4.6))):
+        y = 3.62
+        torus(b, (x, y, z), 0.62, 0.025, m["iron"], seg=28, flat=True)
+        for k in range(3):
+            a = 2 * math.pi * k / 3
+            p = Vector((x + 0.6 * math.cos(a), y, z + 0.6 * math.sin(a)))
+            top = Vector((x, H - 0.42, z))
+            b.cylinder(tuple(p), tuple(top - p), 0.006, (top - p).length, m["iron"], seg=5, caps=False)
+        for k in range(8):
+            a = 2 * math.pi * (k + 0.5) / 8
+            cx, cz = x + 0.62 * math.cos(a), z + 0.62 * math.sin(a)
+            b.cylinder((cx, y, cz), (0, 1, 0), 0.025, 0.14, m["candle"], seg=8)
+            flame(b, m["flame"], (cx, y + 0.14, cz), 0.03, 0.09, a)
+        t.lamp(f"candles_{i}", x, y + 0.1, z, (1.0, 0.72, 0.42), 70, 8.0, flicker=True)
+    t.env(sky=(0.1, 0.08, 0.07), ground=(0.06, 0.045, 0.035), fog=(0.05, 0.035, 0.025), fog_density=0.015,
+          clear=(0.02, 0.015, 0.01))
+    return t.finish()
+
+
+def torus(b, c, R, r, m, seg=16, sides=6, flat=False):
+    """A ring of iron: round axis z (a door's ring), or y (flat: a candle wheel)."""
+    c = Vector(c)
+    pts = []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        if flat:
+            ctr, out, up = Vector((math.cos(a), 0, math.sin(a))) * R, Vector((math.cos(a), 0, math.sin(a))), Vector((0, 1, 0))
+        else:
+            ctr, out, up = Vector((math.cos(a), math.sin(a), 0)) * R, Vector((math.cos(a), math.sin(a), 0)), Vector((0, 0, 1))
+        pts.append([c + ctr + (out * math.cos(2 * math.pi * j / sides) + up * math.sin(2 * math.pi * j / sides)) * r
+                    for j in range(sides)])
+    for i in range(seg):
+        for j in range(sides):
+            i2, j2 = (i + 1) % seg, (j + 1) % sides
+            quad = [pts[i][j], pts[i2][j], pts[i2][j2], pts[i][j2]]
+            mid = sum(quad, Vector()) / 4
+            ring_c = c + (Vector((math.cos(2 * math.pi * (i + 0.5) / seg), 0, math.sin(2 * math.pi * (i + 0.5) / seg)))
+                          if flat else Vector((math.cos(2 * math.pi * (i + 0.5) / seg),
+                                               math.sin(2 * math.pi * (i + 0.5) / seg), 0))) * R
+            b.face([tuple(p) for p in quad], m, None, tuple(mid - ring_c))
+
+
+def flame(b, m, base, w, h, turn=0.0):
+    """A flame: two quads crossed, standing on base."""
+    x, y, z = base
+    for a in (turn, turn + math.pi / 2):
+        dx, dz = math.cos(a) * w, math.sin(a) * w
+        b.face([(x - dx, y, z - dz), (x + dx, y, z + dz), (x + dx, y + h, z + dz), (x - dx, y + h, z - dz)], m,
+               [(0, 0), (1, 0), (1, 1), (0, 1)], None)
+
+
+def torch(t, m, wall, a, name):
+    """A torch in an iron bracket on a wall, a about along it, and its wavering light."""
+    b = t.b
+    P, n, _L, _A = WALLS[wall]
+    y = 2.25
+    wall_box(b, m["iron"], wall, a - 0.05, a + 0.05, y - 0.16, y + 0.06, 0.0, 0.03)
+    base = Vector(P(a, y - 0.06, 0.03))
+    tip = Vector(P(a, y + 0.32, 0.24))
+    b.cylinder(tuple(base), tuple(tip - base), 0.028, (tip - base).length, m["wood"], seg=8, r2=0.04)
+    cup = tip - (tip - base).normalized() * 0.04
+    b.cylinder(tuple(cup), tuple(tip - base), 0.05, 0.08, m["iron"], seg=10, caps=False, r2=0.06)
+    top = tip + (tip - base).normalized() * 0.03
+    flame(b, m["flame"], tuple(top), 0.075, 0.26, 0.3)
+    lp = top + Vector((0, 0.18, 0)) + Vector(n) * 0.1
+    t.lamp(f"torch_{name}", lp.x, lp.y, lp.z, (1.0, 0.6, 0.28), 42, 6.5, flicker=True)
+
+
+# the beach's sun: the way toward it, as the sky's texture draws it (arcade_theme_art's SUN_ angles)
+def beach_sun():
+    az = THART.SUN_AZIMUTH * 2 * math.pi
+    el = THART.SUN_ELEVATION * math.pi / 2
+    return (math.cos(el) * math.sin(az), math.sin(el), math.cos(el) * math.cos(az))
+
+
+def theme_beach():
+    """Your arcade at the beach: under the sky, on the sand, the sea all round. A railing where the
+    walls were, a pergola on posts over it (the room's pillars hold its beams, and the signs hung
+    from it), a beach hut's painted boards behind what stood against a wall (the back wall, the
+    signs, the pinball, the stage, the mirror's cabana), palms and umbrellas on the sand outside, a
+    boardwalk from the way in down to the water, islands and a sail far out."""
+    t = Theme("beach")
+    b = t.b
+    m = {
+        "sand": material("beach_sand", tex="beach_sand.jpg", rough=0.95),
+        "wet": material("beach_wet_sand", color=(0.62, 0.56, 0.46), tex="beach_sand.jpg", rough=0.5),
+        "sea": material("beach_sea", tex="beach_sea.jpg", rough=0.12, emit_tex=True, strength=0.35),
+        "sky": material("beach_sky", color=(0.0, 0.0, 0.0), tex="beach_sky.jpg", emit_tex=True, strength=1.0,
+                        rough=1.0, base_tex=False),
+        "wood": material("beach_wood", tex="beach_wood.jpg", rough=0.85),
+        "panel": material("beach_panel", tex="beach_panel.jpg", rough=0.75),
+        "sign": material("beach_sign", tex="beach_sign.jpg", rough=0.6),
+        "stripes": material("beach_stripes", tex="beach_stripes.jpg", rough=0.7, double=True),
+        "frond": material("beach_frond", tex="beach_frond.png", alpha='MASK', rough=0.7, double=True),
+        "trunk": material("beach_trunk", color=(0.42, 0.33, 0.22), tex="beach_wood.jpg", rough=0.9),
+        "coconut": material("beach_coconut", color=(0.28, 0.18, 0.08), rough=0.7),
+        "white": material("beach_white", color=(0.92, 0.92, 0.9), rough=0.5),
+        "red": material("beach_red", color=(0.82, 0.12, 0.16), rough=0.6, double=True),
+        "teal": material("beach_teal", color=(0.1, 0.62, 0.62), rough=0.6, double=True),
+        "coral": material("beach_coral", color=(0.96, 0.45, 0.36), rough=0.6, double=True),
+        "island": material("beach_island", color=(0.16, 0.34, 0.14), rough=0.9),
+        "hull": material("beach_hull", color=(0.9, 0.9, 0.88), rough=0.4),
+    }
+    # the sand inside, the beach round it falling to the water, the sea out to the sky
+    b.face([(X0, 0, Z0), (X0, 0, Z1), (X1, 0, Z1), (X1, 0, Z0)], m["sand"],
+           [(X0 / 4, -Z0 / 4), (X0 / 4, -Z1 / 4), (X1 / 4, -Z1 / 4), (X1 / 4, -Z0 / 4)], (0, 1, 0))
+    K = 64
+    rings = [(1.0, 0.0), (1.25, -0.04), (1.5, -0.12), (1.66, -0.2), (1.78, -0.32)]
+
+    def edge(k, s, y):
+        # a point round the room's rectangle, pushed out to an ellipse as s grows
+        a = 2 * math.pi * k / K
+        cx, cz = math.cos(a), math.sin(a)
+        rx = X1 / max(abs(cx), 1e-6) if abs(cx) * (Z1 - 0) > abs(cz) * X1 else Z1 / max(abs(cz), 1e-6)
+        rect = Vector((cx, 0, cz)) * rx
+        ell = Vector((cx * (X1 + 13.0), 0, cz * (Z1 + 13.0)))
+        f = (s - 1.0) / 0.78
+        p = rect.lerp(ell, min(1.0, max(0.0, f)))
+        return (p.x, y, p.z)
+    for k in range(K):
+        for j in range(len(rings) - 1):
+            (s0, y0), (s1, y1) = rings[j], rings[j + 1]
+            pts = [edge(k, s0, y0), edge(k + 1, s0, y0), edge(k + 1, s1, y1), edge(k, s1, y1)]
+            b.face(pts, m["wet"] if j >= 2 else m["sand"], [(p[0] / 4, -p[2] / 4) for p in pts], (0, 1, 0))
+    sea_y, R = -0.2, 66.0
+    for k in range(K):
+        a0, a1 = 2 * math.pi * k / K, 2 * math.pi * (k + 1) / K
+        pts = [edge(k, 1.62, sea_y), (R * math.cos(a0), sea_y, R * math.sin(a0)),
+               (R * math.cos(a1), sea_y, R * math.sin(a1)), edge(k + 1, 1.62, sea_y)]
+        b.face(pts, m["sea"], [(p[0] / 8, -p[2] / 8) for p in pts], (0, 1, 0))
+    # the sky: a dome round it all, facing in
+    seg, rows = 48, 12
+    for i in range(seg):
+        for j in range(rows):
+            u0, u1 = i / seg, (i + 1) / seg
+            v0, v1 = j / rows, (j + 1) / rows
+
+            def at(u, v):
+                az, el = 2 * math.pi * u, v * math.pi / 2
+                return (R * math.cos(el) * math.sin(az), sea_y - 0.5 + R * math.sin(el), R * math.cos(el) * math.cos(az))
+            pts = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]
+            mid = Vector(at((u0 + u1) / 2, (v0 + v1) / 2))
+            b.face(pts, m["sky"], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], tuple(-mid))
+    # far out: two islands and a sail
+    for (x, z, rx, ry) in ((-38.0, 46.0, 9.0, 2.2), (44.0, 30.0, 6.0, 1.6)):
+        b.sphere((x, sea_y - 0.2, z), rx, m["island"], seg=16, rings=6, squash=ry / rx)
+    sx, sz = 18.0, 40.0
+    b.box((sx - 1.6, sea_y, sz - 0.4), (sx + 1.6, sea_y + 0.45, sz + 0.4), m["hull"])
+    b.face([(sx - 1.2, sea_y + 0.45, sz), (sx + 1.3, sea_y + 0.45, sz), (sx - 0.9, sea_y + 4.2, sz)], m["white"], None,
+           (0, 0, -1))
+    b.face([(sx - 1.2, sea_y + 0.45, sz), (sx + 1.3, sea_y + 0.45, sz), (sx - 0.9, sea_y + 4.2, sz)], m["white"], None,
+           (0, 0, 1))
+
+    # the back wall: a beach hut's, painted boards
+    wall_with_holes(b, m["panel"], "back", [], 1.0)
+    wall_box(b, m["wood"], "back", 0.0, X1 - X0, H - 0.16, H, 0.0, 0.1, tile=1.0)
+    # boards behind what was against the other walls: (wall, a0, a1, top)
+    huts = [("left", 10.0 - 6.2, 10.0 - 2.8, 3.55), ("left", 10.0 + 1.8, 10.0 + 4.5, 3.4),
+            ("right", 10.0 - 4.9, 10.0 - 1.5, 3.45), ("right", 10.0 + 3.0, 10.0 + 8.6, 3.6),
+            ("right", 0.0, 3.4, 3.4), ("front", 15.0 - 9.0, 15.0 - 6.0, 3.3)]
+    for wall, a0, a1, top in huts:
+        lo_y = 2.25 if (wall, a0) == ("left", 10.0 - 6.2) else 0.0
+        wall_box(b, m["panel"], wall, a0, a1, lo_y, top, -0.1, 0.0, tile=1.0)
+        wall_box(b, m["wood"], wall, a0 - 0.05, a1 + 0.05, top, top + 0.1, -0.14, 0.04, tile=1.0)
+        for a in (a0, a1):
+            wall_box(b, m["wood"], wall, a - 0.07, a + 0.07, 0.0, top + 0.1, -0.16, 0.0, tile=1.0)
+    # the cabana round the mirror: a striped awning over it
+    P = WALLS["front"][0]
+    a0, a1 = 15.0 - 9.0, 15.0 - 6.0
+    b.face([P(a0, 3.3, 0.0), P(a1, 3.3, 0.0), P(a1, 2.95, 0.7), P(a0, 2.95, 0.7)], m["stripes"],
+           [(0, 0), (1, 0), (1, 1), (0, 1)], None)
+    # a railing round the rest, posts and rails of weathered wood
+    for wall in WALLS:
+        if wall == "back":
+            continue
+        L = WALLS[wall][2]
+        gaps = [(13.2, 16.8)] if wall == "front" else []
+        a = 0.0
+        while a <= L + 1e-6:
+            if not any(g0 - 0.01 < a < g1 + 0.01 for g0, g1 in gaps):
+                wall_box(b, m["wood"], wall, a - 0.06, a + 0.06, 0.0, 1.08, -0.12, 0.0, tile=1.0)
+            a += 2.5
+        spans = [(0.0, 13.2), (16.8, L)] if wall == "front" else [(0.0, L)]
+        for s0, s1 in spans:
+            wall_box(b, m["wood"], wall, s0, s1, 1.02, 1.08, -0.14, 0.02, tile=1.0)
+            wall_box(b, m["wood"], wall, s0, s1, 0.5, 0.56, -0.1, -0.02, tile=1.0)
+    # the pergola: posts at the corners and along the sides, beams round the top and across (the
+    # room's two pillars, cased in wood, hold up the cross beams, the island's sign hangs from one;
+    # the posts along the sides stand where they hide none of the signs on the walls)
+    top = H
+    for x in (X0, -7.5 - 3.4, -1.9, 1.9, 7.5, X1):
+        for z in (Z0, Z1):
+            if x in (-1.9, 1.9) and z == Z0:
+                continue
+            b.box((x - 0.1, 0.0, z - 0.1), (x + 0.1, top, z + 0.1), m["wood"], tile=1.0)
+    for x, zs in ((X0, (-2.8, 1.8)), (X1, (-1.5, 3.6))):
+        for z in zs:
+            b.box((x - 0.1, 0.0, z - 0.1), (x + 0.1, top, z + 0.1), m["wood"], tile=1.0)
+    clad_pillars(b, m["wood"], 0.34, 1.0)
+    for z in (-3.0, 3.6):
+        b.box((X0, top - 0.24, z - 0.09), (X1, top, z + 0.09), m["wood"], tile=1.0)
+    for z in (Z0, Z1):
+        b.box((X0, top - 0.24, z - 0.09), (X1, top, z + 0.09), m["wood"], tile=1.0)
+    for x in (X0, X1):
+        b.box((x - 0.09, top - 0.24, Z0), (x + 0.09, top, Z1), m["wood"], tile=1.0)
+    for x in (-9.0, -3.0, 4.0, 10.0):
+        b.box((x - 0.06, top - 0.16, Z0), (x + 0.06, top - 0.02, Z1), m["wood"], tile=1.0)
+    # shade sails, high
+    b.face([(3.0, top - 0.05, Z1), (12.5, top - 0.05, Z1), (8.0, top - 0.2, 3.6)], m["coral"], None, None)
+    b.face([(-14.0, top - 0.05, 3.6), (-6.0, top - 0.05, 3.6), (-10.0, top - 0.2, Z1)], m["teal"], None, None)
+    # the way in: two posts and the sign across them; a boardwalk down to the water
+    for x in (-2.05, 2.05):
+        b.box((x - 0.11, 0.0, Z1 - 0.11), (x + 0.11, 3.75, Z1 + 0.11), m["wood"], tile=1.0)
+    b.box((-2.3, 2.95, Z1 - 0.05), (2.3, 3.62, Z1 + 0.05), m["wood"], tile=1.0)
+    b.face([(-2.25, 2.98, Z1 - 0.055), (2.25, 2.98, Z1 - 0.055), (2.25, 3.59, Z1 - 0.055), (-2.25, 3.59, Z1 - 0.055)],
+           m["sign"], [(1, 0), (0, 0), (0, 1), (1, 1)], (0, 0, -1))
+    b.face([(-2.25, 2.98, Z1 + 0.055), (2.25, 2.98, Z1 + 0.055), (2.25, 3.59, Z1 + 0.055), (-2.25, 3.59, Z1 + 0.055)],
+           m["sign"], [(0, 0), (1, 0), (1, 1), (0, 1)], (0, 0, 1))
+    b.box((-1.1, -0.3, Z1), (1.1, 0.04, Z1 + 13.5), m["wood"], tile=1.0)
+    for z in range(int(Z1) + 2, int(Z1) + 14, 3):
+        for x in (-1.0, 1.0):
+            b.box((x - 0.08, -0.6, z - 0.08), (x + 0.08, 0.05, z + 0.08), m["wood"], tile=1.0)
+    # palms on the sand
+    palms = [(-19.0, 7.0, 0.3), (-18.6, -2.0, 1.4), (-20.5, -9.0, 2.0), (19.0, 7.5, 3.1), (18.6, -1.0, 4.4),
+             (20.2, -8.5, 5.2), (-9.0, 14.6, 0.9), (5.5, 15.2, 2.6), (13.0, 13.6, 3.7), (-15.0, 13.2, 5.9)]
+    for i, (x, z, turn) in enumerate(palms):
+        palm(b, m, (x, ground_y(x, z), z), 5.6 + (i % 3) * 0.9, turn, i)
+    # umbrellas and loungers
+    for i, (x, z) in enumerate(((-6.0, 13.0), (4.5, 13.4), (9.8, 12.6), (-12.0, 12.2))):
+        y = ground_y(x, z)
+        b.cylinder((x, y, z), (0, 1, 0), 0.025, 2.2, m["white"], seg=8)
+        for k in range(12):
+            a0, a1 = 2 * math.pi * k / 12, 2 * math.pi * (k + 1) / 12
+            rim = 1.15
+            pts = [(x, y + 2.35, z), (x + rim * math.cos(a0), y + 1.95, z + rim * math.sin(a0)),
+                   (x + rim * math.cos(a1), y + 1.95, z + rim * math.sin(a1))]
+            b.face(pts, m["red"] if k % 2 == 0 else m["white"], None, (0, 1, 0))
+        lx, lz = x + 0.9, z + 0.4
+        b.box((lx - 0.3, y + 0.25, lz - 0.9), (lx + 0.3, y + 0.33, lz + 0.9), m["stripes"])
+        b.box((lx - 0.3, y + 0.33, lz - 0.95), (lx + 0.3, y + 0.75, lz - 0.85), m["stripes"])
+        for dx in (-0.25, 0.25):
+            for dz in (-0.8, 0.8):
+                b.box((lx + dx - 0.02, y, lz + dz - 0.02), (lx + dx + 0.02, y + 0.25, lz + dz + 0.02), m["white"])
+    # light where the sun does not reach under the pergola's beams: the arcade's own, warm
+    for x, z in ((-8.0, -5.0), (-8.0, 5.0), (6.0, -5.0), (6.0, 5.0)):
+        t.lamp(f"fill_{x:+.0f}_{z:+.0f}", x, 3.5, z, (1.0, 0.94, 0.84), 45, 9.0)
+    sun = beach_sun()
+    t.env(sky=(0.42, 0.5, 0.62), ground=(0.4, 0.35, 0.27), fog=(0.78, 0.86, 0.94), fog_density=0.0035,
+          clear=(0.62, 0.78, 0.95), sun=sun, sun_color=(2.5, 2.35, 2.1))
+    return t.finish()
+
+
+def ground_y(x, z):
+    """How high the beach's sand is outside the room (it falls toward the water)."""
+    over = max(0.0, max(abs(x) - X1, 0.0) / 13.0, max(abs(z) - Z1, 0.0) / 13.0)
+    return -0.02 - 0.28 * min(1.0, over) ** 1.5
+
+
+def palm(b, m, foot, height, turn, seed):
+    """A palm: a ringed trunk leaning and curving up, a crown of drooping fronds, coconuts."""
+    import random
+    r = random.Random(seed * 31 + 7)
+    lean = Vector((math.cos(turn), 0, math.sin(turn)))
+    pts = []
+    for k in range(9):
+        s = k / 8
+        pts.append(Vector(foot) + lean * (0.9 * s * s * height * 0.35) + Vector((0, s * height, 0)))
+    for k in range(8):
+        p, q = pts[k], pts[k + 1]
+        b.cylinder(tuple(p), tuple(q - p), 0.2 - 0.09 * k / 8, (q - p).length + 0.02, m["trunk"], seg=10,
+                   r2=0.2 - 0.09 * (k + 1) / 8, caps=False)
+    top = pts[-1]
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + turn
+        b.sphere(tuple(top + Vector((math.cos(a) * 0.15, -0.18, math.sin(a) * 0.15))), 0.1, m["coconut"], seg=8,
+                 rings=5)
+    for k in range(10):
+        a = 2 * math.pi * k / 10 + r.random() * 0.3
+        out = Vector((math.cos(a), 0, math.sin(a)))
+        side = Vector((-math.sin(a), 0, math.cos(a)))
+        length = 2.6 + r.random() * 0.8
+        rise = 0.35 + r.random() * 0.4
+        n = 6
+        spine = []
+        for j in range(n + 1):
+            s = j / n
+            spine.append(top + out * (length * s) + Vector((0, rise * math.sin(math.pi * s * 0.8) - 1.4 * s * s, 0)))
+        for j in range(n):
+            w0 = 0.5 * (1 - 0.6 * j / n)
+            w1 = 0.5 * (1 - 0.6 * (j + 1) / n)
+            p0, p1 = spine[j], spine[j + 1]
+            b.face([tuple(p0 - side * w0), tuple(p0 + side * w0), tuple(p1 + side * w1), tuple(p1 - side * w1)],
+                   m["frond"], [(0.5 - 0.5 * w0 / 0.5, j / n), (0.5 + 0.5 * w0 / 0.5, j / n),
+                                (0.5 + 0.5 * w1 / 0.5, (j + 1) / n), (0.5 - 0.5 * w1 / 0.5, (j + 1) / n)], None)
+
+
+def build_theme(name, out_dir):
+    fresh()
+    {"office": theme_office, "medieval": theme_medieval, "beach": theme_beach}[name]()
+    export(os.path.join(out_dir, f"arcade_theme_{name}.glb"), lights=True)
 
 
 # ------------------------------------------------------------------ out
@@ -950,10 +1740,18 @@ def save_blend(path):
         os.remove(backup)
 
 
-def main(out_dir, new_art=False):
+def main(out_dir, new_art=False, only=None):
+    """Everything (only None), or only the rooms players unlock named in only (office, medieval, beach)."""
     t0 = time.time()
     os.makedirs(out_dir, exist_ok=True)
+    if only:
+        THART.write_all(TEX)
+        for name in only:
+            build_theme(name, out_dir)
+        log(f"done in {time.time() - t0:.0f} s")
+        return
     paths = ART.write_all(TEX, new_art=new_art)
+    paths.update(THART.write_all(TEX))
     write_swatch()
     log(f"textures: {len(paths) + 1} in {TEX}")
 
@@ -967,14 +1765,18 @@ def main(out_dir, new_art=False):
     fresh()
     room = Room()
     room.build()
-    texts = [o for o in room.coll.objects if o.name.startswith("sign_")]
+    texts = [o for o in room.coll.objects if o.name.startswith(("sign_", "shell_sign_"))]
     apply_transforms(texts)
     save_blend(os.path.join(out_dir, "arcade_room.blend"))
     export(os.path.join(out_dir, "arcade_room.glb"), lights=True)
+    for name in THEMES:
+        build_theme(name, out_dir)
     log(f"done in {time.time() - t0:.0f} s")
 
 
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     args = [a for a in argv if not a.startswith("--")]
-    main(args[0] if args else os.path.join(HERE, "export"), new_art="--new-art" in argv)
+    themes = [a.split("=", 1)[1] for a in argv if a.startswith("--theme=")]
+    main(args[0] if args else os.path.join(HERE, "export"), new_art="--new-art" in argv,
+         only=[n for t in themes for n in t.split(",")] or None)

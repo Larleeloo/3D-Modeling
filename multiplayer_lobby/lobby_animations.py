@@ -28,6 +28,18 @@ new (the wave, the cheer and the dance).
   emote_angry       48     no     Sprite_Emote_angry
   emote_dance      120     yes    new: a step-and-sway to 120 beats a minute
 
+and the emotes unlocked at the prize counter (Larsons-Multiplayer-Game's
+tokens/Unlockables), and petting and feeding a pet:
+
+  emote_fingergun   66     no     new: point, a wink, two shots, blow the smoke off
+  emote_ballet     120     no     new: a plie, a double pirouette en pointe, a bow
+  emote_dap         72     no     new: slap, clasp, fist bump and the hand flung open
+  emote_bruh        60     no     new: "Bruh." - a facepalm and a slow shake of the head
+  emote_tacobell    60     no     new: "Taco Bell!" - a bell rung overhead, two thumbs up
+  emote_sixseven    66     no     new: "Six seven!" - palms up, weighed up and down in turn
+  emote_pet         78     no     new: down on the heels, stroking a pet on the floor
+  emote_feed        72     no     new: down on the heels, a treat held out on the palm
+
 Run inside Blender with a generic model open (lobby_characters.py does, on
 its way to exporting the lobby models):
 
@@ -66,10 +78,22 @@ NEW_STATES = {
     "emote_wave": (66, False),
     "emote_cheer": (60, False),
     "emote_dance": (120, True),
+    "emote_fingergun": (66, False),
+    "emote_ballet": (120, False),
+    "emote_dap": (72, False),
+    "emote_bruh": (60, False),
+    "emote_tacobell": (60, False),
+    "emote_sixseven": (66, False),
+    "emote_pet": (78, False),
+    "emote_feed": (72, False),
 }
+UNLOCKED = ("emote_fingergun", "emote_ballet", "emote_dap", "emote_bruh", "emote_tacobell", "emote_sixseven")
+PETTING = ("emote_pet", "emote_feed")
 NAMES = ("idle", "walk", "run", "sprint", "crouch_idle", "crouch_walk", "jump", "fall", "talk",
          "emote_wave", "emote_laugh", "emote_cheer", "emote_surprise", "emote_cry", "emote_angry",
-         "emote_dance")
+         "emote_dance") + UNLOCKED + PETTING
+# a lid shut (the face rig's Pose_Blink turns, degrees): one eye alone, for a wink
+BLINK_UP, BLINK_LO = 58.0, 10.0
 
 
 def log(*a):
@@ -286,6 +310,553 @@ def face_dance(MV):
     return face
 
 
+# ================================================================== the prize counter's emotes
+# Hand targets are (x, y, z, grip axis, knuckles): the grip centre in a frame of the body, the grip's
+# axis (from the little finger's side of the fist to the index's) and the way the knuckles point. In
+# every frame +x is the body's left, -y its front and +z up. A right hand held out with the thumb up
+# (a handshake, a finger gun, a fist bump) is axis +z, knuckles -y.
+THUMB_UP_FWD = (0.0, 0.0, 1.0, 0.0, -1.0, 0.0)
+
+
+def grip(at, orient):
+    return tuple(at) + tuple(orient)
+
+
+def lerp(a, b, t):
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def clamp01(v):
+    return max(0.0, min(1.0, v))
+
+
+def turn_up(orient, deg):
+    """A thumb-up, knuckles-forward hand tipped up (the muzzle of a finger gun kicking) by deg."""
+    a = math.radians(deg)
+    return (0.0, math.sin(a), math.cos(a), 0.0, -math.cos(a), math.sin(a))
+
+
+def fingers(SA, ctx, frames, key, shape):
+    """Each finger of one hand set frame by frame - a pointing index, a thumb up: shape(f) gives
+    {finger: curl} for Index, Middle, Ring, Pinky and Thumb (0 straight, 1 the carry fist's closing; a
+    finger left out keeps its keyed curl), or None to leave the frame as keyed."""
+    B = SA.B
+    side = "Left" if key == "l" else "Right"
+    h = ctx.hands[key]
+    cax = h["curl"]
+    for f, fr in enumerate(frames):
+        want = shape(f)
+        if not want:
+            continue
+        basis = fr[0]
+        ops = {}
+        for fing in SA.FINGERS:
+            c = want.get(fing)
+            if c is None:
+                continue
+            c *= SA.FIST[key]
+            for j, base in B.FINGER_CURL.items():
+                o = [(cax, base * c)]
+                if j == "1":
+                    o.insert(0, (h["spread"][fing], B.FINGER_SPREAD[fing]))
+                ops[f"mixamorig:{side}Hand{fing}{j}"] = o
+        c = want.get("Thumb")
+        if c is not None:
+            c *= SA.FIST[key]
+            for j, base in B.THUMB_CURL.items():
+                o = [(cax, base * c * 0.7)]
+                if j == "1":
+                    o.insert(0, (h["thumb_opp"], 34.0 * c))
+                ops[f"mixamorig:{side}HandThumb{j}"] = o
+        SA.apply_ops(ctx.sk, basis, ops)
+
+
+def shaped(a, b, f0, f1, f2, f3):
+    """A hand shape a eased in over frames f0..f1, held, eased back out over f2..f3 (None outside):
+    each finger's curl from b (the hand as keyed, given) to a."""
+    def shape(f):
+        if f < f0 or f > f3:
+            return None
+        w = clamp01((f - f0) / max(1, f1 - f0)) if f < f1 else 1.0 - clamp01((f - f2) / max(1, f3 - f2)) \
+            if f > f2 else 1.0
+        w = w * w * (3 - 2 * w)
+        return {k: b.get(k, 0.35) + (v - b.get(k, 0.35)) * w for k, v in a.items()}
+    return shape
+
+
+GUN = {"Index": 0.0, "Thumb": 0.0, "Middle": 1.25, "Ring": 1.25, "Pinky": 1.25}
+THUMBS_UP = {"Thumb": 0.0, "Index": 1.15, "Middle": 1.2, "Ring": 1.2, "Pinky": 1.2}
+OPEN = {"Index": 0.35, "Middle": 0.35, "Ring": 0.35, "Pinky": 0.35, "Thumb": 0.35}
+
+
+def fingergun_keys(MV, REST):
+    """The right hand comes up as a finger gun, pointed straight ahead with a wink; two shots, the
+    muzzle kicking up each time; the fingertip brought up to the lips and blown on; back to rest."""
+    lean = (0.0, 0.0, 0.004, -8.0, 0.0, 0.0)
+    k = {
+        "hips": [(0, REST["hips"]), (8, lean), (48, lean), (64, REST["hips"])],
+        "spine": [(0, REST["spine"]), (8, (-2.0, -10.0, 2.0)), (14, (-4.0, -10.0, 2.0)), (17, (-1.0, -10.0, 2.0)),
+                  (24, (-4.0, -10.0, 2.0)), (27, (-1.0, -10.0, 2.0)), (40, (0.0, -4.0, 0.0)), (64, REST["spine"])],
+        "neck": [(0, REST["neck"]), (8, (-2.0, -4.0, 4.0)), (34, (-2.0, -4.0, 4.0)), (42, (-4.0, 0.0, 0.0)),
+                 (64, REST["neck"])],
+        "head": [(0, REST["head"]), (8, (-3.0, -6.0, 9.0)), (30, (-3.0, -6.0, 9.0)), (40, (2.0, -2.0, 4.0)),
+                 (50, (-6.0, 0.0, 0.0)), (64, REST["head"])],
+        "arm_l": [(0, REST["arm_l"]), (10, (0.0, 30.0, 66.0, 0.0, 0.0)), (50, (0.0, 30.0, 66.0, 0.0, 0.0)),
+                  (64, REST["arm_l"])],
+        "fist_r": [(0, 0.35), (64, 0.35)],
+        "fist_l": [(0, 0.35), (10, 0.7), (50, 0.7), (64, 0.35)],
+        "foot_l": MV.hold(REST["foot_l"], 0, 65),
+        "foot_r": [(0, REST["foot_r"]), (6, (0.0, -0.02, 0.0, 0.0, 0.02)), (10, (-0.01, -0.05, 8.0, 0.0, 0.0)),
+                   (50, (-0.01, -0.05, 8.0, 0.0, 0.0)), (56, (0.0, -0.02, 0.0, 0.0, 0.02)), (62, REST["foot_r"])],
+    }
+    W = MV.Keys(66, False, w=[(0, 0.0), (2, 0.0), (9, 1.0), (50, 1.0), (60, 0.0)],
+                m=[(0, 0.0), (30, 0.0), (38, 1.0), (60, 1.0)])
+    point = (0.02, -0.25, -0.01)
+    mouth = (0.0, -0.105, -0.03)                  # in the head's frame: the fingertip at the lips
+    up = (0.0, 1.0, 0.0, 0.0, 0.0, 1.0)            # pointing up, the thumb to the face
+
+    def extra(P, f):
+        w = clamp01(W("w", f))
+        if w <= 0.02:
+            return
+        kick = max(0.0, 1.0 - abs(f - 14) / 4.0) ** 2 + max(0.0, 1.0 - abs(f - 24) / 4.0) ** 2
+        m = clamp01(W("m", f))
+        lips = (grip(mouth, up), "head", (-0.8, 0.1, -0.6))
+        if m >= 0.98:
+            P["grip_r"], P["grip_frame_r"], P["pole_r"] = lips
+        else:
+            # (an index held straight out from this hand points 30 degrees above its knuckles' way, toward
+            # its grip axis: the hand turned down that much points it level)
+            P["grip_r"] = grip((point[0], point[1] + 0.02 * kick, point[2] + 0.03 * kick),
+                               turn_up(THUMB_UP_FWD, -30.0 + 28.0 * kick))
+            P["grip_frame_r"] = "shoulder_r"
+            P["pole_r"] = (-0.7, 0.3, -0.6)
+            if m > 0.02:
+                # on the way up from where it pointed to the lips (see keyed_mix)
+                P["_to_r"] = lips + (m,)
+        P["_blend_r"] = w
+    return k, extra
+
+
+def ballet_keys(MV, REST):
+    """A step into fourth, a plie, a rise onto the left toes with the right foot drawn up to the knee
+    (passe), arms rounded over the head; two turns; down into fourth, the arms opened; a bow."""
+    centre = (-0.068, 0.0, 0.0, 0.0, 0.0)                 # the left foot under the middle
+    fourth = (0.03, 0.10, 28.0, 0.0, 0.0)                 # the right foot behind, turned out
+    passe = (0.045, -0.015, 72.0, -35.0, 0.24)            # pointed, at the left knee
+    first = (-42.0, 58.0, 62.0, 0.0, 4.0)                 # rounded in front, low
+    fifth = (-24.0, 52.0, -40.0, 8.0, 0.0)                # rounded over the head
+    second = (-14.0, 22.0, 16.0, 0.0, 0.0)                # open to the sides
+    low = (-6.0, 22.0, 52.0, 0.0, 0.0)
+    k = {
+        "hips": [(0, REST["hips"]), (8, (0.0, 0.0, 0.035, 0.0, 0.0, 2.0)), (12, (0.0, 0.0, 0.05, 0.0, 0.0, 3.0)),
+                 (17, (0.0, 0.0, -0.03, 0.0, 0.0, 0.0)), (63, (0.0, 0.0, -0.03, 0.0, 0.0, 0.0)),
+                 (68, (0.0, 0.0, 0.04, 0.0, 0.0, 2.0)), (74, (0.0, 0.0, 0.01, 0.0, 0.0, 1.0)),
+                 (86, (0.0, 0.02, 0.07, 0.0, 0.0, 10.0)), (94, (0.0, 0.02, 0.07, 0.0, 0.0, 10.0)),
+                 (104, (0.0, 0.0, 0.01, 0.0, 0.0, 1.0)), (118, REST["hips"])],
+        "spine": [(0, REST["spine"]), (12, (2.0, 0.0, 0.0)), (17, (-4.0, 0.0, 0.0)), (63, (-4.0, 0.0, 0.0)),
+                  (74, (-2.0, 0.0, 0.0)), (86, (16.0, 0.0, 0.0)), (94, (16.0, 0.0, 0.0)), (106, (0.0, 0.0, 0.0)),
+                  (118, REST["spine"])],
+        "neck": [(0, REST["neck"]), (17, (-6.0, 0.0, 0.0)), (63, (-6.0, 0.0, 0.0)), (86, (10.0, 0.0, 0.0)),
+                 (94, (10.0, 0.0, 0.0)), (118, REST["neck"])],
+        "head": [(0, REST["head"]), (10, (-4.0, 6.0, 0.0)), (17, (-8.0, 0.0, 0.0)), (63, (-8.0, 0.0, 0.0)),
+                 (74, (-6.0, -8.0, 4.0)), (86, (14.0, 0.0, 0.0)), (94, (14.0, 0.0, 0.0)), (118, REST["head"])],
+        "arm_l": [(0, REST["arm_l"]), (10, first), (18, fifth), (62, fifth), (72, second), (86, low), (94, low),
+                  (106, second), (118, REST["arm_l"])],
+        "arm_r": [(0, REST["arm_r"]), (10, first), (18, fifth), (62, fifth), (72, second), (86, low), (94, low),
+                  (106, second), (118, REST["arm_r"])],
+        "wrist_l": [(0, (0.0, 0.0, 0.0)), (10, (10.0, -10.0, 0.0)), (72, (-12.0, 0.0, 0.0)), (118, (0.0, 0.0, 0.0))],
+        "wrist_r": [(0, (0.0, 0.0, 0.0)), (10, (10.0, -10.0, 0.0)), (72, (-12.0, 0.0, 0.0)), (118, (0.0, 0.0, 0.0))],
+        "fist_l": [(0, 0.35), (10, 0.18), (106, 0.18), (118, 0.35)],
+        "fist_r": [(0, 0.35), (10, 0.18), (106, 0.18), (118, 0.35)],
+        "foot_l": [(0, REST["foot_l"]), (4, (-0.03, 0.0, 0.0, 0.0, 0.025)), (8, centre), (13, centre),
+                   (17, (-0.068, 0.0, 0.0, -48.0, 0.0)), (63, (-0.068, 0.0, 0.0, -48.0, 0.0)), (67, centre),
+                   (104, centre), (110, (-0.03, 0.0, 0.0, 0.0, 0.025)), (116, REST["foot_l"])],
+        "foot_r": [(0, REST["foot_r"]), (8, REST["foot_r"]), (11, fourth), (13, fourth), (18, passe), (62, passe),
+                   (67, fourth), (78, fourth), (86, (0.04, 0.16, 20.0, -30.0, 0.0)), (94, (0.04, 0.16, 20.0, -30.0, 0.0)),
+                   (104, fourth), (110, (0.0, 0.05, 6.0, 0.0, 0.025)), (116, REST["foot_r"])],
+    }
+
+    def extra(P, f):
+        # two turns on the left toes, clockwise seen from above, easing in and out
+        t = clamp01((f - 17) / (63.0 - 17.0))
+        P["spin"] = -720.0 * (t * t * (3 - 2 * t))
+    return k, extra
+
+
+def dap_keys(MV, REST):
+    """A dap with someone in front: the right hand swung in for a slap, a clasp and a shake, pulled
+    back to a fist, a fist bump, and the hand flung open; a nod on the bump."""
+    k = {
+        "hips": [(0, REST["hips"]), (6, (0.0, 0.01, 0.0, 6.0, 0.0, -2.0)), (12, (0.0, -0.012, 0.008, -4.0, 0.0, 4.0)),
+                 (24, (0.0, -0.008, 0.006, -3.0, 0.0, 3.0)), (31, (0.0, -0.014, 0.01, -4.0, 0.0, 5.0)),
+                 (42, (0.0, 0.004, 0.004, 0.0, 0.0, 0.0)), (70, REST["hips"])],
+        "spine": [(0, REST["spine"]), (6, (-2.0, 10.0, 0.0)), (12, (5.0, -8.0, 0.0)), (24, (3.0, -6.0, 0.0)),
+                  (31, (7.0, -8.0, 0.0)), (40, (-3.0, 4.0, 0.0)), (70, REST["spine"])],
+        "neck": [(0, REST["neck"]), (12, (2.0, -2.0, 0.0)), (70, REST["neck"])],
+        "head": [(0, REST["head"]), (6, (-4.0, 6.0, 0.0)), (12, (0.0, -4.0, 0.0)), (28, (0.0, -4.0, 0.0)),
+                 (31, (12.0, -4.0, 0.0)), (35, (-2.0, -2.0, 0.0)), (42, (-8.0, 6.0, 4.0)), (70, REST["head"])],
+        "arm_r": [(0, REST["arm_r"]), (6, (16.0, 46.0, 34.0, 4.0, 0.0)), (54, (2.0, 30.0, 66.0, 0.0, 0.0)),
+                  (70, REST["arm_r"])],
+        "arm_l": [(0, REST["arm_l"]), (12, (-6.0, 26.0, 68.0, 0.0, 0.0)), (60, (-6.0, 26.0, 68.0, 0.0, 0.0)),
+                  (70, REST["arm_l"])],
+        "fist_r": [(0, 0.35), (8, 0.05), (13, 0.05), (17, 0.95), (24, 0.95), (28, 1.15), (36, 1.15), (40, 0.0),
+                   (54, 0.1), (70, 0.35)],
+        "fist_l": [(0, 0.35), (70, 0.35)],
+        "foot_l": MV.hold(REST["foot_l"], 0, 71),
+        "foot_r": [(0, REST["foot_r"]), (8, REST["foot_r"]), (11, (0.0, -0.03, 0.0, 0.0, 0.02)),
+                   (14, (-0.005, -0.06, 4.0, 0.0, 0.0)), (50, (-0.005, -0.06, 4.0, 0.0, 0.0)),
+                   (56, (0.0, -0.02, 0.0, 0.0, 0.02)), (62, REST["foot_r"])],
+    }
+    W = MV.Keys(72, False, w=[(0, 0.0), (6, 0.0), (11, 1.0), (40, 1.0), (52, 0.0)])
+    path = [(11, (0.0, -0.24, -0.09)), (13, (0.05, -0.23, -0.10)), (17, (0.05, -0.22, -0.11)),
+            (20, (0.05, -0.22, -0.095)), (23, (0.05, -0.22, -0.115)), (26, (0.02, -0.14, -0.06)),
+            (30, (0.04, -0.26, -0.09)), (34, (0.04, -0.25, -0.09)), (40, (-0.05, -0.15, 0.02)),
+            (52, (-0.05, -0.15, 0.0))]
+    # (drawn up at full stretch, then brought within the arm's reach: about 0.21 units from the shoulder)
+    path = [(f, (x, y * 0.84, z * 0.9)) for f, (x, y, z) in path]
+    Kp = MV.Keys(72, False, p=path)
+
+    def extra(P, f):
+        w = clamp01(W("w", f))
+        if w <= 0.02:
+            return
+        at = Kp("p", f)
+        orient = THUMB_UP_FWD
+        if f > 36:
+            # flung open: the hand turns palm out as it goes
+            t = clamp01((f - 36) / 6.0)
+            orient = lerp(THUMB_UP_FWD, (0.6, 0.0, 0.8, -0.3, -0.5, 0.8), t)
+        P["grip_r"] = grip(at, orient)
+        P["grip_frame_r"] = "shoulder_r"
+        P["pole_r"] = (-0.7, 0.5, -0.5)
+        P["_blend_r"] = w
+    return k, extra
+
+
+def bruh_keys(MV, REST):
+    """"Bruh." The right hand comes up over the face, the head drops into it and shakes slowly; the
+    hand comes down and the face is left flat."""
+    k = {
+        "hips": [(0, REST["hips"]), (12, (0.0, 0.0, 0.012, 0.0, 0.0, 3.0)), (40, (0.0, 0.0, 0.012, 0.0, 0.0, 3.0)),
+                 (58, REST["hips"])],
+        "spine": [(0, REST["spine"]), (12, (9.0, 0.0, 0.0)), (40, (9.0, 0.0, 0.0)), (48, (2.0, 0.0, 0.0)),
+                  (58, REST["spine"])],
+        "neck": [(0, REST["neck"]), (12, (8.0, 0.0, 0.0)), (40, (8.0, 0.0, 0.0)), (50, (-2.0, 0.0, 0.0)),
+                 (58, REST["neck"])],
+        "head": [(0, REST["head"]), (12, (14.0, 0.0, 0.0)), (40, (14.0, 0.0, 0.0)), (48, (-4.0, 0.0, 3.0)),
+                 (58, REST["head"])],
+        "arm_l": [(0, REST["arm_l"]), (14, (-4.0, 18.0, 70.0, 0.0, 0.0)), (44, (-4.0, 18.0, 70.0, 0.0, 0.0)),
+                  (58, REST["arm_l"])],
+        "fist_r": [(0, 0.35), (8, 0.15), (44, 0.15), (58, 0.35)],
+        "fist_l": [(0, 0.35), (58, 0.35)],
+        "foot_l": MV.hold(REST["foot_l"], 0, 59),
+        "foot_r": MV.hold(REST["foot_r"], 0, 59),
+    }
+    W = MV.Keys(60, False, w=[(0, 0.0), (2, 0.0), (11, 1.0), (40, 1.0), (51, 0.0)])
+    palm = (-0.005, -0.10, 0.05, -1.0, 0.0, 0.15, 0.2, 0.0, 1.0)      # in the head's frame: over the eyes
+
+    def extra(P, f):
+        no = math.sin(two * (f - 14) / 11.0) * MV.bump(f, 13, 17, 34, 39)
+        h = P["head"]
+        P["head"] = (h[0], h[1] + 8.0 * no, h[2])
+        w = clamp01(W("w", f))
+        if w > 0.02:
+            P["grip_r"] = palm
+            P["grip_frame_r"] = "head"
+            P["pole_r"] = (-0.7, 0.2, -0.6)
+            P["_blend_r"] = w
+    return k, extra
+
+
+def tacobell_keys(MV, REST):
+    """"Taco Bell!" A hop, a hand bell rung high overhead in the right hand, the left fist pumped; then
+    two thumbs up held out in front."""
+    ring = (-18.0, 34.0, -64.0, 12.0, 0.0)
+    pump = (-14.0, 96.0, 70.0, 0.0, 0.0)
+    k = {
+        "hips": [(0, REST["hips"]), (3, (0.0, 0.0, 0.025, 0.0, 0.0, 4.0)), (6, (0.0, 0.0, -0.01, 0.0, 0.0, -2.0)),
+                 (10, (0.0, 0.0, 0.004, 0.0, 0.0, 0.0)), (30, (0.0, 0.0, 0.004, 0.0, 0.0, 0.0)),
+                 (36, (0.0, 0.0, 0.012, 0.0, 0.0, 4.0)), (48, (0.0, 0.0, 0.012, 0.0, 0.0, 4.0)), (58, REST["hips"])],
+        "spine": [(0, REST["spine"]), (6, (-6.0, 0.0, -4.0)), (28, (-6.0, 0.0, -4.0)), (36, (6.0, 0.0, 0.0)),
+                  (48, (6.0, 0.0, 0.0)), (58, REST["spine"])],
+        "neck": [(0, REST["neck"]), (6, (-6.0, 0.0, 0.0)), (28, (-6.0, 0.0, 0.0)), (58, REST["neck"])],
+        "head": [(0, REST["head"]), (6, (-10.0, -6.0, -4.0)), (28, (-8.0, -6.0, -6.0)), (36, (-2.0, 0.0, 4.0)),
+                 (48, (-2.0, 0.0, 4.0)), (58, REST["head"])],
+        "arm_r": [(0, REST["arm_r"]), (8, ring), (28, ring), (58, REST["arm_r"])],
+        "arm_l": [(0, REST["arm_l"]), (8, pump), (12, (-20.0, 110.0, 70.0, 0.0, 0.0)), (16, pump),
+                  (20, (-20.0, 110.0, 70.0, 0.0, 0.0)), (24, pump), (58, REST["arm_l"])],
+        "fist_r": [(0, 0.35), (6, 0.95), (30, 0.95), (36, 1.0), (50, 1.0), (58, 0.35)],
+        "fist_l": [(0, 0.35), (6, 1.05), (30, 1.05), (50, 1.0), (58, 0.35)],
+        "foot_l": [(0, REST["foot_l"]), (2, REST["foot_l"]), (4, (0.0, 0.0, 0.0, -8.0, 0.025)),
+                   (6, REST["foot_l"]), (59, REST["foot_l"])],
+        "foot_r": [(0, REST["foot_r"]), (2, REST["foot_r"]), (4, (0.0, 0.0, 0.0, -8.0, 0.025)),
+                   (6, REST["foot_r"]), (59, REST["foot_r"])],
+    }
+    W = MV.Keys(60, False, w=[(0, 0.0), (28, 0.0), (35, 1.0), (48, 1.0), (56, 0.0)])
+
+    def extra(P, f):
+        # the bell rung: the wrist flicked to and fro
+        r = math.sin(two * (f - 8) / 5.0) * MV.bump(f, 7, 10, 25, 29)
+        P["wrist_r"] = (34.0 * r, 0.0, 0.0)
+        w = clamp01(W("w", f))
+        if w > 0.02:
+            bob = 0.012 * math.sin(two * (f - 36) / 8.0) * MV.bump(f, 35, 38, 44, 48)
+            P["grip_r"] = grip((0.035, -0.19, -0.06 + bob), THUMB_UP_FWD)
+            P["grip_frame_r"] = "shoulder_r"
+            P["pole_r"] = (-0.7, 0.4, -0.6)
+            P["_blend_r"] = w
+            P["grip_l"] = grip((-0.035, -0.19, -0.06 + bob), THUMB_UP_FWD)
+            P["grip_frame_l"] = "shoulder_l"
+            P["pole_l"] = (0.7, 0.4, -0.6)
+            P["_blend_l"] = w
+    return k, extra
+
+
+def sixseven_keys(MV, REST):
+    """"Six seven!" Both forearms out, palms up, the hands weighed up and down in turn like a pair of
+    scales, a shrug, the head swaying with them, a bounce in the knees."""
+    k = {
+        "foot_l": MV.hold(REST["foot_l"], 0, 65),
+        "foot_r": MV.hold(REST["foot_r"], 0, 65),
+        "fist_l": [(0, 0.35), (6, 0.12), (54, 0.12), (65, 0.35)],
+        "fist_r": [(0, 0.35), (6, 0.12), (54, 0.12), (65, 0.35)],
+    }
+    W = MV.Keys(66, False, w=[(0, 0.0), (1, 0.0), (7, 1.0), (54, 1.0), (63, 0.0)])
+    right = (-1.0, 0.0, 0.0, 0.0, -1.0, 0.0)       # palm up: the index outward, knuckles ahead
+    left = (1.0, 0.0, 0.0, 0.0, -1.0, 0.0)
+
+    def extra(P, f):
+        on = MV.bump(f, 1, 7, 52, 62)
+        s = math.sin(two * (f - 3) / 16.0)               # right up on "six", left on "seven", and on
+        bounce = 0.5 - 0.5 * math.cos(two * (f - 3) / 8.0)
+        P["hips"] = (0.0, 0.004, 0.012 * bounce * on, 0.0, 3.0 * s * on, 1.0 + 2.0 * on)
+        P["spine"] = (0.5 + 3.0 * on, 0.0, -3.0 * s * on)
+        P["neck"] = (-1.0, 0.0, -3.0 * s * on)
+        P["head"] = (-1.5 - 3.0 * on, 5.0 * s * on, 9.0 * s * on)
+        # a shrug on the first beats
+        lift = 6.0 * MV.bump(f, 2, 6, 14, 20)
+        for key in ("l", "r"):
+            a = P.get(f"arm_{key}", REST[f"arm_{key}"])
+            P[f"arm_{key}"] = (a[0], a[1], a[2], lift, a[4])
+        w = clamp01(W("w", f))
+        if w > 0.02:
+            P["grip_r"] = grip((-0.01, -0.145, -0.15 + 0.04 * s), right)
+            P["grip_frame_r"] = "shoulder_r"
+            P["pole_r"] = (-0.6, 0.5, -0.6)
+            P["_blend_r"] = w
+            P["grip_l"] = grip((0.01, -0.145, -0.15 - 0.04 * s), left)
+            P["grip_frame_l"] = "shoulder_l"
+            P["pole_l"] = (0.6, 0.5, -0.6)
+            P["_blend_l"] = w
+    return {kk: v for kk, v in k.items()}, extra
+
+
+def down_keys(REST, N, down, up):
+    """Down onto the heels for something on the floor in front (from frame 0 to down), back up from
+    up to the end: the right foot drawn back onto its toes, the body leant over the knees."""
+    squat = dict(hips=(0.0, 0.05, 0.25, 0.0, 0.0, 30.0), spine=(26.0, 0.0, 0.0), neck=(-8.0, 0.0, 0.0),
+                 head=(14.0, 0.0, 0.0), foot_l=(0.018, -0.05, 4.0, 0.0, 0.0),
+                 foot_r=(-0.016, 0.11, 6.0, -48.0, 0.0), arm_l=(-36.0, 52.0, 62.0, 0.0, 6.0))
+    end = N - 1
+    k = {}
+    for ch, v in squat.items():
+        k[ch] = [(0, REST[ch]), (down, v), (up, v), (end, REST[ch])]
+    k["fist_l"] = [(0, 0.35), (down, 0.3), (up, 0.3), (end, 0.35)]
+    return k
+
+
+def pet_keys(MV, REST):
+    """Down on the heels; the right hand strokes a pet on the floor in front three times, palm down,
+    from its head along its back; and up again."""
+    N = 78
+    k = down_keys(REST, N, 14, 62)
+    k["fist_r"] = [(0, 0.35), (12, 0.08), (58, 0.08), (66, 0.35)]
+    W = MV.Keys(N, False, w=[(0, 0.0), (11, 0.0), (18, 1.0), (57, 1.0), (63, 0.0)])
+    palm_down = (1.0, 0.0, 0.0, 0.0, -1.0, -0.3)
+
+    def extra(P, f):
+        w = clamp01(W("w", f))
+        if w <= 0.02:
+            return
+        # each stroke: down onto it at the head, along to the back, lifted, back to the head
+        ph = ((f - 18) / 13.0) % 1.0 if 18 <= f < 57 else 0.0
+        along = ph / 0.6 if ph < 0.6 else 1.0 - (ph - 0.6) / 0.4
+        along = along * along * (3 - 2 * along)
+        lifted = 0.0 if ph < 0.6 else math.sin(math.pi * (ph - 0.6) / 0.4)
+        # (in the right shoulder's frame: from the pet's head, ahead, back along it toward the knees)
+        at = (0.03, -0.165 + 0.07 * along, -0.17 + 0.012 * math.sin(math.pi * along) + 0.03 * lifted)
+        P["grip_r"] = grip(at, palm_down)
+        P["grip_frame_r"] = "shoulder_r"
+        P["pole_r"] = (-0.6, 0.5, -0.4)
+        P["_blend_r"] = w
+    return k, extra
+
+
+def feed_keys(MV, REST):
+    """Down on the heels; the right hand held out low, palm up with a treat on it, bobbing a little
+    as it is eaten; and up again."""
+    N = 72
+    k = down_keys(REST, N, 14, 56)
+    k["fist_r"] = [(0, 0.35), (12, 0.3), (50, 0.3), (60, 0.35)]
+    W = MV.Keys(N, False, w=[(0, 0.0), (10, 0.0), (18, 1.0), (50, 1.0), (57, 0.0)])
+    palm_up = (-1.0, 0.0, 0.0, 0.0, -1.0, 0.2)
+
+    def extra(P, f):
+        w = clamp01(W("w", f))
+        if w <= 0.02:
+            return
+        nib = 0.006 * math.sin(two * (f - 22) / 7.0) * MV.bump(f, 22, 25, 44, 48)
+        P["grip_r"] = grip((0.02, -0.17, -0.15 + nib), palm_up)
+        P["grip_frame_r"] = "shoulder_r"
+        P["pole_r"] = (-0.6, 0.5, -0.5)
+        P["_blend_r"] = w
+    return k, extra
+
+
+def wink(w):
+    """The right eye shut alone (the face rig's blink is both)."""
+    return ({"lid_up.R": -BLINK_UP, "lid_lo.R": BLINK_LO, "brow_in.R": (0.0, 0.0, -0.06), "cheek.R": (0.0, 0.0, 0.06),
+             "lip_corner.R": (-0.06, 0.03, 0.08)}, w)
+
+
+def face_fingergun(MV):
+    def face(f, N):
+        i = f - 1
+        return [("Smile", MV.ramp(i, [(0, 0.1), (8, 0.55), (36, 0.55), (40, 0.2), (50, 0.2), (60, 0.5), (65, 0.15)])),
+                wink(MV.ramp(i, [(0, 0.0), (8, 0.0), (11, 1.0), (19, 1.0), (22, 0.0)])),
+                ("OO", MV.ramp(i, [(0, 0.0), (38, 0.0), (41, 0.9), (47, 0.9), (50, 0.0)]))]
+    return face
+
+
+def face_ballet(MV):
+    def face(f, N):
+        i = f - 1
+        return [("Smile", MV.ramp(i, [(0, 0.1), (10, 0.45), (70, 0.45), (86, 0.7), (110, 0.4), (119, 0.1)])),
+                ("Blink", MV.ramp(i, [(0, 0.0), (84, 0.0), (88, 0.6), (94, 0.6), (98, 0.0)]))]
+    return face
+
+
+def face_dap(MV):
+    def face(f, N):
+        i = f - 1
+        return [("Smile", MV.ramp(i, [(0, 0.1), (8, 0.6), (36, 0.6), (40, 0.2), (71, 0.15)])),
+                ("SmileOpen", MV.ramp(i, [(0, 0.0), (36, 0.0), (40, 0.9), (52, 0.9), (60, 0.0)])),
+                ("Blink", MV.blink(i, (24,)))]
+    return face
+
+
+def face_bruh(MV):
+    def face(f, N):
+        i = f - 1
+        return [("MBP", MV.ramp(i, [(0, 0.9), (2, 0.9), (4, 0.0), (44, 0.0), (50, 0.5), (59, 0.0)])),
+                ("OH", MV.ramp(i, [(0, 0.0), (3, 0.0), (6, 0.6), (10, 0.4), (14, 0.0)])),
+                ("AA", MV.ramp(i, [(0, 0.0), (7, 0.0), (10, 0.35), (14, 0.0)])),
+                ("Angry", MV.ramp(i, [(0, 0.0), (6, 0.25), (52, 0.25), (59, 0.0)])),
+                ("Sad", MV.ramp(i, [(0, 0.0), (10, 0.3), (52, 0.3), (59, 0.0)])),
+                ("Blink", MV.ramp(i, [(0, 0.0), (10, 0.45), (46, 0.45), (49, 1.0), (52, 0.45), (59, 0.0)]))]
+    return face
+
+
+def face_tacobell(MV):
+    def face(f, N):
+        i = f - 1
+        return [("SmileOpen", MV.ramp(i, [(0, 0.3), (20, 0.5), (24, 1.0), (50, 1.0), (59, 0.2)])),
+                ("Surprise", MV.ramp(i, [(0, 0.0), (4, 0.35), (22, 0.35), (28, 0.0)])),
+                ("AA", MV.ramp(i, [(0, 0.0), (1, 0.8), (4, 0.6), (6, 0.0)])),
+                ("OH", MV.ramp(i, [(0, 0.0), (5, 0.0), (7, 0.8), (10, 0.0)])),
+                ("MBP", MV.ramp(i, [(0, 0.0), (10, 0.0), (11, 1.0), (13, 0.0)])),
+                ("EE", MV.ramp(i, [(0, 0.0), (13, 0.0), (15, 0.7), (19, 0.5), (22, 0.0)])),
+                ("L", MV.ramp(i, [(0, 0.0), (18, 0.0), (20, 0.8), (24, 0.0)]))]
+    return face
+
+
+def face_sixseven(MV):
+    def face(f, N):
+        i = f - 1
+        return [("Smile", MV.ramp(i, [(0, 0.1), (6, 0.35), (54, 0.35), (65, 0.1)])),
+                ("EE", MV.ramp(i, [(0, 0.0), (1, 0.6), (3, 0.0), (6, 0.0), (8, 0.5), (10, 0.0),
+                                   (14, 0.0), (16, 0.7), (18, 0.0), (21, 0.0), (23, 0.6), (26, 0.0)])),
+                ("IH", MV.ramp(i, [(0, 0.0), (3, 0.7), (6, 0.0)])),
+                ("FV", MV.ramp(i, [(0, 0.0), (18, 0.0), (19, 0.9), (21, 0.0)])),
+                ("L", MV.ramp(i, [(0, 0.0), (25, 0.0), (27, 0.5), (30, 0.0)])),
+                ("Blink", MV.blink(i, (44,)))]
+    return face
+
+
+def face_pet(MV):
+    def face(f, N):
+        i = f - 1
+        return [("Smile", MV.ramp(i, [(0, 0.1), (14, 0.8), (62, 0.8), (77, 0.15)])),
+                ("Blink", MV.ramp(i, [(0, 0.0), (20, 0.0), (24, 0.35), (54, 0.35), (58, 0.0)]))]
+    return face
+
+
+def face_feed(MV):
+    def face(f, N):
+        i = f - 1
+        return [("SmileOpen", MV.ramp(i, [(0, 0.0), (14, 0.5), (24, 0.8), (50, 0.8), (71, 0.1)])),
+                ("Blink", MV.blink(i, (36,)))]
+    return face
+
+
+# the new emotes' keys and faces, and the hands they shape (hand, shape(f))
+NEW_KEYS = {"emote_wave": wave_keys, "emote_cheer": cheer_keys, "emote_dance": dance_keys,
+            "emote_fingergun": fingergun_keys, "emote_ballet": ballet_keys, "emote_dap": dap_keys,
+            "emote_bruh": bruh_keys, "emote_tacobell": tacobell_keys, "emote_sixseven": sixseven_keys,
+            "emote_pet": pet_keys, "emote_feed": feed_keys}
+NEW_FACES = {"emote_wave": face_wave, "emote_cheer": face_cheer, "emote_dance": face_dance,
+             "emote_fingergun": face_fingergun, "emote_ballet": face_ballet, "emote_dap": face_dap,
+             "emote_bruh": face_bruh, "emote_tacobell": face_tacobell, "emote_sixseven": face_sixseven,
+             "emote_pet": face_pet, "emote_feed": face_feed}
+HAND_SHAPES = {
+    "emote_fingergun": [("r", shaped(GUN, OPEN, 1, 8, 50, 58))],
+    "emote_tacobell": [("r", shaped(THUMBS_UP, {"Index": 0.95, "Middle": 0.95, "Ring": 0.95, "Pinky": 0.95,
+                                                "Thumb": 0.95}, 29, 34, 48, 55)),
+                       ("l", shaped(THUMBS_UP, {"Index": 1.0, "Middle": 1.0, "Ring": 1.0, "Pinky": 1.0,
+                                                "Thumb": 1.0}, 29, 34, 48, 55))],
+}
+# which use IK hands, mixed with their FK by a weight (the rest are FK alone)
+BLENDED = {"emote_wave", "emote_fingergun", "emote_dap", "emote_bruh", "emote_tacobell", "emote_sixseven",
+           "emote_pet", "emote_feed"}
+
+
+def keyed_mix(MV, SA, ctx, name, keys, extra):
+    """MV.keyed_blend, where extra may also set _to_<k> = (grip, frame, pole, t) while the hand is wholly
+    on its IK mark: the hand on its way from its grip_<k> mark (t 0) to that one (t 1), given in another
+    frame - the arm's turns mixed between the two."""
+    N, loops = NEW_STATES[name]
+    marks = {}
+
+    def first(P, f):
+        extra(P, f)
+        for key in ("l", "r"):
+            to = P.pop(f"_to_{key}", None)
+            if to is not None and to[3] > 1e-3:
+                marks.setdefault(f, {})[key] = to
+
+    frames = MV.keyed_blend(ctx, name, MV.REST, keys, first)
+    K = MV.Keys(N, loops, **keys)
+    for f, ks in sorted(marks.items()):
+        P = dict(MV.REST)
+        P.update(MV.evaluate(K, f))
+        extra(P, f)
+        for key, to in ks.items():
+            P[f"grip_{key}"], P[f"grip_frame_{key}"], P[f"pole_{key}"] = to[0], to[1], to[2]
+        there = MV.pose_frame(ctx, P)[0]
+        basis = dict(frames[f][0])
+        for key, to in ks.items():
+            side = "Left" if key == "l" else "Right"
+            for part in ("Arm", "ForeArm", "Hand"):
+                n = f"mixamorig:{side}{part}"
+                qa, qb = basis[n].to_quaternion(), there[n].to_quaternion()
+                basis[n] = SA.Skel.basis_matrix(qa.slerp(qb, MV.smooth(min(1.0, to[3]))))
+        frames[f] = (basis, frames[f][1], frames[f][2])
+    if marks:
+        log(f"{name}: {len(marks)} frames mixed between two hand marks")
+    return frames
+
+
 # ================================================================== authoring
 def author(body, names=NAMES):
     """Author (or copy) the lobby's actions into the open generic model."""
@@ -301,9 +872,8 @@ def author(body, names=NAMES):
         t.mute = True
     for name, (n, loops) in NEW_STATES.items():
         ST.STATE[name] = dict(frames=n, loops=loops, stance="free", speed=0.0, fallback="idle")
-    MV.FACE["emote_wave"] = face_wave(MV)
-    MV.FACE["emote_cheer"] = face_cheer(MV)
-    MV.FACE["emote_dance"] = face_dance(MV)
+    for name, face in NEW_FACES.items():
+        MV.FACE[name] = face(MV)
     MV.FACE["crouch_walk"] = MV.FACE.get("crouch_walk", MV.face_default)
 
     hidden = []
@@ -359,12 +929,13 @@ def author(body, names=NAMES):
             face, N, loops = "jump", ST.frames("jump"), False
         elif name in NEW_STATES:
             N, loops = NEW_STATES[name]
-            keys, extra = {"emote_wave": wave_keys, "emote_cheer": cheer_keys,
-                           "emote_dance": dance_keys}[name](MV, MV.REST)
-            if name == "emote_wave":
-                frames = MV.keyed_blend(ctx, name, MV.REST, keys, extra)
+            keys, extra = NEW_KEYS[name](MV, MV.REST)
+            if name in BLENDED:
+                frames = keyed_mix(MV, SA, ctx, name, keys, extra)
             else:
                 frames = MV.keyed(ctx, name, MV.REST, keys, extra)
+            for key, shape in HAND_SHAPES.get(name, ()):
+                fingers(SA, ctx, frames, key, shape)
             face = name
         else:
             raise ValueError(name)
