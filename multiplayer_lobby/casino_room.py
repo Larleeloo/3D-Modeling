@@ -209,6 +209,22 @@ def lathe(b, fr, prof, m, seg=24, a0=0.0, a1=None, inside=False, v_tile=None, u_
                        uv4, tuple(n))
 
 
+def curved_back(b, fr, r_in, r_out, y0, y1, a0, a1, pad, shell, seg=8):
+    """A chair's curved back round fr's up axis, from angle a0 to a1 (radians: x = r cos a, z = r sin a):
+    `pad` on the side leant on (toward the axis), a shell of `shell` round the outside, a rounded top, a flat
+    bottom and both ends closed - solid from every side."""
+    h = (r_out - r_in) * 0.6
+    rm = (r_in + r_out) / 2
+    lathe(b, fr, [(r_out, y0), (r_out, y1)], shell, seg=seg, a0=a0, a1=a1)
+    lathe(b, fr, [(r_out, y1), (rm, y1 + h), (r_in, y1)], shell, seg=seg, a0=a0, a1=a1)
+    lathe(b, fr, [(r_in, y0), (r_in, y1)], pad, seg=seg, a0=a0, a1=a1, inside=True)
+    lathe(b, fr, [(r_in, y0), (r_out, y0)], shell, seg=seg, a0=a0, a1=a1)
+    end = [(r_in, y0), (r_out, y0), (r_out, y1), (rm, y1 + h), (r_in, y1)]
+    for a, s in ((a0, -1.0), (a1, 1.0)):
+        b.face([tuple(fr.p(r * math.cos(a), y, r * math.sin(a))) for r, y in end], shell, None,
+               tuple(fr.d(-math.sin(a) * s, 0.0, math.cos(a) * s)))
+
+
 def disc(b, fr, r, y, m, seg=32, down=False, uvf=None, swatch=None):
     """A flat round face at height y in fr's axes, facing up (or down); uvf(lx, lz) gives its UVs."""
     pts = [(r * math.cos(2 * math.pi * k / seg), y, r * math.sin(2 * math.pi * k / seg)) for k in range(seg)]
@@ -804,10 +820,9 @@ class Casino:
         lathe(b, fr, [(0.06, seat - 0.075), (0.2, seat - 0.07), (0.215, seat - 0.035), (0.2, seat - 0.005),
                       (0.0, seat + 0.01)], mat or m["leather"], seg=16)
         if back:
+            # (padded where it is leant on, a bentwood shell behind)
             a0, a1 = math.radians(-90 - 50), math.radians(-90 + 50)
-            lathe(b, fr, [(0.2, seat + 0.04), (0.2, seat + 0.3), (0.17, seat + 0.32)], mat or m["leather"], seg=8,
-                  a0=a0, a1=a1)
-            lathe(b, fr, [(0.17, seat + 0.32), (0.17, seat + 0.04)], m["wood"], seg=8, a0=a0, a1=a1, inside=True)
+            curved_back(b, fr, 0.17, 0.2, seat + 0.04, seat + 0.3, a0, a1, mat or m["leather"], m["wood"], seg=8)
             for a in (a0 + 0.08, a1 - 0.08):
                 tube(b, fr.p(0.18 * math.cos(a), seat - 0.04, 0.18 * math.sin(a)),
                      fr.p(0.18 * math.cos(a), seat + 0.06, 0.18 * math.sin(a)), 0.012, m["brass"], seg=6)
@@ -821,9 +836,9 @@ class Casino:
         obox(b, fr, (-0.24, 0.46, -0.2), (0.24, 0.52, 0.23), m["leather"])
         a0, a1 = math.radians(-90 - 70), math.radians(-90 + 70)
         sub = fr.sub(0, 0.06)
-        lathe(b, sub, [(0.28, 0.5), (0.28, 0.86), (0.25, 0.9)], m["leather"], seg=10, a0=a0, a1=a1)
-        lathe(b, sub, [(0.25, 0.9), (0.24, 0.52)], m["wood"], seg=10, a0=a0, a1=a1, inside=True)
-        lathe(b, sub, [(0.29, 0.86), (0.29, 0.92), (0.23, 0.93), (0.23, 0.88)], m["wood"], seg=10, a0=a0, a1=a1)
+        # the back: leather where it is leant on, a mahogany shell behind, under a mahogany top rail
+        curved_back(b, sub, 0.24, 0.28, 0.5, 0.87, a0, a1, m["leather"], m["wood"], seg=10)
+        curved_back(b, sub, 0.23, 0.29, 0.86, 0.92, a0 - 0.02, a1 + 0.02, m["wood"], m["wood"], seg=10)
         for s in (-1, 1):
             obox(b, fr, (s * 0.25 - 0.03, 0.52, -0.12), (s * 0.25 + 0.03, 0.68, 0.2), m["wood"], tile=0.6)
 
