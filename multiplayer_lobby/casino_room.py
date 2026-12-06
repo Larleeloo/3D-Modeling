@@ -209,6 +209,22 @@ def lathe(b, fr, prof, m, seg=24, a0=0.0, a1=None, inside=False, v_tile=None, u_
                        uv4, tuple(n))
 
 
+def curved_back(b, fr, r_in, r_out, y0, y1, a0, a1, pad, shell, seg=8):
+    """A chair's curved back round fr's up axis, from angle a0 to a1 (radians: x = r cos a, z = r sin a):
+    `pad` on the side leant on (toward the axis), a shell of `shell` round the outside, a rounded top, a flat
+    bottom and both ends closed - solid from every side."""
+    h = (r_out - r_in) * 0.6
+    rm = (r_in + r_out) / 2
+    lathe(b, fr, [(r_out, y0), (r_out, y1)], shell, seg=seg, a0=a0, a1=a1)
+    lathe(b, fr, [(r_out, y1), (rm, y1 + h), (r_in, y1)], shell, seg=seg, a0=a0, a1=a1)
+    lathe(b, fr, [(r_in, y0), (r_in, y1)], pad, seg=seg, a0=a0, a1=a1, inside=True)
+    lathe(b, fr, [(r_in, y0), (r_out, y0)], shell, seg=seg, a0=a0, a1=a1)
+    end = [(r_in, y0), (r_out, y0), (r_out, y1), (rm, y1 + h), (r_in, y1)]
+    for a, s in ((a0, -1.0), (a1, 1.0)):
+        b.face([tuple(fr.p(r * math.cos(a), y, r * math.sin(a))) for r, y in end], shell, None,
+               tuple(fr.d(-math.sin(a) * s, 0.0, math.cos(a) * s)))
+
+
 def disc(b, fr, r, y, m, seg=32, down=False, uvf=None, swatch=None):
     """A flat round face at height y in fr's axes, facing up (or down); uvf(lx, lz) gives its UVs."""
     pts = [(r * math.cos(2 * math.pi * k / seg), y, r * math.sin(2 * math.pi * k / seg)) for k in range(seg)]
@@ -568,6 +584,11 @@ class Casino:
         empty(f"USE_{ident}", self.marks, G(x, 0.0, z), 'SPHERE', 0.25,
               props={"kind": "casino", "label": label, "radius": float(radius), "facing": float(facing)})
 
+    def seat_mark(self, usable, index, fr):
+        """A chair to sit in at usable: SEAT_<usable>_<index> on the floor at fr's middle, facing fr's way."""
+        empty(f"SEAT_{usable}_{index}", self.marks, G(fr.o.x, 0.0, fr.o.z), 'SINGLE_ARROW', 0.3,
+              props={"usable": usable, "index": int(index), "yaw": float(fr.yaw % 360.0)})
+
     def use_at(self, ident, label, fr, lz, radius):
         """Used from lz in front of fr (facing it)."""
         p = fr.p(0, 0, lz)
@@ -804,10 +825,9 @@ class Casino:
         lathe(b, fr, [(0.06, seat - 0.075), (0.2, seat - 0.07), (0.215, seat - 0.035), (0.2, seat - 0.005),
                       (0.0, seat + 0.01)], mat or m["leather"], seg=16)
         if back:
+            # (padded where it is leant on, a bentwood shell behind)
             a0, a1 = math.radians(-90 - 50), math.radians(-90 + 50)
-            lathe(b, fr, [(0.2, seat + 0.04), (0.2, seat + 0.3), (0.17, seat + 0.32)], mat or m["leather"], seg=8,
-                  a0=a0, a1=a1)
-            lathe(b, fr, [(0.17, seat + 0.32), (0.17, seat + 0.04)], m["wood"], seg=8, a0=a0, a1=a1, inside=True)
+            curved_back(b, fr, 0.17, 0.2, seat + 0.04, seat + 0.3, a0, a1, mat or m["leather"], m["wood"], seg=8)
             for a in (a0 + 0.08, a1 - 0.08):
                 tube(b, fr.p(0.18 * math.cos(a), seat - 0.04, 0.18 * math.sin(a)),
                      fr.p(0.18 * math.cos(a), seat + 0.06, 0.18 * math.sin(a)), 0.012, m["brass"], seg=6)
@@ -821,9 +841,9 @@ class Casino:
         obox(b, fr, (-0.24, 0.46, -0.2), (0.24, 0.52, 0.23), m["leather"])
         a0, a1 = math.radians(-90 - 70), math.radians(-90 + 70)
         sub = fr.sub(0, 0.06)
-        lathe(b, sub, [(0.28, 0.5), (0.28, 0.86), (0.25, 0.9)], m["leather"], seg=10, a0=a0, a1=a1)
-        lathe(b, sub, [(0.25, 0.9), (0.24, 0.52)], m["wood"], seg=10, a0=a0, a1=a1, inside=True)
-        lathe(b, sub, [(0.29, 0.86), (0.29, 0.92), (0.23, 0.93), (0.23, 0.88)], m["wood"], seg=10, a0=a0, a1=a1)
+        # the back: leather where it is leant on, a mahogany shell behind, under a mahogany top rail
+        curved_back(b, sub, 0.24, 0.28, 0.5, 0.87, a0, a1, m["leather"], m["wood"], seg=10)
+        curved_back(b, sub, 0.23, 0.29, 0.86, 0.92, a0 - 0.02, a1 + 0.02, m["wood"], m["wood"], seg=10)
         for s in (-1, 1):
             obox(b, fr, (s * 0.25 - 0.03, 0.52, -0.12), (s * 0.25 + 0.03, 0.68, 0.2), m["wood"], tile=0.6)
 
@@ -976,9 +996,7 @@ class Casino:
         sweep(b, fr, out, [(-0.3, 0.766), (-0.3, 0.76)], m["gold"])
         felt = stadium(L - 0.6, W - 0.6, 12)
         flat(b, fr, felt, 0.76, m["felt_poker"], uvf=lambda x, z: (0.5 + x / 2.3, 0.5 - z / 1.15))
-        # the flop, the turn and the river (two still face down), and the dealer's tray of chips
-        for i, idx in enumerate((0, 1, 2, 15, 15)):
-            self.card(fr, -0.26 + 0.13 * i, 0.03, idx)
+        # the dealer's tray of chips (the cards, the bets and the pot are the game's own: it deals them)
         obox(b, fr, (-0.32, 0.765, -0.66), (0.32, 0.79, -0.5), m["lacquer"])
         for i in range(8):
             for j in range(2):
@@ -1011,16 +1029,12 @@ class Casino:
             p = fr.p(sx, 0, sz)
             seat = Frame(p.x, p.z, fr.yaw + yaw)
             self.armchair(seat)
-            # the player's chips and two cards before them
-            q = seat.p(0, 0.766, 0.78)
-            self.chip_stack(q.x, q.y, q.z, 3 + k % 5, k % 6)
-            q2 = seat.p(0.07, 0.766, 0.76)
-            self.chip_stack(q2.x, q2.y, q2.z, 2 + (k * 7) % 4, (k + 2) % 6)
-            self.card(seat, -0.06, 0.88, 15, turn=8)
-            self.card(seat, -0.02, 0.88, 15, turn=-6, y=0.767)
+            # where a player sits: the chair's middle, facing the table (the game seats them there)
+            self.seat_mark(f"poker_{n}", k - 1, seat)
         self.col_box(f"poker_{n}", fr, (-L / 2 - 0.55, 0, -W / 2 - 0.55), (L / 2 + 0.55, 0.95, W / 2 + 0.55))
         p = fr.p(0, 0, 0)
-        self.use(f"poker_{n}", f"Texas hold'em table {n}", p.x, p.z, 2.5, 0.0)
+        # (facing: the way a player across from the dealer faces - the table's own front turned round)
+        self.use(f"poker_{n}", f"Texas hold'em table {n}", p.x, p.z, 2.5, (fr.yaw + 180.0) % 360.0)
         self.pendant(f"poker_{n}", p.x, p.z, fr.yaw, 1.9)
 
     def blackjack(self):

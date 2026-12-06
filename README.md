@@ -1837,7 +1837,8 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 | `arcade_art.py` | the arcade's textures in `textures/` (`arcade_room.py` runs it) |
 | `arcade_theme_art.py` | the prize counter's rooms' textures in `textures/` (`arcade_room.py` runs it) |
 | `casino_room.py` | `casino_room.glb` / `.blend`: the casino, its tables, slot machines, wheels, cage, bar and stage |
-| `casino_art.py` | the casino's textures in `textures/` (`casino_room.py` runs it): the felts, the wheels, the slot machines' art, carpet, marble, damask, wood, the dome's sky, the paintings |
+| `casino_art.py` | the casino's textures in `textures/` (`casino_room.py` runs it): the felts, the wheels, the slot machines' art, carpet, marble, damask, wood, the dome's sky, the paintings, and the deck of cards |
+| `casino_props.py` | `poker_props.glb` / `.blend`: what the game deals on the poker tables - the 52 cards and their back, the six chips (1 to 1K) and the dealer's button, each an object of its own |
 | `lobby_pets.py` | the pets, in `export/pets/`: `pet_<kind>_<n>.glb` / `.blend`, one a breed, colour or pattern (55 in all) - the shapes, coats, rig and clips every pet is made with |
 | `pets_species.py` | each pet's breeds and colours (in the game's order: the n-th is `pet_<kind>_<n>`) and what makes each one itself |
 | `pets_quadruped.py` | the four-legged body plan: the puppies, the kittens, the tiger and the stegosaurs |
@@ -1848,6 +1849,7 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 python multiplayer_lobby/lobby_characters.py [feminine|masculine|both] [out_dir] [--fast]   # about 1.5 minutes a body
 python multiplayer_lobby/arcade_room.py [out_dir] [--new-art]                               # a few seconds
 python multiplayer_lobby/casino_room.py [out_dir]                                           # about a minute
+python multiplayer_lobby/casino_props.py [out_dir]                                          # a few seconds
 python multiplayer_lobby/lobby_pets.py <puppy|kitten|lizard|snail|tiger|narwhal|stegosaurus|alien ...|all> [only=0,3] [out=dir] [quick]
 cp multiplayer_lobby/export/*.glb /path/to/Larsons-Multiplayer-Game/assets/models/
 cp multiplayer_lobby/export/pets/*.glb /path/to/Larsons-Multiplayer-Game/assets/models/pets/
@@ -1870,6 +1872,12 @@ animations carry straight over:
   own actions; the gaits are made again with the generic models' own
   machinery (foot model, leg IK, springs) with the hands empty - the sprite
   states hold a weapon - and the wave, the cheer and the dance are new;
+* **sitting** (`sit`, looping), for the casino's poker tables: on a seat 0.52 m
+  high, the pelvis on its cushion, the feet flat on the floor under the knees,
+  leaning in a little with both hands resting on the table's rail, 0.83 m high
+  and 0.45 m ahead of the seat (the game puts a seated player on the chair's
+  `SEAT_` marker); the hips are set back by the rig's own offset (the bodies
+  stand about 0.23 m ahead of their origin), so the seat is under the pelvis;
 * **the wardrobe**, 43 items in 12 slots, each a mesh named `<slot>_<style>`
   skinned to the rig: 9 hairstyles (the generic models' hair, rebuilt light),
   4 hats, 4 glasses, earrings, necklaces, a watch and a bangle, 6 tops, 2
@@ -1937,7 +1945,10 @@ corners the poker room's three Texas hold'em tables and four blackjack tables;
 on the back wall the cashier's cage between the two big wheels (the Big Six).
 The tables have their felts (`felt_poker.jpg`, `felt_blackjack.jpg`,
 `felt_craps.jpg`, `felt_roulette.jpg`, `felt_wheel.jpg`), chips, cards and dice
-laid out; the games themselves come later, in the game.
+laid out - except the poker tables, which keep only the dealer's tray of chips:
+the game deals their cards and stacks their bets itself, with
+`casino_props.py`'s `poker_props.glb` (its cards and the board's places printed
+on `felt_poker.jpg` match). The other games come later, in the game.
 
 It marks what the game needs as the arcade does (`COL_*`, `USE_*`, lamps: 27,
 under the game's 32), and:
@@ -1945,6 +1956,9 @@ under the game's 32), and:
 * every `USE_*` is of kind `casino`: `poker_<n>`, `blackjack_<n>`, `craps_<n>`,
   `roulette_<n>`, `slots_<nn>`, `big_six_<n>`, `cashier`, `bar_<n>`, each
   labelled ("Texas hold'em table 2");
+* `SEAT_poker_<n>_<k>`, each poker armchair (k 0 to 8, in order round the
+  table from the dealer's place): on the floor at the chair's middle, with its `usable`
+  (`poker_<n>`), `index` and `yaw` (the way a player sitting there faces);
 * `PORTAL_arcade`, the middle of the entrance's sill: its `yaw` (180: its front
   faces into the hall), `width` and `height` (the arcade's doorway's), and `to`
   (`arcade`) - the other side of the arcade's `PORTAL_casino`;
