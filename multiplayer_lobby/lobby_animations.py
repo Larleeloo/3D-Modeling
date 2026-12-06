@@ -40,6 +40,11 @@ tokens/Unlockables), and petting and feeding a pet:
   emote_pet         78     no     new: down on the heels, stroking a pet on the floor
   emote_feed        72     no     new: down on the heels, a treat held out on the palm
 
+and sitting at a casino table (Larsons-Multiplayer-Game's Texas hold'em tables seat their players):
+
+  sit              120     yes    new: on a chair's seat 0.52 m up, the feet on the floor ahead, leant
+                                  toward the table, the forearms on its edge; breathing, glancing round
+
 Run inside Blender with a generic model open (lobby_characters.py does, on
 its way to exporting the lobby models):
 
@@ -86,12 +91,13 @@ NEW_STATES = {
     "emote_sixseven": (66, False),
     "emote_pet": (78, False),
     "emote_feed": (72, False),
+    "sit": (120, True),
 }
 UNLOCKED = ("emote_fingergun", "emote_ballet", "emote_dap", "emote_bruh", "emote_tacobell", "emote_sixseven")
 PETTING = ("emote_pet", "emote_feed")
 NAMES = ("idle", "walk", "run", "sprint", "crouch_idle", "crouch_walk", "jump", "fall", "talk",
          "emote_wave", "emote_laugh", "emote_cheer", "emote_surprise", "emote_cry", "emote_angry",
-         "emote_dance") + UNLOCKED + PETTING
+         "emote_dance") + UNLOCKED + PETTING + ("sit",)
 # a lid shut (the face rig's Pose_Blink turns, degrees): one eye alone, for a wink
 BLINK_UP, BLINK_LO = 58.0, 10.0
 
@@ -714,6 +720,54 @@ def feed_keys(MV, REST):
     return k, extra
 
 
+# Sitting at a casino table. The chair's seat is 0.52 m up (casino_room.py's armchair), the table's
+# padded rail 0.83 m up; the game puts the sitter's feet (the model's origin) at the chair's SEAT_
+# marker, the middle of its seat, and the rail's rounded top is 0.48 m ahead of that (the hands rest on
+# its near side, 0.45 m ahead).
+SEAT_HEIGHT = 0.52 / 1.70          # in the model's units (1.0: a 1.70 m woman)
+SEAT_PELVIS = 0.06                 # the hips bone over the seat, sitting (0.10 m)
+RAIL_HEIGHT = 0.83 / 1.70
+TABLE_AHEAD = 0.45 / 1.70
+SEAT_BACK = 0.02 / 1.70            # the hips bone behind the seat's middle
+
+
+def sit_keys(MV, REST, ctx=None):
+    """Sitting at a table: the hips down onto the chair's seat (as far as this body's hips stand over
+    it), the feet flat on the floor ahead, the body leant a little toward the table and the forearms
+    on its edge, palms down; breathing, and a look round the table now and then."""
+    N = NEW_STATES["sit"][0]
+    stand = ctx.ref.stand_z if ctx is not None else 0.56
+    drop = stand - (SEAT_HEIGHT + SEAT_PELVIS)
+    # the hips over the seat's middle (the model's origin), a little back toward the chair's back: standing
+    # they are ahead of it (the idle's stance), so moved back by that much and more
+    back = SEAT_BACK - (ctx.ref.hips_pos.y if ctx is not None else -0.14)
+    end = N - 1
+    k = {
+        "foot_l": MV.hold((-0.01, -0.14, 6.0, 0.0, 0.0), 0, end),
+        "foot_r": MV.hold((0.01, -0.13, 4.0, 0.0, 0.0), 0, end),
+        "fist_l": MV.hold(0.15, 0, end),
+        "fist_r": MV.hold(0.15, 0, end),
+    }
+    right = (1.0, 0.0, 0.0, 0.0, -1.0, -0.12)       # palm down, the fingers ahead, resting on the rail
+    left = (-1.0, 0.0, 0.0, 0.0, -1.0, -0.12)
+    hand_z = RAIL_HEIGHT + 0.012
+
+    def extra(P, f):
+        b = math.sin(two * f / N)                      # a breath a loop... and the look round, slower
+        look = math.sin(two * f / N + 1.1)
+        P["hips"] = (0.0, back, drop - 0.002 * b, 0.0, 0.0, 9.0)
+        P["spine"] = (18.0 + 0.8 * b, 2.0 * look, 0.0)
+        P["neck"] = (-2.0, 3.0 * look, 0.0)
+        P["head"] = (5.0, 9.0 * look, 1.5 * look)
+        # (the hands' frame stands under the hips: the rail is SEAT_BACK further from them)
+        for key, x, orient, pole in (("r", -0.09, right, (-0.35, 0.6, -0.7)), ("l", 0.09, left, (0.35, 0.6, -0.7))):
+            P[f"grip_{key}"] = grip((x, -(TABLE_AHEAD + SEAT_BACK), hand_z + 0.002 * b), orient)
+            P[f"grip_frame_{key}"] = "body"
+            P[f"pole_{key}"] = pole
+            P[f"_blend_{key}"] = 1.0
+    return k, extra
+
+
 def wink(w):
     """The right eye shut alone (the face rig's blink is both)."""
     return ({"lid_up.R": -BLINK_UP, "lid_lo.R": BLINK_LO, "brow_in.R": (0.0, 0.0, -0.06), "cheek.R": (0.0, 0.0, 0.06),
@@ -792,6 +846,13 @@ def face_pet(MV):
     return face
 
 
+def face_sit(MV):
+    def face(f, N):
+        i = f - 1
+        return [("Smile", 0.18 + 0.05 * math.sin(two * i / N)), ("Blink", MV.blink(i % 60, (22,)))]
+    return face
+
+
 def face_feed(MV):
     def face(f, N):
         i = f - 1
@@ -804,11 +865,11 @@ def face_feed(MV):
 NEW_KEYS = {"emote_wave": wave_keys, "emote_cheer": cheer_keys, "emote_dance": dance_keys,
             "emote_fingergun": fingergun_keys, "emote_ballet": ballet_keys, "emote_dap": dap_keys,
             "emote_bruh": bruh_keys, "emote_tacobell": tacobell_keys, "emote_sixseven": sixseven_keys,
-            "emote_pet": pet_keys, "emote_feed": feed_keys}
+            "emote_pet": pet_keys, "emote_feed": feed_keys, "sit": sit_keys}
 NEW_FACES = {"emote_wave": face_wave, "emote_cheer": face_cheer, "emote_dance": face_dance,
              "emote_fingergun": face_fingergun, "emote_ballet": face_ballet, "emote_dap": face_dap,
              "emote_bruh": face_bruh, "emote_tacobell": face_tacobell, "emote_sixseven": face_sixseven,
-             "emote_pet": face_pet, "emote_feed": face_feed}
+             "emote_pet": face_pet, "emote_feed": face_feed, "sit": face_sit}
 HAND_SHAPES = {
     "emote_fingergun": [("r", shaped(GUN, OPEN, 1, 8, 50, 58))],
     "emote_tacobell": [("r", shaped(THUMBS_UP, {"Index": 0.95, "Middle": 0.95, "Ring": 0.95, "Pinky": 0.95,
@@ -818,7 +879,7 @@ HAND_SHAPES = {
 }
 # which use IK hands, mixed with their FK by a weight (the rest are FK alone)
 BLENDED = {"emote_wave", "emote_fingergun", "emote_dap", "emote_bruh", "emote_tacobell", "emote_sixseven",
-           "emote_pet", "emote_feed"}
+           "emote_pet", "emote_feed", "sit"}
 
 
 def keyed_mix(MV, SA, ctx, name, keys, extra):
@@ -929,7 +990,7 @@ def author(body, names=NAMES):
             face, N, loops = "jump", ST.frames("jump"), False
         elif name in NEW_STATES:
             N, loops = NEW_STATES[name]
-            keys, extra = NEW_KEYS[name](MV, MV.REST)
+            keys, extra = sit_keys(MV, MV.REST, ctx) if name == "sit" else NEW_KEYS[name](MV, MV.REST)
             if name in BLENDED:
                 frames = keyed_mix(MV, SA, ctx, name, keys, extra)
             else:

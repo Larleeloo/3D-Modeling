@@ -584,6 +584,11 @@ class Casino:
         empty(f"USE_{ident}", self.marks, G(x, 0.0, z), 'SPHERE', 0.25,
               props={"kind": "casino", "label": label, "radius": float(radius), "facing": float(facing)})
 
+    def seat_mark(self, usable, index, fr):
+        """A chair to sit in at usable: SEAT_<usable>_<index> on the floor at fr's middle, facing fr's way."""
+        empty(f"SEAT_{usable}_{index}", self.marks, G(fr.o.x, 0.0, fr.o.z), 'SINGLE_ARROW', 0.3,
+              props={"usable": usable, "index": int(index), "yaw": float(fr.yaw % 360.0)})
+
     def use_at(self, ident, label, fr, lz, radius):
         """Used from lz in front of fr (facing it)."""
         p = fr.p(0, 0, lz)
@@ -991,9 +996,7 @@ class Casino:
         sweep(b, fr, out, [(-0.3, 0.766), (-0.3, 0.76)], m["gold"])
         felt = stadium(L - 0.6, W - 0.6, 12)
         flat(b, fr, felt, 0.76, m["felt_poker"], uvf=lambda x, z: (0.5 + x / 2.3, 0.5 - z / 1.15))
-        # the flop, the turn and the river (two still face down), and the dealer's tray of chips
-        for i, idx in enumerate((0, 1, 2, 15, 15)):
-            self.card(fr, -0.26 + 0.13 * i, 0.03, idx)
+        # the dealer's tray of chips (the cards, the bets and the pot are the game's own: it deals them)
         obox(b, fr, (-0.32, 0.765, -0.66), (0.32, 0.79, -0.5), m["lacquer"])
         for i in range(8):
             for j in range(2):
@@ -1026,16 +1029,12 @@ class Casino:
             p = fr.p(sx, 0, sz)
             seat = Frame(p.x, p.z, fr.yaw + yaw)
             self.armchair(seat)
-            # the player's chips and two cards before them
-            q = seat.p(0, 0.766, 0.78)
-            self.chip_stack(q.x, q.y, q.z, 3 + k % 5, k % 6)
-            q2 = seat.p(0.07, 0.766, 0.76)
-            self.chip_stack(q2.x, q2.y, q2.z, 2 + (k * 7) % 4, (k + 2) % 6)
-            self.card(seat, -0.06, 0.88, 15, turn=8)
-            self.card(seat, -0.02, 0.88, 15, turn=-6, y=0.767)
+            # where a player sits: the chair's middle, facing the table (the game seats them there)
+            self.seat_mark(f"poker_{n}", k - 1, seat)
         self.col_box(f"poker_{n}", fr, (-L / 2 - 0.55, 0, -W / 2 - 0.55), (L / 2 + 0.55, 0.95, W / 2 + 0.55))
         p = fr.p(0, 0, 0)
-        self.use(f"poker_{n}", f"Texas hold'em table {n}", p.x, p.z, 2.5, 0.0)
+        # (facing: the way a player across from the dealer faces - the table's own front turned round)
+        self.use(f"poker_{n}", f"Texas hold'em table {n}", p.x, p.z, 2.5, (fr.yaw + 180.0) % 360.0)
         self.pendant(f"poker_{n}", p.x, p.z, fr.yaw, 1.9)
 
     def blackjack(self):
