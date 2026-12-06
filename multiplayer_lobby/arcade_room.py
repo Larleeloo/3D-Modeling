@@ -39,6 +39,10 @@ What the game reads from the room (empties, read by the game's mp/RoomLayout):
     USE_<id>        something to walk up to and use: "kind" (cabinet, machine,
                     wardrobe, jukebox), "label", "radius" (metres) and "facing" (degrees,
                     the way a player faces to use it)
+    PORTAL_<to>     a doorway into another room (to: casino, built by casino_room.py): the
+                    middle of its sill, "yaw" (the way its front faces: the game draws the
+                    other room through it from in front only, and walking through from in
+                    front takes one there), "width" and "height" of its opening
 
 and its point lights (custom properties: "range", how far in metres each reaches;
 "shell": 1 on the shell's own lamps, which a room unlocked turns off for its own; and
@@ -320,10 +324,13 @@ def empty(name, coll, at, kind='PLAIN_AXES', size=0.3, scale=None, props=None):
     return e
 
 
-def text_mesh(name, text, size, m, coll, at, yaw_deg, depth=0.02, align='CENTER'):
-    """Lettering standing upright at at (game), facing yaw_deg (game), size high."""
+def text_mesh(name, text, size, m, coll, at, yaw_deg, depth=0.02, align='CENTER', font=None):
+    """Lettering standing upright at at (game), facing yaw_deg (game), size high (in Blender's own font, or
+    font: a file in fonts/)."""
     cu = bpy.data.curves.new(name, 'FONT')
     cu.body = text
+    if font:
+        cu.font = bpy.data.fonts.load(os.path.join(HERE, "fonts", font), check_existing=True)
     cu.size = size
     cu.align_x = align
     cu.align_y = 'CENTER'
@@ -488,6 +495,10 @@ def make_cabinet(coll):
 # ------------------------------------------------------------------ the room
 
 X0, X1, Z0, Z1, H = -15.0, 15.0, -10.0, 10.0, 4.2
+# the casino's doorway (Room.casino_door): the middle of its sill (x, z), its opening (width, height) and the
+# depth of its jambs in front of the portal (casino_room.py builds the casino's entrance to match)
+CASINO_DOOR = (0.2, -6.6)
+CASINO_DOOR_W, CASINO_DOOR_H, CASINO_DOOR_HALF = 1.7, 2.7, 0.18
 # the room's two pillars (x, z), 0.6 m square, floor to ceiling
 PILLARS = ((1.4, -3.0), (1.4, 3.6))
 WAINSCOT = 1.1
@@ -1028,6 +1039,84 @@ class Room:
             b.cylinder((x, 0.8, z), (0, 1, 0), 0.25, 0.03, m["chrome"], seg=16)
             self.col(f"bin_{i + 1}", (x - 0.25, 0, z - 0.25), (x + 0.25, 0.83, z + 0.25))
 
+    def casino_door(self):
+        """The way into the casino (casino_room.py builds it): a free-standing doorway beside the prize
+        counter, its opening facing into the room. The opening is a portal (PORTAL_casino): from in front
+        the game draws the casino through it, and walking through takes a player there; from the side or
+        from behind it is only a door frame standing in the arcade. Its opening and the half of its jambs
+        in front of the portal match the casino's own entrance, so the two make one doorway. Mahogany, gilt
+        and marble like the casino; a marquee over it. No lamp of its own: the castle room already uses
+        every lamp the game's renderer has (RoomThemeTest)."""
+        b = self.b
+        cx, cz = CASINO_DOOR
+        hw, top, half = CASINO_DOOR_W / 2, CASINO_DOOR_H, CASINO_DOOR_HALF
+        wood = material("casino_door_mahogany", tex="casino_wood.jpg", rough=0.38)
+        gold = material("casino_door_gold", color=(0.83, 0.6, 0.22), rough=0.32, metal=0.45,
+                        emit=(0.95, 0.68, 0.28), strength=0.12)
+        marble = material("casino_door_marble", tex="casino_marble.jpg", rough=0.22)
+        lacquer = material("casino_door_lacquer", color=(0.018, 0.016, 0.02), rough=0.18)
+        brass = material("casino_door_brass", color=(0.72, 0.52, 0.22), rough=0.3, metal=0.55)
+        bulb = material("casino_door_bulb", color=(1.0, 0.88, 0.62), emit=(1.0, 0.82, 0.5), strength=7.0)
+        sign = material("casino_door_sign", color=(1.0, 0.82, 0.45), emit=(1.0, 0.78, 0.38), strength=3.5)
+        pw = 0.46                       # each post's width
+        z0, z1 = cz - half, cz + half   # its back and front
+        xl, xr = cx - hw - pw, cx + hw + pw
+        head = top + 0.32
+        # the posts and the head over the opening
+        for xa, xb in ((xl, cx - hw), (cx + hw, xr)):
+            b.box((xa, 0.0, z0), (xb, top, z1), wood, tile=0.8, faces=("+x", "-x", "+z", "-z"))
+        b.box((xl, top, z0), (xr, head, z1), wood, tile=0.8, faces=("+x", "-x", "+z", "-z", "-y"))
+        b.box((cx - hw, 0.0, z0), (cx + hw, 0.006, z1), brass, faces=("+y",))
+
+        def proud(x0, y0, x1, y1, d, mat, back, tile=0.8, faces=None):
+            """A box d metres proud of the front (or the back) face."""
+            za, zb = (z0 - d, z0) if back else (z1, z1 + d)
+            b.box((x0, y0, za), (x1, y1, zb), mat, tile=tile,
+                  faces=faces or ("+x", "-x", "+y", "-z" if back else "+z"))
+
+        for back in (False, True):
+            # the architrave round the opening, with a gilt bead along its inner edge
+            for xa, xb in ((cx - hw - 0.16, cx - hw), (cx + hw, cx + hw + 0.16)):
+                proud(xa, 0.0, xb, top + 0.16, 0.06, wood, back)
+            proud(cx - hw - 0.16, top, cx + hw + 0.16, top + 0.16, 0.06, wood, back)
+            for x in (cx - hw, cx + hw):
+                proud(x - 0.015, 0.0, x + 0.015, top + 0.015, 0.075, gold, back)
+            proud(cx - hw - 0.015, top - 0.015, cx + hw + 0.015, top + 0.015, 0.075, gold, back)
+            # the cornice over it all
+            proud(xl - 0.04, head - 0.08, xr + 0.04, head, 0.2, gold, back)
+        # in front, a marble pilaster on a gilt base either side, under a gilt capital
+        for x in (cx - hw - 0.31, cx + hw + 0.31):
+            proud(x - 0.17, 0.0, x + 0.17, 0.3, 0.16, gold, False)
+            proud(x - 0.14, 0.3, x + 0.14, top + 0.02, 0.12, marble, False, tile=1.2)
+            for k in range(3):
+                xx = x - 0.07 + 0.07 * k
+                proud(xx - 0.01, 0.45, xx + 0.01, top - 0.12, 0.13, wood, False)
+            proud(x - 0.17, top + 0.02, x + 0.17, head - 0.08, 0.16, gold, False)
+        # the marquee: a lacquered board, gilt round its edge, CASINO lit on both faces and a row of bulbs
+        # along its front
+        mx0, mx1, my0, my1 = cx - 1.15, cx + 1.15, head, head + 0.52
+        b.box((mx0, my0, cz - 0.1), (mx1, my1, cz + 0.1), lacquer)
+        for zz, sgn in ((cz + 0.1, 1), (cz - 0.1, -1)):
+            for ya, yb in ((my0, my0 + 0.04), (my1 - 0.04, my1)):
+                b.box((mx0, ya, min(zz, zz + sgn * 0.02)), (mx1, yb, max(zz, zz + sgn * 0.02)), gold)
+            for xa, xb in ((mx0, mx0 + 0.04), (mx1 - 0.04, mx1)):
+                b.box((xa, my0, min(zz, zz + sgn * 0.02)), (xb, my1, max(zz, zz + sgn * 0.02)), gold)
+            text_mesh(f"sign_casino_door_{'front' if sgn > 0 else 'back'}", "CASINO", 0.3, sign, self.coll,
+                      (cx, (my0 + my1) / 2, zz + sgn * 0.012), 0 if sgn > 0 else 180, depth=0.025,
+                      font="LiberationSerif-Bold.ttf")
+        for k in range(15):
+            x = mx0 + 0.1 + (mx1 - mx0 - 0.2) * k / 14
+            b.sphere((x, my1 + 0.045, cz + 0.06), 0.032, bulb, seg=8, rings=4)
+            b.sphere((x, my0 + 0.075, cz + 0.135), 0.022, bulb, seg=8, rings=4)
+        for x in (mx0, mx1):
+            b.sphere((x, my1 + 0.07, cz), 0.07, gold, seg=10, rings=6)
+        # where it is solid, and the portal
+        self.col("casino_door_left", (xl - 0.04, 0, z0 - 0.08), (cx - hw, my1 + 0.1, z1 + 0.2))
+        self.col("casino_door_right", (cx + hw, 0, z0 - 0.08), (xr + 0.04, my1 + 0.1, z1 + 0.2))
+        self.col("casino_door_head", (cx - hw, top, z0 - 0.08), (cx + hw, my1 + 0.1, z1 + 0.2))
+        empty("PORTAL_casino", self.marks, G(cx, 0.0, cz), 'PLAIN_AXES', 0.6,
+              props={"to": "casino", "yaw": 0.0, "width": CASINO_DOOR_W, "height": CASINO_DOOR_H})
+
     def spawns(self):
         n = 0
         for z in (5.6, 6.6, 7.6, 8.5):
@@ -1052,6 +1141,7 @@ class Room:
         self.pillars()
         self.posters()
         self.bins()
+        self.casino_door()
         self.spawns()
         ob = self.b.finish("arcade_room", self.coll)
         shell = self.sb.finish("arcade_shell", self.coll)

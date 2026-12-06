@@ -1,0 +1,1163 @@
+"""
+The casino's textures, made with numpy and Pillow (no Blender needed): its
+carpets, damask walls, mahogany, marble, the coffered ceiling and the dome's
+painted sky; the tables' felts with their layouts printed on (Texas hold'em,
+blackjack, craps, roulette and the big wheel's), the roulette wheel's numbers,
+the big wheel's face, the slot machines' toppers, reels and glass, playing
+cards and chips, velvet, and the paintings in their gilt frames.
+
+    python casino_art.py [out_dir]      # writes every texture (casino_room.py runs it)
+
+Each maker returns a Pillow image. What tiles (carpets, walls, wood, marble)
+carries on at one edge where it stops at the other. The lettering is Liberation
+Serif, kept in fonts/ (SIL Open Font License, fonts/OFL.txt), so the textures
+come out the same on any machine.
+"""
+
+import math
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "textures")
+FONTS = os.path.join(HERE, "fonts")
+
+# the casino's colours
+BURGUNDY = (112, 16, 30)
+WINE = (66, 8, 18)
+GOLD = (214, 170, 78)
+GOLD_LIGHT = (250, 222, 140)
+GOLD_DARK = (138, 96, 34)
+TEAL = (18, 104, 104)
+TEAL_DARK = (8, 52, 58)
+CREAM = (238, 226, 202)
+IVORY = (250, 244, 228)
+FELT_GREEN = (22, 98, 56)
+FELT_BLUE = (18, 56, 120)
+PRINT = (240, 212, 112)         # the gold-yellow the felts' layouts are printed in
+RED = (196, 22, 32)
+BLACK = (18, 16, 18)
+GREEN = (0, 128, 64)
+
+_fonts = {}
+
+
+def font(size, kind="bold"):
+    """Liberation Serif in a size (pixels): bold, regular or italic."""
+    key = (size, kind)
+    if key not in _fonts:
+        name = {"bold": "LiberationSerif-Bold.ttf", "regular": "LiberationSerif-Regular.ttf",
+                "italic": "LiberationSerif-Italic.ttf"}[kind]
+        _fonts[key] = ImageFont.truetype(os.path.join(FONTS, name), size)
+    return _fonts[key]
+
+
+def rng(seed):
+    return np.random.default_rng(seed)
+
+
+def noise(h, w, cells, seed, octaves=3):
+    """Tileable value noise in 0..1."""
+    return noise2(h, w, cells, max(1, round(cells * w / h)), seed, octaves)
+
+
+def noise2(h, w, cy, cx, seed, octaves=3):
+    """Tileable value noise in 0..1 with its own number of cells down (cy) and across (cx): few cells
+    across and many down draws streaks along the width."""
+    r = rng(seed)
+    out = np.zeros((h, w))
+    amp, total = 1.0, 0.0
+    for _ in range(octaves):
+        grid = r.random((cy, cx))
+        ys = np.arange(h) * cy / h
+        xs = np.arange(w) * cx / w
+        y0, x0 = np.floor(ys).astype(int), np.floor(xs).astype(int)
+        fy, fx = ys - y0, xs - x0
+        fy, fx = fy * fy * (3 - 2 * fy), fx * fx * (3 - 2 * fx)
+        y1, x1 = (y0 + 1) % cy, (x0 + 1) % cx
+        a = grid[y0][:, x0] * (1 - fx) + grid[y0][:, x1] * fx
+        b = grid[y1][:, x0] * (1 - fx) + grid[y1][:, x1] * fx
+        out += amp * (a * (1 - fy)[:, None] + b * fy[:, None])
+        total += amp
+        amp *= 0.5
+        cy, cx = cy * 2, cx * 2
+    return out / total
+
+
+def smooth(edge0, edge1, x):
+    t = np.clip((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def mix(a, b, t):
+    """Colour a to colour b by t (an array): an (h, w, 3) float array."""
+    a = np.asarray(a, float)
+    b = np.asarray(b, float) if np.ndim(b) else np.full(3, float(b))
+    t = np.asarray(t, float)[..., None]
+    if a.ndim == 1:
+        a = a[None, None, :]
+    if b.ndim == 1:
+        b = b[None, None, :]
+    return a * (1 - t) + b * t
+
+
+def to_image(arr):
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+
+
+def save(img, name, out_dir=OUT):
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, name)
+    if name.endswith(".jpg"):
+        img.convert("RGB").save(path, quality=90, optimize=True)
+    else:
+        img.save(path, optimize=True)
+    return path
+
+
+def down(img, size):
+    """A picture drawn large, made its size (smooth edges)."""
+    return img.resize(size, Image.LANCZOS)
+
+
+def wrapped(u, v, cx, cy):
+    """(dx, dy) from (cx, cy) to (u, v) the short way round a tile."""
+    return (u - cx + 0.5) % 1.0 - 0.5, (v - cy + 0.5) % 1.0 - 0.5
+
+
+def band(d, half, soft):
+    """1 within half of 0 (|d|), falling to 0 over soft."""
+    return 1.0 - smooth(half, half + soft, np.abs(d))
+
+
+def inside(d, soft):
+    """1 where d < 0, 0 where d > soft."""
+    return 1.0 - smooth(-soft, soft, d)
+
+
+# ------------------------------------------------------------------ the floors
+
+def carpet(n=1024, base=BURGUNDY, ground=WINE, accent=TEAL, accent_dark=TEAL_DARK, gold=GOLD, seed=3):
+    """The casino's carpet, a tile of it: great medallions (scalloped gold rings round eight teal
+    petals and a gold star), rosettes between, gold scrolls with leaves joining them, a fine
+    lattice in the ground, and the fibre's own speckle."""
+    s = 2
+    N = n * s
+    v, u = np.mgrid[0:N, 0:N] / N
+    px = 1.0 / N
+    col = mix(base, ground, 0.0) * np.ones((N, N, 1))
+    # the ground's lattice: fine diagonal lines a shade darker
+    lat = np.minimum(np.abs(((u + v) * 12) % 1.0 - 0.5), np.abs(((u - v) * 12) % 1.0 - 0.5))
+    col = mix(col, ground, 0.55 * smooth(0.06, 0.03, lat))
+    # small gold four-pointed stars in the lattice's crossings
+    for cx, cy in ((0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)):
+        dx, dy = wrapped(u, v, cx, cy)
+        st = np.abs(dx) * np.abs(dy) * 900 + (dx * dx + dy * dy) * 60
+        col = mix(col, gold, 0.85 * smooth(0.035, 0.02, st) * (np.hypot(dx, dy) < 0.05))
+    # the scrolls: wavy gold lines on u, v = 0.25, 0.75, leaves along them
+    for along, across in ((u, v), (v, u)):
+        for c in (0.25, 0.75):
+            wave = c + 0.022 * np.sin(2 * np.pi * along * 4)
+            d = (across - wave + 0.5) % 1.0 - 0.5
+            col = mix(col, gold, band(d, 0.0035, 2 * px))
+            # leaves: teal ellipses either side, alternately
+            ph = (along * 8) % 1.0
+            side = np.where(((along * 8) // 1) % 2 == 0, 1.0, -1.0)
+            lx = (ph - 0.5) / 0.22
+            ly = (d - side * 0.018) / 0.010
+            leaf = lx * lx + ly * ly
+            col = mix(col, accent, inside(leaf - 1.0, 0.25))
+            col = mix(col, gold, band(np.sqrt(np.maximum(leaf, 0)) - 1.0, 0.06, 0.08) * (leaf < 1.6))
+    # the rosettes between the medallions
+    for cx, cy in ((0.75, 0.25), (0.25, 0.75)):
+        dx, dy = wrapped(u, v, cx, cy)
+        r, a = np.hypot(dx, dy), np.arctan2(dy, dx)
+        edge = 0.075 * (0.55 + 0.45 * np.abs(np.cos(3 * a)))
+        col = mix(col, ground, inside(r - 0.088, 2 * px))
+        col = mix(col, GOLD_DARK, inside(r - edge, 2 * px))
+        col = mix(col, gold, band(r - edge, 0.002, 2 * px))
+        col = mix(col, accent, inside(r - 0.022, 2 * px))
+        col = mix(col, gold, band(r - 0.03, 0.0025, 2 * px))
+    # the medallions
+    for cx, cy in ((0.25, 0.25), (0.75, 0.75)):
+        dx, dy = wrapped(u, v, cx, cy)
+        r, a = np.hypot(dx, dy), np.arctan2(dy, dx)
+        rim = 0.175 * (1 + 0.05 * np.cos(16 * a))
+        col = mix(col, ground, inside(r - rim, 2 * px))
+        col = mix(col, gold, band(r - rim, 0.004, 2 * px))
+        col = mix(col, gold, band(r - rim + 0.013, 0.0016, 2 * px))
+        # sixteen gold beads inside the rim
+        bead = np.hypot(r - (rim - 0.026), (((a / (2 * np.pi) * 16) % 1.0) - 0.5) * 2 * np.pi * r / 16)
+        col = mix(col, gold, inside(bead - 0.005, 2 * px))
+        # eight petals, teal, edged in gold, a darker vein down each
+        petal = 0.145 * (0.42 + 0.58 * np.abs(np.cos(4 * a)) ** 0.8)
+        col = mix(col, accent, inside(r - petal, 2 * px) * (r > 0.03))
+        col = mix(col, gold, band(r - petal, 0.0022, 2 * px) * (r > 0.03))
+        vein = np.abs(np.sin(4 * a)) * r
+        col = mix(col, accent_dark, band(vein, 0.0018, 2 * px) * (r < petal - 0.01) * (r > 0.05))
+        # the star in the middle, and its jewel
+        star = 0.07 * (0.5 + 0.5 * np.abs(np.cos(4 * a + np.pi / 4)) ** 3)
+        col = mix(col, gold, inside(r - star, 2 * px))
+        col = mix(col, GOLD_LIGHT, inside(r - star * 0.55, 2 * px) * 0.6)
+        col = mix(col, base, inside(r - 0.016, 2 * px))
+        col = mix(col, gold, band(r - 0.016, 0.002, 2 * px))
+    # the fibre: a speckle, a little light and dark
+    fib = rng(seed).normal(0, 1, (N, N))
+    fib = np.asarray(Image.fromarray(((fib * 18) + 128).clip(0, 255).astype(np.uint8)).filter(
+        ImageFilter.GaussianBlur(0.7)), float) / 128 - 1
+    col *= (1 + 0.10 * fib)[..., None]
+    col *= (0.93 + 0.12 * noise(N, N, 6, seed + 1))[..., None]
+    return down(to_image(col), (n, n))
+
+
+def marble_field(h, w, seed, light=(236, 230, 218), vein=(150, 138, 124), gold_vein=(196, 160, 90), scale=1.0):
+    """Marble: a light stone, soft grey veins wandering through it and now and then a gold one."""
+    t1 = noise(h, w, 4, seed, 5)
+    t2 = noise(h, w, 3, seed + 7, 4)
+    v, u = np.mgrid[0:h, 0:w]
+    u, v = u / w, v / h
+    f = np.sin(2 * np.pi * (u * 2 * scale + v * 1 * scale + 3.2 * t1))
+    veins = np.exp(-(f / 0.07) ** 2)
+    f2 = np.sin(2 * np.pi * (u * 1 * scale - v * 2 * scale + 2.6 * t2))
+    veins2 = np.exp(-(f2 / 0.035) ** 2)
+    col = mix(light, (light[0] - 14, light[1] - 16, light[2] - 18), noise(h, w, 8, seed + 3, 4))
+    col = mix(col, vein, np.clip(veins * 0.75 + veins2 * 0.35, 0, 1))
+    g = np.exp(-(np.sin(2 * np.pi * (u * 3 * scale + v * 3 * scale + 1.8 * t2)) / 0.025) ** 2)
+    col = mix(col, gold_vein, g * 0.6 * (noise(h, w, 2, seed + 11) > 0.55))
+    return col
+
+
+def marble(n=512, seed=21):
+    """Cream marble, tiling."""
+    return to_image(marble_field(n, n, seed))
+
+
+def marble_floor(n=1024, seed=23):
+    """Floor tiles of marble, cream and black in a chequer, two of each to a tile, with thin gold
+    strips between them."""
+    h = w = n
+    cream = marble_field(h, w, seed)
+    black = marble_field(h, w, seed + 40, light=(30, 28, 30), vein=(120, 112, 104), gold_vein=(170, 130, 60))
+    v, u = np.mgrid[0:h, 0:w] / n
+    chk = (((u * 2) // 1 + (v * 2) // 1) % 2)[..., None]
+    col = cream * (1 - chk) + black * chk
+    edge = np.minimum(np.abs(((u * 2) % 1.0) - 0.5), np.abs(((v * 2) % 1.0) - 0.5))
+    col = mix(col, GOLD, smooth(0.493, 0.4975, edge))
+    return to_image(col)
+
+
+def medallion_floor(n=1024, seed=29):
+    """The entrance's floor: a compass star of inlaid marble in a ring of gold, on cream marble."""
+    s = 2
+    N = n * s
+    col = marble_field(N, N, seed, scale=0.6)
+    black = marble_field(N, N, seed + 5, light=(34, 30, 32), vein=(110, 100, 96))
+    red = marble_field(N, N, seed + 9, light=(126, 26, 34), vein=(80, 12, 20), gold_vein=(200, 150, 80))
+    v, u = (np.mgrid[0:N, 0:N] + 0.5) / N - 0.5
+    r, a = np.hypot(u, v) * 2, np.arctan2(v, u)
+    px = 2.0 / N
+    ring = (r > 0.86) & (r < 0.97)
+    col = np.where(ring[..., None], black, col)
+    col = mix(col, GOLD, band(r - 0.86, 0.004, px) + band(r - 0.97, 0.006, px))
+    col = mix(col, GOLD, band(r - 0.915, 0.0025, px))
+    # a sixteen-pointed star: eight long points in red, eight short in black, gold edges
+    for k, (points, length, stone) in enumerate(((8, 0.84, red), (8, 0.56, black))):
+        off = 0 if k == 0 else np.pi / 8
+        aa = ((a - off) % (2 * np.pi / points)) - np.pi / points
+        width = (length - r) / length * 0.42
+        inside_star = (np.abs(aa) * r < width * np.tan(np.pi / points) * 2.0) & (r < length)
+        half = np.where(aa > 0, 1.0, 0.78)[..., None]
+        col = np.where(inside_star[..., None], stone * half + col * 0, col)
+    col = mix(col, GOLD, inside(r - 0.12, px))
+    col = mix(col, (240, 236, 226), inside(r - 0.08, px))
+    col = mix(col, GOLD, band(r - 0.08, 0.004, px))
+    return down(to_image(col), (n, n))
+
+
+# ------------------------------------------------------------------ the walls and the ceiling
+
+def damask(n=512, base=(118, 18, 32), motif=(140, 28, 42), line=(176, 128, 52), seed=5):
+    """Damask wallpaper, a tile: a flame-topped lily with curling leaves, mirrored, in a richer red
+    on the red, thinly edged in gold, a second one half a tile down and across (a half drop)."""
+    s = 2
+    N = n * s
+    v, u = np.mgrid[0:N, 0:N] / N
+    px = 1.0 / N
+    col = np.ones((N, N, 1)) * np.array(base, float)
+
+    def lily(cx, cy, sc):
+        dx, dy = wrapped(u, v, cx, cy)
+        x, y = np.abs(dx) / sc, dy / sc          # mirrored about its upright
+        m = np.zeros_like(x)
+        # the bud and the body
+        m = np.maximum(m, inside(((x / 0.07) ** 2 + ((y + 0.02) / 0.13) ** 2) - 1, 0.15))
+        # the flame on top
+        fy = (y + 0.17) / 0.16
+        flame = (fy > -1) & (fy < 0) & (x < 0.055 * (1 + fy) * (1 - 0.6 * np.sin(np.pi * (1 + fy))))
+        m = np.maximum(m, flame.astype(float))
+        # leaves curling out and down
+        for ax, ay, rx, ry, tilt in ((0.11, 0.02, 0.10, 0.035, 0.6), (0.09, 0.12, 0.08, 0.03, -0.5),
+                                     (0.16, -0.08, 0.06, 0.022, 1.1)):
+            cs, sn = math.cos(tilt), math.sin(tilt)
+            lx, ly = (x - ax) * cs + (y - ay) * sn, -(x - ax) * sn + (y - ay) * cs
+            m = np.maximum(m, inside((lx / rx) ** 2 + (ly / ry) ** 2 - 1, 0.2))
+        # curls: rings at the foot
+        cr = np.hypot(x - 0.12, y - 0.2)
+        m = np.maximum(m, band(cr - 0.045, 0.012, 2 * px / sc))
+        m = np.maximum(m, inside(np.hypot(x - 0.12, y - 0.2) - 0.018, 2 * px / sc))
+        # the stem below
+        m = np.maximum(m, ((x < 0.012) & (y > 0.1) & (y < 0.3)).astype(float))
+        return np.clip(m, 0, 1)
+
+    m = np.maximum(lily(0.5, 0.48, 1.0), lily(0.0, 0.98, 1.0))
+    # small diamonds between
+    for cx, cy in ((0.0, 0.48), (0.5, 0.98)):
+        dx, dy = wrapped(u, v, cx, cy)
+        m = np.maximum(m, inside(np.abs(dx) / 0.03 + np.abs(dy) / 0.05 - 1, 0.1))
+    col = mix(col, motif, m)
+    edge = np.clip(np.abs(np.gradient(m, axis=0)) + np.abs(np.gradient(m, axis=1)), 0, 1) * 6
+    col = mix(col, line, np.clip(edge, 0, 1) * 0.8)
+    col *= (0.94 + 0.08 * noise(N, N, 8, seed))[..., None]
+    return down(to_image(col), (n, n))
+
+
+def wood_field(h, w, seed, dark=(66, 20, 12), light=(138, 52, 28), rings=5):
+    """Mahogany: its grain along the width. A few broad rings pushed about by noise (the figure), long
+    fine streaks along the grain over them, and short dark pores."""
+    t = noise(h, w, 3, seed, 4)
+    v, u = np.mgrid[0:h, 0:w]
+    u, v = u / w, v / h
+    g = 0.5 + 0.5 * np.sin(2 * np.pi * (v * rings + 1.8 * t + 0.25 * np.sin(2 * np.pi * u)))
+    g = g ** 2.0
+    streak = noise2(h, w, 72, 2, seed + 3, 3)
+    pores = noise2(h, w, 192, 10, seed + 2, 2)
+    col = mix(dark, light, np.clip(0.22 + 0.5 * g + 0.55 * (streak - 0.5), 0.0, 1.0))
+    col *= (0.9 + 0.16 * pores)[..., None]
+    return col
+
+
+def wood(n=512, seed=7):
+    """Polished mahogany, tiling."""
+    return to_image(wood_field(n, n, seed))
+
+
+def planks(n=512, seed=21, rows=8):
+    """Floorboards of mahogany: rows boards up the texture, two boards along each row, their butt joints
+    staggered, each board its own shade, dark seams between them."""
+    one = wood_field(n, n, seed, rings=9)
+    two = wood_field(n, n, seed + 5, rings=9)
+    v, u = (np.mgrid[0:n, 0:n] + 0.5) / n
+    row = np.minimum((v * rows).astype(int), rows - 1)
+    r = rng(seed)
+    offs = r.random(rows)
+    shade = 0.82 + 0.3 * r.random(rows * 2)
+    ju = (u - offs[row]) % 1.0
+    k = row * 2 + (ju >= 0.5)
+    col = np.where((k % 2 == 0)[..., None], one, two) * shade[k][..., None]
+    fv = v * rows - row
+    seam = (fv < 0.035) | (fv > 0.965) | (np.minimum(np.minimum(ju, np.abs(ju - 0.5)), 1.0 - ju) < 0.003)
+    col = np.where(seam[..., None], col * 0.35, col)
+    return to_image(col)
+
+
+def wainscot(n=512, seed=9):
+    """The panelling below the dado rail: a raised panel of mahogany in its frame, a gold line
+    inlaid round the panel (a texture across is one panel; up, the panelling's height)."""
+    col = wood_field(n, n, seed)
+    cross = np.transpose(wood_field(n, n, seed + 1), (1, 0, 2))
+    v, u = (np.mgrid[0:n, 0:n] + 0.5) / n
+    frame = (u < 0.09) | (u > 0.91) | (v < 0.1) | (v > 0.9)
+    rails = (v < 0.1) | (v > 0.9)
+    # the stiles' grain runs up, the rails' and the panel's across
+    col = np.where((frame & ~rails)[..., None], cross * 0.92, np.where(frame[..., None], col * 0.92, col))
+    # the panel's bevel: light along its top and left, dark along its bottom and right
+    dx = np.minimum(u - 0.09, 0.91 - u)
+    dy = np.minimum(v - 0.1, 0.9 - v)
+    bev = (~frame) & (np.minimum(dx, dy) < 0.035)
+    lit = (u - 0.5) * 0.3 + (v - 0.5) * 0.3 < 0
+    col = np.where((bev & lit)[..., None], col * 1.18, np.where(bev[..., None], col * 0.72, col))
+    gold = (~frame) & (np.abs(np.minimum(dx, dy) - 0.06) < 0.0045)
+    col = np.where(gold[..., None], np.array(GOLD, float), col)
+    return to_image(col)
+
+
+def coffer(n=512, seed=11):
+    """A coffer of the ceiling: cream plaster, shaded deeper toward its middle, a gilt rosette in it
+    and a gold bead round its edge."""
+    s = 2
+    N = n * s
+    v, u = (np.mgrid[0:N, 0:N] + 0.5) / N - 0.5
+    px = 1.0 / N
+    col = np.ones((N, N, 1)) * np.array(CREAM, float)
+    edge = np.maximum(np.abs(u), np.abs(v))
+    col *= (1.0 - 0.18 * smooth(0.5, 0.2, edge))[..., None]
+    col = mix(col, GOLD, band(edge - 0.44, 0.006, px))
+    r, a = np.hypot(u, v), np.arctan2(v, u)
+    petal = 0.16 * (0.55 + 0.45 * np.abs(np.cos(6 * a)))
+    col = mix(col, GOLD, inside(r - petal, px * 2))
+    col = mix(col, GOLD_LIGHT, inside(r - petal * 0.5, px * 2) * 0.7)
+    col = mix(col, GOLD_DARK, band(r - petal, 0.0025, px * 2))
+    col = mix(col, CREAM, inside(r - 0.03, px * 2))
+    col = mix(col, GOLD, band(r - 0.03, 0.004, px * 2))
+    col *= (0.96 + 0.06 * noise(N, N, 6, seed))[..., None]
+    return down(to_image(col), (n, n))
+
+
+def fresco(w=2048, h=512, seed=13):
+    """The dome's painted sky, round it (across) and from its rim (bottom) to its top: blue deepening
+    upward, warm clouds lit from below, gold stars high up, a band of gold leaf at the rim."""
+    v, u = (np.mgrid[0:h, 0:w] + 0.5) / np.array([h, w])[:, None, None]
+    up = 1 - v                                      # 0 at the rim, 1 at the top
+    sky = mix((246, 196, 140), (120, 160, 214), smooth(0.0, 0.45, up))
+    sky = mix(sky, (32, 54, 120), smooth(0.45, 1.0, up))
+    cl = noise(h, w, 5, seed, 5)
+    cl2 = noise(h, w, 9, seed + 1, 3)
+    cloud = smooth(0.52, 0.68, cl * 0.8 + cl2 * 0.2) * (1 - smooth(0.55, 0.8, up))
+    lit = mix((255, 236, 210), (236, 170, 150), smooth(0.3, 0.0, cl2))
+    sky = mix(sky, lit, cloud * 0.9)
+    stars = (rng(seed + 2).random((h, w)) > 0.9985) & (up > 0.6)
+    img = to_image(sky)
+    d = ImageDraw.Draw(img)
+    ys, xs = np.nonzero(stars)
+    for y, x in zip(ys, xs):
+        rr = 2 + (x * 7 + y * 3) % 3
+        d.polygon([(x, y - rr * 2), (x + rr * 0.5, y - rr * 0.5), (x + rr * 2, y), (x + rr * 0.5, y + rr * 0.5),
+                   (x, y + rr * 2), (x - rr * 0.5, y + rr * 0.5), (x - rr * 2, y), (x - rr * 0.5, y - rr * 0.5)],
+                  fill=GOLD_LIGHT)
+    d.rectangle([0, h - 34, w, h], fill=GOLD)
+    d.rectangle([0, h - 38, w, h - 34], fill=GOLD_DARK)
+    for k in range(64):
+        x = (k + 0.5) * w / 64
+        d.ellipse([x - 6, h - 23, x + 6, h - 11], fill=GOLD_LIGHT, outline=GOLD_DARK)
+    return img
+
+
+def velvet(w=256, h=512, base=(120, 10, 24), seed=15):
+    """Velvet drapes: deep red in soft folds, a gold fringe along the foot."""
+    v, u = (np.mgrid[0:h, 0:w] + 0.5) / np.array([h, w])[:, None, None]
+    t = noise(h, w, 4, seed, 3)
+    fold = 0.5 + 0.5 * np.cos(2 * np.pi * (u * 5 + 0.25 * t))
+    col = mix((base[0] * 0.35, base[1] * 0.35, base[2] * 0.35), base, fold ** 1.3)
+    col = mix(col, (min(255, base[0] * 1.6), base[1] * 1.6, base[2] * 1.6), smooth(0.85, 1.0, fold) * 0.35)
+    fringe = v > 0.94
+    tass = (np.sin(2 * np.pi * u * 24) > 0) & (v > 0.955)
+    col = np.where(fringe[..., None], np.array(GOLD_DARK, float), col)
+    col = np.where(tass[..., None], np.array(GOLD, float), col)
+    return to_image(col)
+
+
+def painting(kind, w=512, h=384, seed=17):
+    """A painting for a gilt frame: a landscape at sunset, or a harbour at night; laid on in
+    strokes."""
+    v, u = (np.mgrid[0:h, 0:w] + 0.5) / np.array([h, w])[:, None, None]
+    t = noise(h, w, 6, seed, 4)
+    if kind == "sunset":
+        sky = mix((252, 196, 110), (210, 90, 70), smooth(0.65, 0.2, v))
+        sky = mix(sky, (70, 50, 110), smooth(0.25, 0.0, v))
+        sun = np.hypot((u - 0.62) * w / h, v - 0.52)
+        sky = mix(sky, (255, 240, 190), smooth(0.09, 0.04, sun))
+        hills = 0.55 + 0.05 * np.sin(u * 7 + 1) + 0.04 * noise(h, w, 3, seed + 1)[:, :] - 0.02
+        far = (v > hills)
+        col = np.where(far[..., None], mix((90, 70, 100), (60, 50, 70), t), sky)
+        lake = v > 0.72
+        refl = mix((230, 150, 90), (90, 70, 110), smooth(0.72, 1.0, v))
+        col = np.where(lake[..., None], refl * (0.85 + 0.2 * np.sin(v * 140 + t * 6))[..., None], col)
+        near = v > 0.82 + 0.05 * np.sin(u * 11) + 0.04 * t
+        col = np.where(near[..., None], mix((40, 54, 30), (20, 30, 18), t), col)
+    else:
+        sky = mix((20, 28, 70), (60, 70, 120), smooth(0.0, 0.6, v))
+        moon = np.hypot((u - 0.25) * w / h, v - 0.22)
+        sky = mix(sky, (250, 246, 220), smooth(0.07, 0.05, moon))
+        sky = mix(sky, (120, 130, 170), smooth(0.2, 0.07, moon) * 0.4)
+        col = sky
+        city = v > 0.5 + 0.12 * (((u * 14) // 1 * 7.31) % 1) * (np.sin(u * 3) * 0.3 + 0.7)
+        col = np.where(city[..., None], np.array((16, 18, 34), float), col)
+        lights = city & (rng(seed).random((h, w)) > 0.985) & (v < 0.66)
+        col = np.where(lights[..., None], np.array((255, 214, 120), float), col)
+        sea = v > 0.66
+        col = np.where(sea[..., None], mix((14, 20, 50), (40, 44, 80), t) * (0.9 + 0.2 * np.sin(v * 160 + t * 9))[
+            ..., None], col)
+        # the moon's path on the water: short broken glints, spreading toward the shore
+        spread = 0.02 + 0.12 * (v - 0.66)
+        wob = 0.012 * np.sin(v * 90 + t * 8)
+        near = smooth(spread, spread * 0.25, np.abs(u - 0.25 + wob))
+        dash = noise(h, w, 48, seed + 7, 1)
+        ripple = 0.5 + 0.5 * np.sin(v * 300 + t * 10 + dash * 9)
+        glint = sea * near * smooth(0.6, 0.9, ripple) * (0.6 + 0.4 * dash)
+        col = mix(col, (232, 224, 190), np.clip(glint * 1.3, 0, 1))
+    strokes = noise(h, w, 40, seed + 5, 2)
+    col *= (0.9 + 0.2 * strokes)[..., None]
+    return to_image(col)
+
+
+# ------------------------------------------------------------------ lettering
+
+def text_size(d, text, f):
+    l, t, r, b = d.textbbox((0, 0), text, font=f)
+    return r - l, b - t, l, t
+
+
+def centred(d, x, y, text, f, fill, stroke=0, stroke_fill=None):
+    w, h, l, t = text_size(d, text, f)
+    d.text((x - w / 2 - l, y - h / 2 - t), text, font=f, fill=fill, stroke_width=stroke, stroke_fill=stroke_fill)
+
+
+def arc_text(img, text, cx, cy, r, mid, f, fill, outward=False, spacing=1.0):
+    """Lettering along a circle round (cx, cy), radius r, centred on angle mid (radians, 0 along +x,
+    counted toward +y): its tops toward the middle (the felt's arcs read from the players' side) or,
+    outward, away from it."""
+    d = ImageDraw.Draw(img)
+    widths = [text_size(d, ch, f)[0] + (f.size * 0.08) for ch in text]
+    widths = [w if ch != " " else f.size * 0.3 for w, ch in zip(widths, text)]
+    total = sum(widths) * spacing
+    sign = -1 if outward else 1
+    a = mid + sign * total / r / 2
+    for ch, w in zip(text, widths):
+        step = w * spacing / r
+        ac = a - sign * step / 2
+        if ch != " ":
+            size = int(f.size * 1.6)
+            tile = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+            centred(ImageDraw.Draw(tile), size / 2, size / 2, ch, f, fill)
+            # its foot toward the rim (outward: toward the middle), turned to the circle
+            deg = math.degrees(ac) + (-90 if not outward else 90)
+            tile = tile.rotate(-deg, resample=Image.BICUBIC, expand=False)
+            x, y = cx + r * math.cos(ac), cy + r * math.sin(ac)
+            img.alpha_composite(tile, (int(x - size / 2), int(y - size / 2)))
+        a -= sign * step
+
+
+def felt(w, h, color=FELT_GREEN, seed=31):
+    """Baize: the colour, a fine nap, a little lighter and darker in patches."""
+    nap = rng(seed).normal(0, 1, (h, w))
+    nap = np.asarray(Image.fromarray(((nap * 20) + 128).clip(0, 255).astype(np.uint8)).filter(
+        ImageFilter.GaussianBlur(0.6)), float) / 128 - 1
+    col = np.ones((h, w, 1)) * np.array(color, float)
+    col *= (1 + 0.06 * nap)[..., None]
+    col *= (0.95 + 0.08 * noise(h, w, 5, seed + 1))[..., None]
+    return to_image(col).convert("RGBA")
+
+
+def crest(d, cx, cy, r, line=PRINT, w=3):
+    """The casino's crest: LC in a ring of laurels."""
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=line, width=w)
+    d.ellipse([cx - r * 0.86, cy - r * 0.86, cx + r * 0.86, cy + r * 0.86], outline=line, width=max(1, w // 2))
+    for k in range(18):
+        a = 2 * math.pi * k / 18
+        for side in (-1, 1):
+            x, y = cx + math.cos(a) * r * 0.93, cy + math.sin(a) * r * 0.93
+            d.ellipse([x - r * 0.05, y - r * 0.05, x + r * 0.05, y + r * 0.05], fill=line)
+    centred(d, cx, cy, "LC", font(int(r * 0.9)), line)
+
+
+# ------------------------------------------------------------------ the felts
+
+def felt_poker(w=2048, h=1024):
+    """Texas hold'em: blue baize for the oval inside the rail (the whole texture over it), the
+    betting line round it, the name and the crest, the community cards' places."""
+    s = 2
+    img = felt(w * s, h * s, FELT_BLUE, seed=33)
+    d = ImageDraw.Draw(img)
+    W, H = w * s, h * s
+    for inset, width in ((0.13, 10), (0.15, 4)):
+        d.ellipse([W * inset * 0.62, H * inset, W * (1 - inset * 0.62), H * (1 - inset)], outline=PRINT, width=width)
+    centred(d, W / 2, H * 0.30, "TEXAS HOLD'EM", font(int(H * 0.085)), PRINT)
+    centred(d, W / 2, H * 0.385, "LARSON'S CASINO", font(int(H * 0.04), "italic"), PRINT)
+    crest(d, W / 2, H * 0.71, H * 0.085, PRINT, 6)
+    cw, ch = H * 0.095, H * 0.135
+    for k in range(5):
+        x = W / 2 + (k - 2) * cw * 1.25
+        d.rounded_rectangle([x - cw / 2, H * 0.52 - ch / 2, x + cw / 2, H * 0.52 + ch / 2], radius=10,
+                            outline=(PRINT[0], PRINT[1], PRINT[2], 150), width=4)
+    return down(img, (w, h)).convert("RGB")
+
+
+def felt_blackjack(w=2048, h=1024):
+    """Blackjack: green baize for the half-moon (the dealer's straight edge along the top, its middle
+    the circle's centre; the arc reaches the foot), printed as a casino's is."""
+    s = 2
+    img = felt(w * s, h * s, FELT_GREEN, seed=35)
+    d = ImageDraw.Draw(img)
+    W, H = w * s, h * s
+    cx, cy, R = W / 2, 0.0, H * 0.98
+    arc_text(img, "BLACKJACK PAYS 3 TO 2", cx, cy, R * 0.40, math.pi / 2, font(int(H * 0.07)), PRINT + (255,))
+    arc_text(img, "Dealer must draw to 16 and stand on all 17s", cx, cy, R * 0.50, math.pi / 2,
+             font(int(H * 0.034), "italic"), (236, 236, 226, 255))
+    for rr in (R * 0.57, R * 0.67):
+        d.arc([cx - rr, cy - rr, cx + rr, cy + rr], 25, 155, fill=PRINT, width=6)
+    arc_text(img, "INSURANCE PAYS 2 TO 1", cx, cy, R * 0.62, math.pi / 2, font(int(H * 0.045)), PRINT + (255,))
+    for k in range(7):
+        a = math.radians(35 + 110 * k / 6)
+        x, y = cx + math.cos(a) * R * 0.82, cy + math.sin(a) * R * 0.82
+        rr = H * 0.055
+        d.ellipse([x - rr, y - rr, x + rr, y + rr], outline=PRINT, width=6)
+        d.ellipse([x - rr * 0.78, y - rr * 0.78, x + rr * 0.78, y + rr * 0.78], outline=(236, 236, 226), width=3)
+    crest(d, cx, H * 0.16, H * 0.07, PRINT, 5)
+    return down(img, (w, h)).convert("RGB")
+
+
+def felt_roulette(w=2048, h=1024):
+    """Roulette's layout (the felt beside the wheel): 0 and 00, the numbers in three rows of twelve
+    on red and black, the columns' 2 to 1, the dozens, and the even-money bets under them; the
+    players stand along the foot (the texture's bottom)."""
+    s = 2
+    img = felt(w * s, h * s, FELT_GREEN, seed=37)
+    d = ImageDraw.Draw(img)
+    W, H = w * s, h * s
+    reds = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
+    x0, x1 = W * 0.13, W * 0.86
+    y0, y1 = H * 0.08, H * 0.58
+    cw, ch = (x1 - x0) / 12, (y1 - y0) / 3
+    lw = 6
+    fnum = font(int(ch * 0.5))
+    for n in range(1, 37):
+        c, row = (n - 1) // 3, 2 - (n - 1) % 3
+        bx, by = x0 + c * cw, y0 + row * ch
+        fill = RED if n in reds else BLACK
+        d.rectangle([bx, by, bx + cw, by + ch], outline=(236, 236, 226), width=lw)
+        d.ellipse([bx + cw * 0.18, by + ch * 0.16, bx + cw * 0.82, by + ch * 0.84], fill=fill)
+        centred(d, bx + cw / 2, by + ch / 2, str(n), fnum, (250, 248, 240))
+    # 0 and 00
+    zx = W * 0.04
+    d.polygon([(x0, y0), (x0, y0 + ch * 1.5), (zx, y0 + ch * 1.5), (zx, y0 + ch * 0.4)], outline=(236, 236, 226),
+              width=lw)
+    d.polygon([(x0, y0 + ch * 1.5), (x0, y1), (zx, y1 - ch * 0.4), (zx, y0 + ch * 1.5)], outline=(236, 236, 226),
+              width=lw)
+    centred(d, (x0 + zx) / 2, y0 + ch * 0.8, "0", fnum, (90, 230, 140))
+    centred(d, (x0 + zx) / 2, y0 + ch * 2.2, "00", fnum, (90, 230, 140))
+    # the columns
+    for row in range(3):
+        by = y0 + row * ch
+        d.rectangle([x1, by, x1 + cw, by + ch], outline=(236, 236, 226), width=lw)
+        centred(d, x1 + cw / 2, by + ch / 2, "2 to 1", font(int(ch * 0.26)), PRINT)
+    # the dozens
+    dy0, dy1 = y1, y1 + ch * 0.8
+    for k, label in enumerate(("1st 12", "2nd 12", "3rd 12")):
+        bx = x0 + k * cw * 4
+        d.rectangle([bx, dy0, bx + cw * 4, dy1], outline=(236, 236, 226), width=lw)
+        centred(d, bx + cw * 2, (dy0 + dy1) / 2, label, font(int(ch * 0.4)), PRINT)
+    # the even money
+    ey0, ey1 = dy1, dy1 + ch * 0.8
+    for k, label in enumerate(("1 to 18", "EVEN", "RED", "BLACK", "ODD", "19 to 36")):
+        bx = x0 + k * cw * 2
+        d.rectangle([bx, ey0, bx + cw * 2, ey1], outline=(236, 236, 226), width=lw)
+        mx, my = bx + cw, (ey0 + ey1) / 2
+        if label in ("RED", "BLACK"):
+            rw, rh = cw * 0.7, (ey1 - ey0) * 0.36
+            d.polygon([(mx - rw, my), (mx, my - rh), (mx + rw, my), (mx, my + rh)],
+                      fill=RED if label == "RED" else BLACK, outline=(236, 236, 226))
+        else:
+            centred(d, mx, my, label, font(int(ch * 0.34)), PRINT)
+    centred(d, W * 0.5, H * 0.93, "LARSON'S CASINO  ·  DOUBLE ZERO", font(int(H * 0.045), "italic"), PRINT)
+    return down(img, (w, h)).convert("RGB")
+
+
+def felt_craps(w=2048, h=1024):
+    """Craps: the bed's layout, the same at both ends (the pass line round them, don't pass, come, the
+    field, the place numbers, big 6 and 8) with the propositions in the middle."""
+    s = 2
+    img = felt(w * s, h * s, FELT_GREEN, seed=39)
+    d = ImageDraw.Draw(img)
+    W, H = w * s, h * s
+    white = (238, 238, 228)
+    lw = 6
+    f_big = font(int(H * 0.075))
+    f_mid = font(int(H * 0.05))
+    f_small = font(int(H * 0.034))
+
+    def end(flip):
+        # coordinates in a frame where the end is at the left: x 0..0.42 W
+        def X(x):
+            return W - x if flip else x
+
+        def box(x0, y0, x1, y1, **kw):
+            xa, xb = sorted((X(x0), X(x1)))
+            d.rectangle([xa, y0, xb, y1], outline=white, width=lw, **kw)
+
+        # the pass line: a band along the foot and up the end
+        d.line([(X(W * 0.02), H * 0.06), (X(W * 0.02), H * 0.94), (X(W * 0.40), H * 0.94)], fill=white, width=lw)
+        d.line([(X(W * 0.07), H * 0.06), (X(W * 0.07), H * 0.84), (X(W * 0.40), H * 0.84)], fill=white, width=lw)
+        centred(d, X(W * 0.23), H * 0.89, "PASS LINE", f_mid, white)
+        # don't pass bar
+        box(W * 0.07, H * 0.74, W * 0.40, H * 0.84)
+        centred(d, X(W * 0.23), H * 0.79, "DON'T PASS BAR", f_small, white)
+        # the field
+        box(W * 0.07, H * 0.52, W * 0.40, H * 0.74)
+        centred(d, X(W * 0.235), H * 0.59, "2 · 3 · 4 · 9 · 10 · 11 · 12", f_mid, PRINT)
+        centred(d, X(W * 0.235), H * 0.68, "FIELD", f_big, white)
+        # come
+        box(W * 0.07, H * 0.33, W * 0.40, H * 0.52)
+        centred(d, X(W * 0.235), H * 0.425, "COME", font(int(H * 0.12)), RED)
+        # the place numbers along the far side
+        for k, label in enumerate(("4", "5", "SIX", "8", "NINE", "10")):
+            bx0 = W * 0.07 + k * (W * 0.33 / 6)
+            box(bx0, H * 0.06, bx0 + W * 0.33 / 6, H * 0.33)
+            centred(d, X(bx0 + W * 0.33 / 12), H * 0.2, label, f_mid if len(label) > 2 else f_big, white)
+        # big 6 and 8, in the corner
+        cx, cy = X(W * 0.045), H * 0.2
+        centred(d, cx, cy, "6", f_mid, RED)
+        centred(d, cx, cy + H * 0.08, "8", f_mid, RED)
+
+    end(False)
+    end(True)
+    # the propositions in the middle
+    px0, px1, py0, py1 = W * 0.42, W * 0.58, H * 0.08, H * 0.92
+    d.rectangle([px0, py0, px1, py1], outline=PRINT, width=lw)
+    centred(d, W / 2, H * 0.14, "SEVEN 4 TO 1", f_small, RED)
+    d.line([(px0, H * 0.19), (px1, H * 0.19)], fill=PRINT, width=lw - 2)
+    pips = {2: [(0.3, 0.3), (0.7, 0.7)], 3: [(0.25, 0.25), (0.5, 0.5), (0.75, 0.75)],
+            4: [(0.3, 0.3), (0.7, 0.3), (0.3, 0.7), (0.7, 0.7)],
+            5: [(0.25, 0.25), (0.75, 0.25), (0.5, 0.5), (0.25, 0.75), (0.75, 0.75)]}
+
+    def die(x, y, sz, n):
+        d.rounded_rectangle([x, y, x + sz, y + sz], radius=sz * 0.18, fill=(245, 240, 230), outline=(30, 30, 30))
+        for px, py in pips[n]:
+            rr = sz * 0.09
+            d.ellipse([x + px * sz - rr, y + py * sz - rr, x + px * sz + rr, y + py * sz + rr], fill=(200, 20, 30))
+
+    sz = H * 0.07
+    for k, n in enumerate((3, 5, 2, 4)):
+        col, row = k % 2, k // 2
+        bx = px0 + (0.08 + col * 0.46) * (px1 - px0)
+        by = H * 0.22 + row * H * 0.17
+        die(bx, by, sz, n)
+        die(bx + sz * 1.1, by, sz, n)
+        centred(d, bx + sz * 1.05, by + sz * 1.45, "9 TO 1" if n in (3, 5) else "7 TO 1", f_small, PRINT)
+    d.line([(px0, H * 0.57), (px1, H * 0.57)], fill=PRINT, width=lw - 2)
+    centred(d, W / 2, H * 0.62, "ANY CRAPS 7 TO 1", f_small, RED)
+    for k, label in enumerate(("2", "3", "11", "12")):
+        cx = px0 + (0.15 + 0.233 * k) * (px1 - px0)
+        rr = H * 0.04
+        d.ellipse([cx - rr, H * 0.72 - rr, cx + rr, H * 0.72 + rr], outline=white, width=4)
+        centred(d, cx, H * 0.72, label, f_small, white)
+    for k, (label, col) in enumerate((("C", white), ("E", RED))):
+        cx = px0 + (0.3 + 0.4 * k) * (px1 - px0)
+        rr = H * 0.045
+        d.ellipse([cx - rr, H * 0.84 - rr, cx + rr, H * 0.84 + rr], outline=PRINT, width=4)
+        centred(d, cx, H * 0.84, label, f_mid, col)
+    return down(img, (w, h)).convert("RGB")
+
+
+def felt_wheel(w=1024, h=512):
+    """The big wheel's betting layout: a box for each sign on the wheel, a banknote in it, and what
+    it pays."""
+    s = 2
+    img = felt(w * s, h * s, FELT_GREEN, seed=41)
+    d = ImageDraw.Draw(img)
+    W, H = w * s, h * s
+    signs = [("$1", "1 TO 1", (232, 222, 170)), ("$2", "2 TO 1", (170, 206, 236)), ("$5", "5 TO 1", (240, 170, 190)),
+             ("$10", "10 TO 1", (176, 230, 170)), ("$20", "20 TO 1", (206, 180, 240)),
+             ("★", "45 TO 1", (30, 26, 24)), ("LC", "45 TO 1", GOLD)]
+    bw = W * 0.86 / len(signs)
+    x0 = W * 0.07
+    for k, (sign, pays, colour) in enumerate(signs):
+        bx = x0 + k * bw
+        d.rectangle([bx, H * 0.2, bx + bw, H * 0.8], outline=PRINT, width=6)
+        d.rounded_rectangle([bx + bw * 0.12, H * 0.3, bx + bw * 0.88, H * 0.58], radius=12, fill=colour,
+                            outline=(250, 248, 240), width=3)
+        f = font(int(H * 0.13)) if sign != "★" else ImageFont.truetype(os.path.join(FONTS, "LiberationSerif-Bold.ttf"), int(H * 0.15))
+        centred(d, bx + bw / 2, H * 0.44, sign if sign != "★" else "JOKER",
+                f if sign != "★" else font(int(H * 0.07)), GOLD_LIGHT if sign in ("★", "LC") else (40, 40, 40))
+        centred(d, bx + bw / 2, H * 0.69, pays, font(int(H * 0.06)), PRINT)
+    centred(d, W / 2, H * 0.1, "THE BIG SIX", font(int(H * 0.09)), PRINT)
+    centred(d, W / 2, H * 0.9, "LARSON'S CASINO", font(int(H * 0.06), "italic"), PRINT)
+    return down(img, (w, h)).convert("RGB")
+
+
+# ------------------------------------------------------------------ the wheels
+
+ROULETTE_ORDER = [0, 28, 9, 26, 30, 11, 7, 20, 32, 17, 5, 22, 34, 15, 3, 24, 36, 13, 1, -1, 27, 10, 25, 29, 12, 8,
+                  19, 31, 18, 6, 21, 33, 16, 4, 23, 35, 14, 2]       # (-1: 00)
+ROULETTE_REDS = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
+
+
+def roulette_wheel(n=1024):
+    """The roulette wheel's turning part seen from above, round the texture's middle (out to its edge:
+    the wheel's radius): wood round the turret, gold diamonds, the pockets, the numbers on red, black
+    and green, and a gold rim."""
+    s = 2
+    N = n * s
+    img = Image.new("RGB", (N, N), (60, 26, 14))
+    wood_img = to_image(wood_field(N, N, 51, dark=(80, 30, 14), light=(150, 74, 34), rings=30))
+    img.paste(wood_img)
+    d = ImageDraw.Draw(img)
+    c = N / 2
+    R = N / 2
+    k = len(ROULETTE_ORDER)
+
+    def wedge(r0, r1, a0, a1, fill):
+        pts = [(c + r0 * math.cos(a), c + r0 * math.sin(a)) for a in np.linspace(a0, a1, 6)]
+        pts += [(c + r1 * math.cos(a), c + r1 * math.sin(a)) for a in np.linspace(a1, a0, 6)]
+        d.polygon(pts, fill=fill)
+
+    def colour(num):
+        return (0, 120, 60) if num in (0, -1) else (RED if num in ROULETTE_REDS else BLACK)
+
+    step = 2 * math.pi / k
+    for i, num in enumerate(ROULETTE_ORDER):
+        a0, a1 = i * step - step / 2, i * step + step / 2
+        wedge(R * 0.80, R * 0.94, a0, a1, colour(num))           # the numbers' ring
+        wedge(R * 0.64, R * 0.80, a0, a1, tuple(int(v * 0.6) for v in colour(num)))     # the pockets
+    for i in range(k):
+        a = i * step - step / 2
+        d.line([(c + R * 0.64 * math.cos(a), c + R * 0.64 * math.sin(a)),
+                (c + R * 0.94 * math.cos(a), c + R * 0.94 * math.sin(a))], fill=GOLD_LIGHT, width=5)
+    for rr, wdt in ((R * 0.64, 8), (R * 0.80, 6), (R * 0.94, 10)):
+        d.ellipse([c - rr, c - rr, c + rr, c + rr], outline=GOLD, width=wdt)
+    d.ellipse([c - R * 0.995, c - R * 0.995, c + R * 0.995, c + R * 0.995], outline=GOLD_DARK, width=int(R * 0.05))
+    # the numbers, upright toward the rim
+    fnum = font(int(R * 0.085))
+    for i, num in enumerate(ROULETTE_ORDER):
+        a = i * step
+        label = "00" if num == -1 else str(num)
+        size = int(R * 0.2)
+        tile = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        centred(ImageDraw.Draw(tile), size / 2, size / 2, label, fnum, (250, 248, 240))
+        tile = tile.rotate(-math.degrees(a) - 90, resample=Image.BICUBIC)
+        x, y = c + R * 0.87 * math.cos(a), c + R * 0.87 * math.sin(a)
+        img.paste(tile, (int(x - size / 2), int(y - size / 2)), tile)
+    # gold diamonds on the wood inside, and spokes
+    for i in range(8):
+        a = i * math.pi / 4
+        x, y = c + R * 0.5 * math.cos(a), c + R * 0.5 * math.sin(a)
+        dl, dw = R * 0.07, R * 0.03
+        ca, sa = math.cos(a), math.sin(a)
+        d.polygon([(x + ca * dl, y + sa * dl), (x - sa * dw, y + ca * dw), (x - ca * dl, y - sa * dl),
+                   (x + sa * dw, y - ca * dw)], fill=GOLD)
+    for i in range(4):
+        a = i * math.pi / 2 + math.pi / 4
+        d.line([(c + R * 0.16 * math.cos(a), c + R * 0.16 * math.sin(a)),
+                (c + R * 0.6 * math.cos(a), c + R * 0.6 * math.sin(a))], fill=GOLD_DARK, width=10)
+    d.ellipse([c - R * 0.16, c - R * 0.16, c + R * 0.16, c + R * 0.16], fill=GOLD, outline=GOLD_DARK, width=8)
+    return down(img, (n, n))
+
+
+BIG_SIX = ["LC", "$1", "$2", "$1", "$5", "$1", "$2", "$1", "$10", "$1", "$2", "$1", "$5", "$1", "$20", "$1", "$2",
+           "$1", "$5", "$2", "$1", "$10", "$1", "$2", "$1", "$2", "$5", "★", "$1", "$2", "$1", "$5", "$1", "$2",
+           "$1", "$10", "$1", "$2", "$1", "$5", "$1", "$2", "$20", "$1", "$2", "$1", "$5", "$1", "$10", "$1", "$2",
+           "$1", "$2", "$1"]
+assert len(BIG_SIX) == 54
+
+
+def big_six(n=2048):
+    """The big wheel's face, round the texture's middle (to its edge: the wheel's radius): fifty-four
+    wedges, each a banknote's colour with what it is ($1, $2, $5, $10, $20, the joker's star and the
+    casino's crest), gold lines between, a gold sunburst in the hub."""
+    s = 1
+    N = n * s
+    img = Image.new("RGB", (N, N), GOLD_DARK)
+    d = ImageDraw.Draw(img)
+    c = R = N / 2
+    colours = {"$1": (236, 226, 176), "$2": (176, 210, 238), "$5": (240, 176, 196), "$10": (180, 232, 176),
+               "$20": (210, 186, 242), "★": (24, 22, 26), "LC": (226, 180, 80)}
+    k = len(BIG_SIX)
+    step = 2 * math.pi / k
+    for i, sign in enumerate(BIG_SIX):
+        a0, a1 = i * step - step / 2, i * step + step / 2
+        pts = [(c + R * 0.2 * math.cos(a), c + R * 0.2 * math.sin(a)) for a in np.linspace(a0, a1, 4)]
+        pts += [(c + R * 0.95 * math.cos(a), c + R * 0.95 * math.sin(a)) for a in np.linspace(a1, a0, 8)]
+        d.polygon(pts, fill=colours[sign])
+    for i in range(k):
+        a = i * step - step / 2
+        d.line([(c + R * 0.2 * math.cos(a), c + R * 0.2 * math.sin(a)),
+                (c + R * 0.95 * math.cos(a), c + R * 0.95 * math.sin(a))], fill=GOLD, width=6)
+    d.ellipse([c - R * 0.95, c - R * 0.95, c + R * 0.95, c + R * 0.95], outline=GOLD, width=14)
+    for i, sign in enumerate(BIG_SIX):
+        a = i * step
+        size = int(R * 0.6)
+        tile = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        td = ImageDraw.Draw(tile)
+        dark = (40, 40, 40)
+        if sign == "★":
+            # the joker: a gold star
+            sx, sy, sr = size / 2, size / 2, size * 0.13
+            pts = [(sx + (sr if j % 2 == 0 else sr * 0.42) * math.cos(-math.pi / 2 + j * math.pi / 5),
+                    sy + (sr if j % 2 == 0 else sr * 0.42) * math.sin(-math.pi / 2 + j * math.pi / 5)) for j in range(10)]
+            td.polygon(pts, fill=GOLD_LIGHT)
+        else:
+            # the value (or the crest's LC) written along the wedge, reading from the hub out: the
+            # wedges are too narrow for it across
+            ink = (90, 20, 30) if sign == "LC" else dark
+            centred(td, size / 2, size / 2, sign, font(int(R * 0.075)), ink)
+            # a banknote's frame round it
+            tw = text_size(td, sign, font(int(R * 0.075)))[0]
+            td.rounded_rectangle([size / 2 - tw / 2 - R * 0.025, size / 2 - R * 0.032,
+                                  size / 2 + tw / 2 + R * 0.025, size / 2 + R * 0.032], radius=6,
+                                 outline=ink, width=3)
+        tile = tile.rotate(-math.degrees(a), resample=Image.BICUBIC)
+        x, y = c + R * 0.62 * math.cos(a), c + R * 0.62 * math.sin(a)
+        img.paste(tile, (int(x - size / 2), int(y - size / 2)), tile)
+    # the hub: a sunburst
+    for i in range(24):
+        a0 = i * math.pi / 12
+        fill = GOLD_LIGHT if i % 2 == 0 else GOLD
+        d.polygon([(c, c), (c + R * 0.2 * math.cos(a0), c + R * 0.2 * math.sin(a0)),
+                   (c + R * 0.2 * math.cos(a0 + math.pi / 12), c + R * 0.2 * math.sin(a0 + math.pi / 12))], fill=fill)
+    d.ellipse([c - R * 0.07, c - R * 0.07, c + R * 0.07, c + R * 0.07], fill=(110, 16, 30), outline=GOLD_LIGHT, width=8)
+    d.ellipse([c - R * 0.2, c - R * 0.2, c + R * 0.2, c + R * 0.2], outline=GOLD_DARK, width=10)
+    return img
+
+
+# ------------------------------------------------------------------ slot machines
+
+SLOT_THEMES = [
+    # (name on the topper, its colours top and bottom, the reels' symbols)
+    ("777", (190, 16, 26), (90, 6, 14), ["seven", "bar", "cherry", "seven", "bell"]),
+    ("JACKPOT", (210, 140, 20), (110, 50, 8), ["bell", "seven", "bar", "lemon", "cherry"]),
+    ("DIAMONDS", (30, 80, 190), (10, 24, 80), ["diamond", "seven", "diamond", "bar", "star"]),
+    ("LUCKY STARS", (120, 30, 170), (44, 8, 80), ["star", "cherry", "seven", "star", "bell"]),
+    ("GOLD RUSH", (20, 120, 70), (6, 50, 30), ["bar", "bell", "seven", "cherry", "diamond"]),
+]
+
+
+def symbol(d, kind, cx, cy, r):
+    """A reel's picture centred at (cx, cy), about r across its half."""
+    if kind == "cherry":
+        d.line([(cx - r * 0.35, cy + r * 0.2), (cx + r * 0.1, cy - r * 0.75)], fill=(30, 120, 40), width=max(2, int(r * 0.1)))
+        d.line([(cx + r * 0.4, cy + r * 0.25), (cx + r * 0.1, cy - r * 0.75)], fill=(30, 120, 40), width=max(2, int(r * 0.1)))
+        d.ellipse([cx + r * 0.05, cy - r * 0.95, cx + r * 0.55, cy - r * 0.65], fill=(40, 150, 50))
+        for ox in (-0.35, 0.4):
+            d.ellipse([cx + (ox - 0.38) * r, cy - 0.1 * r, cx + (ox + 0.38) * r, cy + 0.66 * r], fill=(210, 20, 30),
+                      outline=(120, 0, 10), width=2)
+            d.ellipse([cx + (ox - 0.2) * r, cy + 0.02 * r, cx + (ox - 0.05) * r, cy + 0.18 * r], fill=(255, 160, 160))
+    elif kind == "bar":
+        d.rounded_rectangle([cx - r * 0.9, cy - r * 0.38, cx + r * 0.9, cy + r * 0.38], radius=r * 0.12,
+                            fill=(20, 20, 24), outline=GOLD, width=max(2, int(r * 0.08)))
+        centred(d, cx, cy, "BAR", font(max(8, int(r * 0.55))), (250, 248, 240))
+    elif kind == "seven":
+        f = font(max(10, int(r * 1.9)))
+        centred(d, cx, cy, "7", f, (220, 20, 30), stroke=max(2, int(r * 0.08)), stroke_fill=GOLD)
+    elif kind == "bell":
+        d.pieslice([cx - r * 0.7, cy - r * 0.85, cx + r * 0.7, cy + r * 0.5], 180, 360, fill=(240, 190, 40),
+                   outline=(150, 100, 10), width=2)
+        d.polygon([(cx - r * 0.7, cy - r * 0.18), (cx + r * 0.7, cy - r * 0.18), (cx + r * 0.9, cy + r * 0.5),
+                   (cx - r * 0.9, cy + r * 0.5)], fill=(240, 190, 40), outline=(150, 100, 10))
+        d.ellipse([cx - r * 0.18, cy + r * 0.45, cx + r * 0.18, cy + r * 0.8], fill=(150, 100, 10))
+    elif kind == "diamond":
+        pts = [(cx, cy - r * 0.85), (cx + r * 0.8, cy - r * 0.15), (cx, cy + r * 0.9), (cx - r * 0.8, cy - r * 0.15)]
+        d.polygon(pts, fill=(80, 170, 255), outline=(20, 60, 160))
+        d.line([(cx - r * 0.8, cy - r * 0.15), (cx + r * 0.8, cy - r * 0.15)], fill=(200, 236, 255), width=2)
+        d.polygon([(cx, cy - r * 0.85), (cx + r * 0.3, cy - r * 0.15), (cx, cy + r * 0.9), (cx - r * 0.3, cy - r * 0.15)],
+                  fill=(150, 210, 255))
+    elif kind == "lemon":
+        d.ellipse([cx - r * 0.8, cy - r * 0.55, cx + r * 0.8, cy + r * 0.55], fill=(250, 220, 40), outline=(170, 140, 0),
+                  width=2)
+    elif kind == "star":
+        pts = [(cx + (r if j % 2 == 0 else r * 0.42) * math.cos(-math.pi / 2 + j * math.pi / 5),
+                cy + (r if j % 2 == 0 else r * 0.42) * math.sin(-math.pi / 2 + j * math.pi / 5)) for j in range(10)]
+        d.polygon(pts, fill=(255, 210, 40), outline=(170, 110, 0))
+
+
+def slot_art(k, w=512, h=1024):
+    """A slot machine's lit art, one theme (SLOT_THEMES[k]), from the top: its topper (a quarter of
+    the height), the window onto its three reels, the belly glass with what pays, and the cabinet's
+    face below."""
+    name, top, bottom, reels = SLOT_THEMES[k]
+    s = 2
+    W, H = w * s, h * s
+    img = Image.new("RGB", (W, H), (10, 10, 12))
+    d = ImageDraw.Draw(img)
+    q = H // 4
+    # the topper: a gradient in its colours, bulbs round its edge, its name
+    grad = np.linspace(0, 1, q)[:, None]
+    band_ = (np.array(top, float)[None, None, :] * (1 - grad[..., None]) + np.array(bottom, float) * grad[..., None])
+    img.paste(to_image(np.repeat(band_, W, axis=1)), (0, 0))
+    d.rounded_rectangle([12, 12, W - 12, q - 12], radius=40, outline=GOLD, width=14)
+    for j in range(22):
+        x = 40 + (W - 80) * j / 21
+        for y in (34, q - 34):
+            d.ellipse([x - 9, y - 9, x + 9, y + 9], fill=(255, 244, 200))
+    size = int(q * 0.46)
+    while size > 20 and text_size(d, name, font(size))[0] > W * 0.82:
+        size -= 4
+    f = font(size)
+    glow = Image.new("RGBA", (W, q), (0, 0, 0, 0))
+    centred(ImageDraw.Draw(glow), W / 2, q / 2, name, f, (255, 230, 150, 255), stroke=10, stroke_fill=(255, 200, 80, 255))
+    glow = glow.filter(ImageFilter.GaussianBlur(14))
+    img.paste(glow, (0, 0), glow)
+    centred(d, W / 2, q / 2, name, f, (255, 250, 236), stroke=6, stroke_fill=GOLD_DARK)
+    # the reels' window
+    y0 = q
+    d.rectangle([0, y0, W, y0 + q], fill=(16, 14, 18))
+    rx0, rw, gap = W * 0.06, W * 0.28, W * 0.02
+    for j in range(3):
+        x0 = rx0 + j * (rw + gap)
+        shade = np.abs(np.linspace(-1, 1, q - 40))[:, None] ** 2
+        reel = np.array((250, 246, 236), float)[None, None, :] * (1 - 0.55 * shade[..., None])
+        img.paste(to_image(np.repeat(reel, int(rw), axis=1)), (int(x0), y0 + 20))
+        for row, off in enumerate((-1, 0, 1)):
+            kind = reels[(j * 2 + row) % len(reels)] if off else reels[j % len(reels)]
+            cy = y0 + q / 2 + off * (q - 40) * 0.36
+            symbol(d, kind, x0 + rw / 2, cy, rw * 0.3)
+        d.rectangle([x0, y0 + 20, x0 + rw, y0 + q - 20], outline=(150, 150, 160), width=6)
+    d.line([(W * 0.03, y0 + q / 2), (W * 0.97, y0 + q / 2)], fill=(230, 30, 40), width=8)
+    # the belly glass: what pays
+    y0 = 2 * q
+    grad = np.linspace(0, 1, q)[:, None]
+    band_ = (np.array(bottom, float)[None, None, :] * (1 - grad[..., None]) + np.array(top, float) * 0.6 * grad[..., None])
+    img.paste(to_image(np.repeat(band_, W, axis=1)), (0, y0))
+    d.rounded_rectangle([16, y0 + 16, W - 16, y0 + q - 16], radius=24, outline=GOLD, width=8)
+    pays = [(reels[0], "1000"), (reels[1], "250"), (reels[2], "100"), (reels[3], "50")]
+    for j, (kind, amount) in enumerate(pays):
+        cy = y0 + q * (0.17 + 0.22 * j)
+        for t in range(3):
+            symbol(d, kind, W * (0.14 + 0.13 * t), cy, q * 0.07)
+        centred(d, W * 0.72, cy, amount, font(int(q * 0.12)), GOLD_LIGHT)
+    # the cabinet's face: its colour, gold lines, the casino's crest
+    y0 = 3 * q
+    d.rectangle([0, y0, W, H], fill=tuple(int(v * 0.55) for v in bottom))
+    d.rectangle([20, y0 + 20, W - 20, H - 20], outline=GOLD, width=8)
+    crest(d, W / 2, y0 + q / 2, q * 0.25, GOLD, 8)
+    return down(img, (w, h))
+
+
+# ------------------------------------------------------------------ cards and chips
+
+SUITS = {"S": BLACK, "C": BLACK, "H": RED, "D": RED}
+CARDS = ["AS", "KH", "QC", "JD", "10S", "9H", "8C", "7D", "AH", "KS", "QD", "JC", "10H", "5S", "3D", "BACK"]
+
+
+def suit(d, kind, cx, cy, r, fill):
+    if kind == "H":
+        d.ellipse([cx - r, cy - r * 0.7, cx, cy + r * 0.25], fill=fill)
+        d.ellipse([cx, cy - r * 0.7, cx + r, cy + r * 0.25], fill=fill)
+        d.polygon([(cx - r * 0.98, cy - r * 0.1), (cx + r * 0.98, cy - r * 0.1), (cx, cy + r * 1.0)], fill=fill)
+    elif kind == "D":
+        d.polygon([(cx, cy - r), (cx + r * 0.75, cy), (cx, cy + r), (cx - r * 0.75, cy)], fill=fill)
+    elif kind == "S":
+        d.ellipse([cx - r, cy - r * 0.2, cx, cy + r * 0.75], fill=fill)
+        d.ellipse([cx, cy - r * 0.2, cx + r, cy + r * 0.75], fill=fill)
+        d.polygon([(cx - r * 0.98, cy + r * 0.22), (cx + r * 0.98, cy + r * 0.22), (cx, cy - r * 1.0)], fill=fill)
+        d.polygon([(cx, cy + r * 0.2), (cx + r * 0.35, cy + r * 1.05), (cx - r * 0.35, cy + r * 1.05)], fill=fill)
+    else:
+        for ox, oy in ((0, -0.45), (-0.48, 0.15), (0.48, 0.15)):
+            d.ellipse([cx + (ox - 0.42) * r, cy + (oy - 0.42) * r, cx + (ox + 0.42) * r, cy + (oy + 0.42) * r], fill=fill)
+        d.polygon([(cx, cy), (cx + r * 0.35, cy + r * 1.05), (cx - r * 0.35, cy + r * 1.05)], fill=fill)
+
+
+def cards(w=1024, h=512):
+    """Playing cards, eight to a row in two rows (each a 128 x 256 cell, the card in its top 180):
+    faces, and the casino's red back last."""
+    s = 2
+    img = Image.new("RGB", (w * s, h * s), (240, 236, 226))
+    d = ImageDraw.Draw(img)
+    cw, chh = 128 * s, 256 * s
+    for i, card in enumerate(CARDS):
+        x0, y0 = (i % 8) * cw, (i // 8) * chh
+        x1, y1 = x0 + cw, y0 + 180 * s
+        if card == "BACK":
+            bw, bh = x1 - x0, y1 - y0
+            back = Image.new("RGB", (bw, bh), (150, 14, 30))
+            bd = ImageDraw.Draw(back)
+            for k in range(-24, 24):
+                bd.line([(k * 16, 0), (k * 16 + bh, bh)], fill=(180, 40, 50), width=3)
+                bd.line([(k * 16, 0), (k * 16 - bh, bh)], fill=(180, 40, 50), width=3)
+            bd.rounded_rectangle([0, 0, bw - 1, bh - 1], radius=10, outline=GOLD, width=6)
+            crest(bd, bw / 2, bh / 2, 36, GOLD, 4)
+            d.rounded_rectangle([x0 + 2, y0 + 2, x1 - 2, y1 - 2], radius=14, fill=(250, 248, 240))
+            inner = Image.new("L", (bw - 20, bh - 20), 0)
+            ImageDraw.Draw(inner).rounded_rectangle([0, 0, bw - 21, bh - 21], radius=10, fill=255)
+            img.paste(back.crop((10, 10, bw - 10, bh - 10)), (x0 + 10, y0 + 10), inner)
+            d.rounded_rectangle([x0 + 10, y0 + 10, x1 - 10, y1 - 10], radius=10, outline=GOLD, width=6)
+            continue
+        rank, st = card[:-1], card[-1]
+        colour = SUITS[st]
+        d.rounded_rectangle([x0 + 2, y0 + 2, x1 - 2, y1 - 2], radius=14, fill=(252, 250, 244), outline=(180, 176, 170),
+                            width=2)
+        f = font(44)
+        d.text((x0 + 12, y0 + 6), rank, font=f, fill=colour)
+        suit(d, st, x0 + 28, y0 + 72, 14, colour)
+        if rank in ("K", "Q", "J"):
+            d.rectangle([x0 + 40, y0 + 70, x1 - 40, y1 - 50], outline=colour, width=4)
+            d.rectangle([x0 + 46, y0 + 76, x1 - 46, y1 - 56], fill=(250, 226, 160))
+            centred(d, (x0 + x1) / 2, (y0 + y1) / 2 - 18, rank, font(84), colour)
+            suit(d, st, (x0 + x1) / 2, (y0 + y1) / 2 + 52, 20, colour)
+        elif rank == "A":
+            suit(d, st, (x0 + x1) / 2, (y0 + y1) / 2 + 10, 48, colour)
+        else:
+            n = int(rank)
+            cols = 2 if n > 3 else 1
+            rows = math.ceil(n / cols)
+            for k in range(n):
+                c, r = (k % cols, k // cols) if cols == 2 else (0, k)
+                px = (x0 + x1) / 2 + (c - (cols - 1) / 2) * 48
+                py = y0 + 90 + (r + 0.5) * (y1 - y0 - 130) / rows
+                suit(d, st, px, py, 15, colour)
+    return down(img, (w, h))
+
+
+CHIPS = [("1", (240, 238, 232), (30, 60, 160)), ("5", (200, 24, 32), (250, 248, 240)),
+         ("25", (24, 130, 60), (250, 248, 240)), ("100", (22, 22, 24), (250, 248, 240)),
+         ("500", (110, 40, 160), (250, 248, 240)), ("1K", (230, 180, 40), (110, 16, 30))]
+
+
+def chips(w=1024, h=256):
+    """Casino chips, six of them (1, 5, 25, 100, 500, 1K): a top in each cell of the first row (128
+    across), the edge's stripes under it in the second."""
+    s = 2
+    img = Image.new("RGB", (w * s, h * s), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cs = 128 * s
+    for i, (value, body, spot) in enumerate(CHIPS):
+        x0 = i * cs
+        cx, cy, r = x0 + cs / 2, cs / 2, cs / 2 - 2
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=body)
+        for k in range(8):
+            a0 = k * 45 - 8
+            d.pieslice([cx - r, cy - r, cx + r, cy + r], a0, a0 + 16, fill=spot)
+        d.ellipse([cx - r * 0.72, cy - r * 0.72, cx + r * 0.72, cy + r * 0.72], fill=body, outline=spot, width=6)
+        d.ellipse([cx - r * 0.6, cy - r * 0.6, cx + r * 0.6, cy + r * 0.6], outline=GOLD, width=4)
+        centred(d, cx, cy, value, font(int(r * (0.62 if len(value) < 3 else 0.48))), spot)
+        # the edge: the body's colour, the spots as stripes
+        y0 = cs
+        d.rectangle([x0, y0, x0 + cs, y0 + cs], fill=body)
+        for k in range(8):
+            sx = x0 + (k + 0.5) * cs / 8
+            d.rectangle([sx - cs / 40, y0, sx + cs / 40, y0 + cs], fill=spot)
+    return down(img, (w, h))
+
+
+# ------------------------------------------------------------------ all of them
+
+def write_all(out_dir=OUT):
+    made = {
+        "casino_carpet.png": carpet(),
+        "casino_carpet_blue.png": carpet(base=(20, 34, 86), ground=(10, 18, 50), accent=(150, 26, 40),
+                                         accent_dark=(90, 10, 22), seed=4),
+        "casino_marble.jpg": marble(),
+        "casino_marble_floor.jpg": marble_floor(),
+        "casino_medallion.jpg": medallion_floor(),
+        "casino_damask.jpg": damask(),
+        "casino_wood.jpg": wood(),
+        "casino_wainscot.jpg": wainscot(),
+        "casino_planks.jpg": planks(),
+        "casino_coffer.jpg": coffer(),
+        "casino_fresco.jpg": fresco(),
+        "casino_velvet.png": velvet(),
+        "casino_painting_sunset.jpg": painting("sunset"),
+        "casino_painting_harbour.jpg": painting("harbour", seed=19),
+        "felt_poker.jpg": felt_poker(),
+        "felt_blackjack.jpg": felt_blackjack(),
+        "felt_roulette.jpg": felt_roulette(),
+        "felt_craps.jpg": felt_craps(),
+        "felt_wheel.jpg": felt_wheel(),
+        "roulette_wheel.png": roulette_wheel(),
+        "big_six_wheel.png": big_six(),
+        "casino_cards.png": cards(),
+        "casino_chips.png": chips(),
+    }
+    for k in range(len(SLOT_THEMES)):
+        made[f"slot_art_{k}.png"] = slot_art(k)
+    paths = {}
+    for name, img in made.items():
+        paths[name] = save(img, name, out_dir)
+    return paths
+
+
+if __name__ == "__main__":
+    out = sys.argv[1] if len(sys.argv) > 1 else OUT
+    for name, path in write_all(out).items():
+        print("[casino art]", path)
