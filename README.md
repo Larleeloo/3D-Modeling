@@ -1822,7 +1822,7 @@ python items/item_spin_sprites.py draw /tmp/spin_cache /path/to/Larsons-Game/ass
 The 3D models of [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game)
 (Larson's Arcade, a multiplayer lobby in a retro arcade): two characters to
 play, a wardrobe for them, the arcade, the rooms and the pets of its prize
-counter. Every file is made by a script, run
+counter, and the casino behind the arcade's doorway. Every file is made by a script, run
 in Blender 5.2 (or with Blender as a Python module), and lands in
 `multiplayer_lobby/export/` as a `.glb` for the game - copied into the game's
 `assets/models/` - and a `.blend` to open and change.
@@ -1836,6 +1836,8 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 | `arcade_room.py` | `arcade_room.glb` / `.blend` and `arcade_cabinet.glb` / `.blend`, and the rooms the prize counter unlocks, `arcade_theme_office.glb`, `arcade_theme_medieval.glb` and `arcade_theme_beach.glb` |
 | `arcade_art.py` | the arcade's textures in `textures/` (`arcade_room.py` runs it) |
 | `arcade_theme_art.py` | the prize counter's rooms' textures in `textures/` (`arcade_room.py` runs it) |
+| `casino_room.py` | `casino_room.glb` / `.blend`: the casino, its tables, slot machines, wheels, cage, bar and stage |
+| `casino_art.py` | the casino's textures in `textures/` (`casino_room.py` runs it): the felts, the wheels, the slot machines' art, carpet, marble, damask, wood, the dome's sky, the paintings |
 | `lobby_pets.py` | the pets, in `export/pets/`: `pet_<kind>_<n>.glb` / `.blend`, one a breed, colour or pattern (55 in all) - the shapes, coats, rig and clips every pet is made with |
 | `pets_species.py` | each pet's breeds and colours (in the game's order: the n-th is `pet_<kind>_<n>`) and what makes each one itself |
 | `pets_quadruped.py` | the four-legged body plan: the puppies, the kittens, the tiger and the stegosaurs |
@@ -1845,6 +1847,7 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 ```bash
 python multiplayer_lobby/lobby_characters.py [feminine|masculine|both] [out_dir] [--fast]   # about 1.5 minutes a body
 python multiplayer_lobby/arcade_room.py [out_dir] [--new-art]                               # a few seconds
+python multiplayer_lobby/casino_room.py [out_dir]                                           # about a minute
 python multiplayer_lobby/lobby_pets.py <puppy|kitten|lizard|snail|tiger|narwhal|stegosaurus|alien ...|all> [only=0,3] [out=dir] [quick]
 cp multiplayer_lobby/export/*.glb /path/to/Larsons-Multiplayer-Game/assets/models/
 cp multiplayer_lobby/export/pets/*.glb /path/to/Larsons-Multiplayer-Game/assets/models/pets/
@@ -1894,6 +1897,16 @@ empty's cube as scaled); `SPAWN_*`, where a player appears (`yaw` in
 degrees); `CABINET_*`, where a cabinet stands; `USE_*`, something to walk up
 to and use, with its `kind`, `label`, `radius` and `facing`.
 
+By the prize counter stands **the casino's doorway**: a free-standing door frame
+of mahogany between marble pilasters, gilt, with CASINO in lights on a marquee
+over it (on both faces). Its posts and head are `COL_*` boxes and its opening
+(1.7 m wide, 2.7 high) is empty; the empty `PORTAL_casino`, at the middle of its
+sill, tells the game it is a doorway: `to` (`casino`), `yaw` (the way its front
+faces, degrees: 0, +z, into the room), `width` and `height`. The game draws the
+casino in the opening, from in front only, and walking through it from in front
+comes out of the casino's entrance. It has no lamp of its own (the game lights
+32 at once, and the castle room needs the rest).
+
 **The cabinet** is one model, drawn wherever the room marks one: 1,376
 triangles in 8 parts. Its look is two textures:
 
@@ -1906,6 +1919,42 @@ and named on a 10 cm grid: paint over it (or over the art) and save it as
 `arcade_cabinet_art.png`, then run `arcade_room.py` again. Art that is there
 is kept; `--new-art` makes the placeholder art again (a synthwave side, a lit
 marquee, an attract screen saying COMING SOON).
+
+### The casino
+
+`casino_room.py` makes **the casino**: a hall 34 x 27.8 metres and 6 high, in
+its own coordinates (metres, y up, its entrance in the middle of the front wall,
+toward +z), about 90,000 triangles. Red damask walls over mahogany wainscot,
+marble columns, paintings in gilt frames and sconces; a coffered ceiling with a
+painted sky in its dome and crystal chandeliers; a red carpet from the entrance
+between velvet ropes to the marble plaza under the dome. To either side, the
+slot machines, four banks of eight (five themes of art, lit toppers, stools);
+on the left two craps tables and the lounge bar along the wall (its back bar of
+bottles under a gilt mirror); on the right two roulette tables (their wheels at
+the players' left, the layout reading the right way round from the stools) and
+a grand piano with its lid up on a little stage with velvet drapes; in the back
+corners the poker room's three Texas hold'em tables and four blackjack tables;
+on the back wall the cashier's cage between the two big wheels (the Big Six).
+The tables have their felts (`felt_poker.jpg`, `felt_blackjack.jpg`,
+`felt_craps.jpg`, `felt_roulette.jpg`, `felt_wheel.jpg`), chips, cards and dice
+laid out; the games themselves come later, in the game.
+
+It marks what the game needs as the arcade does (`COL_*`, `USE_*`, lamps: 27,
+under the game's 32), and:
+
+* every `USE_*` is of kind `casino`: `poker_<n>`, `blackjack_<n>`, `craps_<n>`,
+  `roulette_<n>`, `slots_<nn>`, `big_six_<n>`, `cashier`, `bar_<n>`, each
+  labelled ("Texas hold'em table 2");
+* `PORTAL_arcade`, the middle of the entrance's sill: its `yaw` (180: its front
+  faces into the hall), `width` and `height` (the arcade's doorway's), and `to`
+  (`arcade`) - the other side of the arcade's `PORTAL_casino`;
+* `ENV`, the light round it, as a prize-counter room's `THEME`: `sky`, `ground`,
+  `fog`, `fog_density`, `clear`;
+* no `SPAWN_*`: everyone arrives in the arcade.
+
+Its lettering (CASHIER, LOUNGE BAR, THE BIG SIX, the felts' words) is set in
+Liberation Serif, in `fonts/` with its licence (the SIL Open Font License,
+`fonts/OFL.txt`).
 
 ### The pets
 
