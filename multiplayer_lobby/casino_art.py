@@ -1089,6 +1089,93 @@ def cards(w=1024, h=512):
     return down(img, (w, h))
 
 
+# The whole deck, for the games the casino deals (Larsons-Multiplayer-Game's casino/Cards numbers a
+# card rank * 4 + suit: ranks 2 to ace, suits spades, hearts, diamonds, clubs): a column a rank and a
+# row a suit, 128 x 180 each, and a fifth row with the casino's red back and the dealer's button.
+DECK_RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]
+DECK_SUITS = ["S", "H", "D", "C"]
+DECK_CELL = (128, 180)
+
+
+def face(d, img, x0, y0, x1, y1, card, s):
+    """One card's face (rank and suit: "10H") over the box (x0, y0)-(x1, y1), s pixels a point."""
+    rank, st = card[:-1], card[-1]
+    colour = SUITS[st]
+    d.rounded_rectangle([x0 + 2, y0 + 2, x1 - 2, y1 - 2], radius=7 * s, fill=(252, 250, 244), outline=(180, 176, 170),
+                        width=s)
+    f = font(22 * s)
+    d.text((x0 + 6 * s, y0 + 3 * s), rank, font=f, fill=colour)
+    suit(d, st, x0 + 14 * s, y0 + 36 * s, 7 * s, colour)
+    # (and upside down in the far corner, as a real card has)
+    tw = text_size(d, rank, f)[0]
+    d.text((x1 - 6 * s - tw, y1 - 29 * s), rank, font=f, fill=colour)
+    suit(d, st, x1 - 14 * s, y1 - 38 * s, 7 * s, colour)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    if rank in ("K", "Q", "J"):
+        d.rectangle([x0 + 24 * s, y0 + 30 * s, x1 - 24 * s, y1 - 30 * s], outline=colour, width=2 * s)
+        d.rectangle([x0 + 27 * s, y0 + 33 * s, x1 - 27 * s, y1 - 33 * s], fill=(250, 226, 160))
+        centred(d, cx, cy - 12 * s, rank, font(44 * s), colour)
+        suit(d, st, cx, cy + 24 * s, 11 * s, colour)
+    elif rank == "A":
+        suit(d, st, cx, cy, 26 * s, colour)
+    else:
+        n = int(rank)
+        cols = 2 if n > 3 else 1
+        rows = math.ceil(n / cols)
+        top, bottom = y0 + 34 * s, y1 - 34 * s
+        for k in range(n):
+            c, r = (k % cols, k // cols) if cols == 2 else (0, k)
+            if n in (5, 7, 9) and k == n - 1:
+                # (the odd pip in the middle - a seven's between its first two rows)
+                px, py = cx, (top + (bottom - top) / (rows - 1) if n == 7 else cy)
+            else:
+                px = cx + (c - (cols - 1) / 2) * 30 * s
+                rr = rows - (1 if n in (5, 7, 9) else 0)
+                py = top + (r + 0.5) * (bottom - top) / max(1, rr)
+            suit(d, st, px, py, 9 * s, colour)
+
+
+def back(img, x0, y0, x1, y1, s):
+    """The casino's red back over the box."""
+    bw, bh = int(x1 - x0), int(y1 - y0)
+    b = Image.new("RGB", (bw, bh), (150, 14, 30))
+    bd = ImageDraw.Draw(b)
+    for k in range(-24, 24):
+        bd.line([(k * 8 * s, 0), (k * 8 * s + bh, bh)], fill=(180, 40, 50), width=2 * s)
+        bd.line([(k * 8 * s, 0), (k * 8 * s - bh, bh)], fill=(180, 40, 50), width=2 * s)
+    bd.rounded_rectangle([0, 0, bw - 1, bh - 1], radius=5 * s, outline=GOLD, width=3 * s)
+    crest(bd, bw / 2, bh / 2, 18 * s, GOLD, 2 * s)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([x0 + 2, y0 + 2, x1 - 2, y1 - 2], radius=7 * s, fill=(250, 248, 240))
+    m = 5 * s
+    mask = Image.new("L", (bw - 2 * m, bh - 2 * m), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, bw - 2 * m - 1, bh - 2 * m - 1], radius=5 * s, fill=255)
+    img.paste(b.crop((m, m, bw - m, bh - m)), (int(x0) + m, int(y0) + m), mask)
+
+
+def button(d, cx, cy, r, s):
+    """The dealer's button: an ivory disc, DEALER round its rim."""
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(246, 242, 230), outline=(40, 36, 34), width=2 * s)
+    d.ellipse([cx - r * 0.8, cy - r * 0.8, cx + r * 0.8, cy + r * 0.8], outline=(160, 120, 50), width=2 * s)
+    centred(d, cx, cy, "D", font(int(r * 1.0)), (30, 26, 24))
+
+
+def deck():
+    """The whole deck (see DECK_RANKS): 13 x 5 cells of 128 x 180, drawn at twice the size and brought down."""
+    s = 2
+    cw, chh = DECK_CELL
+    img = Image.new("RGB", (13 * cw * s, 5 * chh * s), (24, 70, 40))
+    d = ImageDraw.Draw(img)
+    for si, st in enumerate(DECK_SUITS):
+        for ri, rank in enumerate(DECK_RANKS):
+            x0, y0 = ri * cw * s, si * chh * s
+            face(d, img, x0, y0, x0 + cw * s, y0 + chh * s, rank + st, s)
+    back(img, 0, 4 * chh * s, cw * s, 5 * chh * s, s)
+    d = ImageDraw.Draw(img)
+    button(d, cw * s * 1.5, 4.5 * chh * s, cw * s * 0.45, s)
+    return down(img, (13 * cw, 5 * chh))
+
+
 CHIPS = [("1", (240, 238, 232), (30, 60, 160)), ("5", (200, 24, 32), (250, 248, 240)),
          ("25", (24, 130, 60), (250, 248, 240)), ("100", (22, 22, 24), (250, 248, 240)),
          ("500", (110, 40, 160), (250, 248, 240)), ("1K", (230, 180, 40), (110, 16, 30))]
@@ -1148,6 +1235,7 @@ def write_all(out_dir=OUT):
         "big_six_wheel.png": big_six(),
         "casino_cards.png": cards(),
         "casino_chips.png": chips(),
+        "poker_cards.png": deck(),
     }
     for k in range(len(SLOT_THEMES)):
         made[f"slot_art_{k}.png"] = slot_art(k)
