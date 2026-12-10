@@ -412,8 +412,8 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
          [(s[0], s[1]) for s in NOSE_SHAPE_SPECS], (0.28, -0.24, 1.556), (0.00, -0.06, 1.554), 95.0, True),
         ("6. JAWLINES & CHINS (Seamless Mandible & Chin Contour Morphs)",
          [(s[0], s[1]) for s in JAW_SHAPE_SPECS], (0.14, -0.58, 1.538), (0.00, -0.02, 1.534), 85.0, True),
-        ("7. EARS (Exact 3D Pinna Morph Targets - Hair Hidden to Show Silhouette)",
-         [(s[0], s[1]) for s in EAR_SHAPE_SPECS], (0.36, -0.05, 1.563), (0.06, 0.01, 1.563), 95.0, False),
+        ("7. EARS (Exact 3D Pinna Morph Targets incl. Elven Ears - Hair Hidden to Show Silhouette)",
+         [(s[0], s[1]) for s in EAR_SHAPE_SPECS], (0.30, -0.32, 1.570), (0.045, 0.018, 1.568), 85.0, False),
     ]
 
     grid_rows = []
@@ -456,9 +456,9 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
             "EyeShape_04_WideBright", "EyeColor_05_SilverGrey", "Mouth_02_HeartCupid",
             "Brow_03_FullFeathered", "Nose_04_SlenderSculpted", "Jaw_04_ClassicSquareSoft", "Ear_04_SubtleFlared",
         ]),
-        ("Custom E: Soft Smile", "Pose_Smile", [
+        ("Custom E: Elven Smile", "Pose_Smile", [
             "EyeShape_05_SoftDownturned", "EyeColor_04_DeepEspresso", "Mouth_05_SoftPout",
-            "Brow_04_SlenderDelicate", "Nose_02_ClassicStraight", "Jaw_05_ElongatedGraceful", "Ear_05_DelicateTapered",
+            "Brow_04_SlenderDelicate", "Nose_02_ClassicStraight", "Jaw_05_ElongatedGraceful", "Ear_05_ElvenPointed",
         ]),
     ]
     anim_paths, anim_labels = [], []

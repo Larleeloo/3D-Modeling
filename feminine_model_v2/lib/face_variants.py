@@ -175,29 +175,29 @@ JAW_SHAPE_SPECS = [
 
 EAR_SHAPE_SPECS = [
     ("Ear_01_PetiteTucked", "Petite Tucked", dict(
-        scale_z=0.84, scale_y=0.86, flare_x=0.68,
-        lobe_dz=+0.0024, lobe_dy=0.0, lobe_dx=-0.0008,
-        top_dz=0.0, top_taper_dy=0.0,
+        scale_z=0.74, scale_y=0.76, flare_x=0.84, dx_rear=-0.0004,
+        lobe_dz=+0.0042, lobe_dy=+0.0012, lobe_dx=-0.0005,
+        top_dz=-0.0012, top_dx=0.0, elven_len=0.0,
     )),
-    ("Ear_02_FullSoftLobe", "Full Soft Lobe", dict(
-        scale_z=1.04, scale_y=1.06, flare_x=1.08,
-        lobe_dz=-0.0052, lobe_dy=-0.0018, lobe_dx=+0.0020,
-        top_dz=0.0, top_taper_dy=0.0,
+    ("Ear_02_FullSoftLobe", "Full Drop Lobe", dict(
+        scale_z=1.12, scale_y=1.20, flare_x=1.36, dx_rear=+0.0036,
+        lobe_dz=-0.0125, lobe_dy=-0.0038, lobe_dx=+0.0046,
+        top_dz=+0.0012, top_dx=+0.0010, elven_len=0.0,
     )),
-    ("Ear_03_SlenderHigh", "Slender High", dict(
-        scale_z=1.16, scale_y=0.86, flare_x=0.88,
-        lobe_dz=+0.0012, lobe_dy=+0.0006, lobe_dx=-0.0005,
-        top_dz=+0.0040, top_taper_dy=+0.0012,
+    ("Ear_03_SlenderHigh", "Tall Slender Oval", dict(
+        scale_z=1.28, scale_y=0.86, flare_x=1.14, dx_rear=+0.0014,
+        lobe_dz=+0.0015, lobe_dy=+0.0008, lobe_dx=0.0,
+        top_dz=+0.0082, top_dx=+0.0042, elven_len=0.0,
     )),
-    ("Ear_04_SubtleFlared", "Subtle Flared", dict(
-        scale_z=1.04, scale_y=1.06, flare_x=1.55,
-        lobe_dz=-0.0006, lobe_dy=0.0, lobe_dx=+0.0016,
-        top_dz=+0.0008, top_taper_dy=0.0,
+    ("Ear_04_SubtleFlared", "Flared Out-Turned", dict(
+        scale_z=1.08, scale_y=1.12, flare_x=1.72, dx_rear=+0.0064,
+        lobe_dz=-0.0012, lobe_dy=-0.0006, lobe_dx=+0.0024,
+        top_dz=+0.0020, top_dx=+0.0026, elven_len=0.0,
     )),
-    ("Ear_05_DelicateTapered", "Delicate Tapered", dict(
-        scale_z=1.06, scale_y=0.96, flare_x=1.04,
-        lobe_dz=+0.0030, lobe_dy=-0.0018, lobe_dx=-0.0006,
-        top_dz=+0.0044, top_taper_dy=+0.0046,
+    ("Ear_05_ElvenPointed", "Elven Pointed", dict(
+        scale_z=1.04, scale_y=0.96, flare_x=1.18, dx_rear=+0.0020,
+        lobe_dz=+0.0048, lobe_dy=-0.0014, lobe_dx=-0.0004,
+        top_dz=+0.0016, top_dx=+0.0018, elven_len=1.0,
     )),
 ]
 
@@ -826,10 +826,10 @@ def _build_jaw_variants(body_obj, feat, basis_body):
 
 
 # =====================================================================
-# 6. EXACT EAR PINNA SHAPE VARIANTS (5 ON BODY)
+# 6. EXACT EAR PINNA SHAPE VARIANTS (5 ON BODY, INCLUDING ELVEN EARS!)
 # =====================================================================
 def _build_ear_variants(body_obj, feat, basis_body):
-    """Build 5 natural 3D Ear Shape Morph Targets strictly on exact ear pinna vertices!"""
+    """Build 5 bold, clearly noticeable 3D Ear Shape Morph Targets strictly on exact ear pinna vertices!"""
     info = feat["info"]
     ear_sets = [
         (+1.0, info["ear_l_indices"], info["ear_l_socket_indices"]),
@@ -843,27 +843,75 @@ def _build_ear_variants(body_obj, feat, basis_body):
         cz = sum(basis_body[i].z for i in sock_idx) / len(sock_idx)
         ear_centroids[side] = Vector((cx, cy, cz))
 
+    # Ring weights for the 5 concentric ear rings created in build_ear_on_socket:
+    # 0=outer rear base, 1=helix rim peak, 2=scapha trough, 3=antihelix/tragus, 4=concha floor
+    ring_base_w = (0.64, 1.00, 0.92, 0.78, 0.56)
+    ring_helix_w = (0.58, 1.00, 0.84, 0.56, 0.28)
+    # Tightly converged ring weights for the tapering Elven blade tip (eliminates blunt square tip!)
+    ring_elven_w = (0.86, 1.00, 0.88, 0.62, 0.30)
+    elven_tip_ang = math.radians(126.0)  # upper-rear classic graceful High-Elven tip axis
+
     for vname, _lbl, spec in EAR_SHAPE_SPECS:
         body_co = [p.copy() for p in basis_body]
+        elven = spec["elven_len"]
         for side, e_idx, _sock_idx in ear_sets:
             c = ear_centroids[side]
-            for vi in e_idx:
+            # Target graceful High-Elven pointed tip apex for smooth multi-ring convergence
+            elven_apex = Vector((c.x + side * 0.0255, c.y + 0.0445, c.z + 0.0365))
+            for local_i, vi in enumerate(e_idx):
                 p0 = basis_body[vi]
-                rx = side * (p0.x - c.x)  # outward protrusion from ear socket
+                rx = side * (p0.x - c.x)  # outward lateral protrusion from skull socket
                 ry = p0.y - c.y           # +rear / -front
                 rz = p0.z - c.z           # +upper helix / -lower earlobe
 
-                # Smooth zero-crease blend from socket root -> full pinna
-                pinna_w = smoothstep(0.0005, 0.0036, rx)
-                lobe_w = smoothstep(-0.004, -0.017, rz)
-                top_w = smoothstep(+0.005, +0.019, rz)
-                rear_w = smoothstep(-0.004, +0.011, ry)
+                ring_idx = min(4, local_i // 12)
+                w_ring = ring_base_w[ring_idx]
+                w_helix = ring_helix_w[ring_idx]
 
-                dx_out = rx * (spec["flare_x"] - 1.0) * (0.25 + 0.75 * rear_w) + spec["lobe_dx"] * lobe_w
-                dy_ear = ry * (spec["scale_y"] - 1.0) + spec["lobe_dy"] * lobe_w + spec["top_taper_dy"] * top_w * (0.35 + 0.65 * rear_w)
+                # Exact polar angle around ear (0=front, +pi/2=top, +pi=rear, -pi/2=bottom)
+                ang = math.atan2(rz, -ry)
+                lobe_w = smoothstep(-0.002, -0.017, rz)
+                top_w = smoothstep(+0.004, +0.019, rz)
+                rear_w = smoothstep(-0.005, +0.010, ry)
+
+                dx_out = (
+                    (rx * (spec["flare_x"] - 1.0) + spec["dx_rear"] * w_helix) * (0.30 + 0.70 * rear_w)
+                    + spec["lobe_dx"] * lobe_w
+                    + spec["top_dx"] * top_w
+                )
+                dy_ear = ry * (spec["scale_y"] - 1.0) + spec["lobe_dy"] * lobe_w
                 dz_ear = rz * (spec["scale_z"] - 1.0) + spec["lobe_dz"] * lobe_w + spec["top_dz"] * top_w
 
-                body_co[vi] = p0 + Vector((side * dx_out, dy_ear, dz_ear)) * pinna_w
+                p_new = Vector((p0.x + side * dx_out * w_ring, p0.y + dy_ear * w_ring, p0.z + dz_ear * w_ring))
+
+                if elven > 0.0:
+                    # Graceful, finely pointed High-Elven ear (smooth curved edges converging to a dainty apex!)
+                    d_ang = ((ang - elven_tip_ang + math.pi) % (2.0 * math.pi)) - math.pi
+                    ad = abs(d_ang)
+                    # Smooth lotus-leaf / elf-blade curve peaking sharply at upper-rear apex (k=6)
+                    tip_sharp = math.exp(-0.5 * (ad / 0.24) ** 2)
+                    tip_mid = math.exp(-0.5 * (ad / 0.50) ** 2)
+                    w_elv = ring_elven_w[ring_idx]
+
+                    # Sweep outer contour smoothly into elven_apex so rings 0/1/2 taper cleanly to a point (ZERO blunt tab!)
+                    t_converge = (0.72 * (tip_sharp ** 1.35) + 0.28 * tip_mid) * w_elv * elven
+                    # Keep subtle natural blade thickness (ring0 slightly behind, ring2 slightly recessed in scapha)
+                    ring_offset = (
+                        Vector((-side * 0.0014, -0.0020, -0.0016)),  # ring 0: sleek tapered rear edge
+                        Vector((0.0, 0.0, 0.0)),                     # ring 1: exact outer pointed apex!
+                        Vector((-side * 0.0018, -0.0024, -0.0018)),  # ring 2: sculpted inner scapha groove
+                        Vector((-side * 0.0022, -0.0038, -0.0028)),  # ring 3: antihelix ridge
+                        Vector((-side * 0.0020, -0.0040, -0.0030)),  # ring 4: concha floor
+                    )[ring_idx]
+                    p_target = elven_apex + ring_offset * (0.45 + 0.55 * (1.0 - tip_sharp))
+                    p_new = p_new.lerp(p_target, min(0.95, t_converge))
+
+                # Ensure every ear ring stays cleanly outside the curving temporal skull (ZERO skull sink or crease!)
+                min_x_off = (0.0026, 0.0042, 0.0034, 0.0028, 0.0018)[ring_idx]
+                if side * (p_new.x - c.x) < min_x_off:
+                    p_new.x = c.x + side * min_x_off
+
+                body_co[vi] = p_new
 
         _add_shape_key(body_obj, vname, body_co)
 

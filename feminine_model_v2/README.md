@@ -41,7 +41,7 @@ All Morph Targets default to `0.0` (Base/Default look) and blend smoothly from `
 | **4. Eyebrows** | BVH-snapped Morph Targets on `Eyebrows` | `Brow_01_StraightNatural`, `Brow_02_HighDefinedArch`, `Brow_03_FullFeathered`, `Brow_04_SlenderDelicate`, `Brow_05_SoftRounded` |
 | **5. Noses** | Seamless Morph Targets on `Body` | `Nose_01_ButtonUpturned`, `Nose_02_ClassicStraight`, `Nose_03_SoftRounded`, `Nose_04_SlenderSculpted`, `Nose_05_SubtleAquiline` |
 | **6. Jawlines & Chins** | Seamless Morph Targets on `Body` | `Jaw_01_DelicateVHeart`, `Jaw_02_SoftRoundOval`, `Jaw_03_SculptedAngular`, `Jaw_04_ClassicSquareSoft`, `Jaw_05_ElongatedGraceful` |
-| **7. Ears** | Exact 3D Pinna Morph Targets on `Body` | `Ear_01_PetiteTucked`, `Ear_02_FullSoftLobe`, `Ear_03_SlenderHigh`, `Ear_04_SubtleFlared`, `Ear_05_DelicateTapered` |
+| **7. Ears** | Exact 3D Pinna Morph Targets on `Body` *(incl. Elven Ears)* | `Ear_01_PetiteTucked`, `Ear_02_FullSoftLobe`, `Ear_03_SlenderHigh`, `Ear_04_SubtleFlared`, `Ear_05_ElvenPointed` |
 
 ### Quick In-Game Toggle Example (Three.js / glTF 2.0)
 
