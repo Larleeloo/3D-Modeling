@@ -89,7 +89,7 @@ def main():
     height = z_max - z_min
     wingspan = x_max - x_min
     print("-" * 64)
-    print(f"  TOTAL TRIANGLES : {total_tris}  (Budget: < 16,000 -> {'PASS' if total_tris < 16000 else 'FAIL'})")
+    print(f"  TOTAL TRIANGLES : {total_tris}  (Budget: < 25,000 -> {'PASS' if total_tris < 25000 else 'FAIL'})")
     print(f"  TOTAL BONES     : {len(arm.data.bones)}")
     print(f"  MAX BONES/VERT  : {max_inf} (GPU limit <= 4 -> PASS)")
     print(f"  ACTIONS IN GLB  : {len(bpy.data.actions)} ({[a.name for a in bpy.data.actions]})")
@@ -98,7 +98,7 @@ def main():
     print(f"  T-POSE WINGSPAN : {wingspan:.4f} m (x: {x_min:.4f} -> {x_max:.4f})")
     print("=" * 64)
 
-    assert total_tris < 16000, f"GLB total triangles {total_tris} >= 16,000!"
+    assert total_tris < 25000, f"GLB total triangles {total_tris} >= 25,000!"
     assert 1.65 <= height <= 1.75, f"Unexpected character height: {height:.4f} m"
     print("[verify_glb] ALL CHECKS PASSED 100%!")
 

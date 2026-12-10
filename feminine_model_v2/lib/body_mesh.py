@@ -29,9 +29,6 @@ from .math_utils import (
 # =====================================================================
 def torso_point(z, theta):
     """Return 3D point on the sculpted torso core (before local breast inset)."""
-    hw, f, b, cy, exp = P.sample_torso(z)
-    x, y_local = superellipse_pt(theta, hw, f, b, exp)
-
     # Angular masks:
     # theta=0 -> front center (-Y), theta=pi/2 -> left (+X), theta=pi -> back (+Y)
     ax = abs(math.sin(theta))
@@ -40,61 +37,66 @@ def torso_point(z, theta):
     ang_back = abs(((theta - math.pi + math.pi) % (2.0 * math.pi)) - math.pi)
     ang_front = abs(((theta + math.pi) % (2.0 * math.pi)) - math.pi)
 
+    # Compute gentle anatomical diagonal pelvic/groin slant FIRST so profile & glutes
+    # evaluate at the EXACT 3D height z_eff -> ZERO overhanging shelf or crease!
+    z_eff = z
+    if z < 0.905:
+        w_pelv = 1.0 - smoothstep(0.816, 0.905, z)
+        lat_lift = 0.036 * (ax ** 1.35)
+        pub_dip = -0.008 * (front_c ** 2.0)
+        z_eff = z + w_pelv * (lat_lift + pub_dip)
+
+    hw, f, b, cy, exp = P.sample_torso(z_eff)
+    x, y_local = superellipse_pt(theta, hw, f, b, exp)
+
     # 1. Spinal furrow (graceful vertical groove along back midline, lumbar -> upper back)
-    spine_z = smoothstep(0.93, 1.00, z) * (1.0 - smoothstep(1.33, 1.41, z))
-    spine_groove = -0.011 * spine_z * gauss(ang_back, 0.0, 0.16)
-    # Erector spinae / shoulder blade fullness flanking the spine
-    erector = +0.0065 * spine_z * gauss(abs(ang_back - 0.36), 0.0, 0.20)
-    scapula = +0.0075 * gauss(z, 1.295, 0.048) * gauss(abs(ang_back - 0.48), 0.0, 0.22)
-    # Lower back dimples of Venus (subtle)
-    venus = -0.0035 * gauss(z, 0.985, 0.016) * gauss(abs(ang_back - 0.34), 0.0, 0.11)
+    spine_z = smoothstep(0.93, 1.00, z_eff) * (1.0 - smoothstep(1.33, 1.41, z_eff))
+    spine_groove = -0.0115 * spine_z * gauss(ang_back, 0.0, 0.15)
+    erector = +0.0068 * spine_z * gauss(abs(ang_back - 0.36), 0.0, 0.20)
+    scapula = +0.0078 * gauss(z_eff, 1.295, 0.048) * gauss(abs(ang_back - 0.48), 0.0, 0.22)
+    venus = -0.0038 * gauss(z_eff, 0.985, 0.015) * gauss(abs(ang_back - 0.34), 0.0, 0.11)
 
-    # 2. Gluteal sculpt (full rounded bilateral cheeks + crisp gluteal cleft + infragluteal curve)
-    glute_z = gauss(z, 0.895, 0.056) * smoothstep(0.818, 0.858, z)
-    glute_cheeks = +0.028 * glute_z * gauss(abs(ang_back - 0.50), 0.0, 0.36)
-    glute_cleft = -0.034 * smoothstep(0.815, 0.852, z) * (1.0 - smoothstep(0.955, 1.020, z)) * gauss(ang_back, 0.0, 0.13)
-    # Soft lateral hip roundness (no pinch at lower pelvis!)
-    hip_full = +0.004 * gauss(z, 0.895, 0.055) * gauss(ax, 1.0, 0.28)
+    # 2. Gluteal sculpt (full rounded bilateral cheeks + soft gluteal cleft + smooth infragluteal roll!)
+    glute_z = gauss(z_eff, 0.890, 0.064) * smoothstep(0.798, 0.842, z_eff)
+    glute_cheeks = +0.031 * glute_z * gauss(abs(ang_back - 0.50), 0.0, 0.42)
+    glute_cleft = -0.034 * smoothstep(0.808, 0.848, z_eff) * (1.0 - smoothstep(0.955, 1.018, z_eff)) * gauss(ang_back, 0.0, 0.13)
+    hip_full = +0.0045 * gauss(z_eff, 0.885, 0.054) * gauss(ax, 1.0, 0.32)
 
-    # 3. Abdomen, waist & iliac front sculpt
-    belly_soft = +0.0050 * gauss(z, 0.985, 0.045) * gauss(ang_front, 0.0, 0.42)
-    linea_alba = -0.0032 * smoothstep(1.03, 1.08, z) * (1.0 - smoothstep(1.19, 1.24, z)) * gauss(ang_front, 0.0, 0.12)
-    ab_flank = +0.0030 * smoothstep(1.03, 1.08, z) * (1.0 - smoothstep(1.18, 1.23, z)) * gauss(abs(ang_front - 0.30), 0.0, 0.16)
-    navel = -0.0085 * gauss(z, 1.076, 0.011) * gauss(ang_front, 0.0, 0.085)
-    pubis = +0.0065 * gauss(z, 0.870, 0.032) * gauss(ang_front, 0.0, 0.28)
+    # 3. Abdomen, waist, iliac crest & delicate diagonal inguinal hip-flexor curve
+    belly_soft = +0.0052 * gauss(z_eff, 0.985, 0.045) * gauss(ang_front, 0.0, 0.42)
+    linea_alba = -0.0032 * smoothstep(1.03, 1.08, z_eff) * (1.0 - smoothstep(1.19, 1.24, z_eff)) * gauss(ang_front, 0.0, 0.12)
+    ab_flank = +0.0032 * smoothstep(1.03, 1.08, z_eff) * (1.0 - smoothstep(1.18, 1.23, z_eff)) * gauss(abs(ang_front - 0.30), 0.0, 0.16)
+    navel = -0.0085 * gauss(z_eff, 1.076, 0.011) * gauss(ang_front, 0.0, 0.085)
+    pubis = +0.0075 * gauss(z_eff, 0.862, 0.032) * gauss(ang_front, 0.0, 0.30)
+    ing_z = 0.822 + 0.120 * smoothstep(0.22, 1.05, ang_front)
+    inguinal = -0.0028 * gauss(z_eff, ing_z, 0.015) * smoothstep(0.20, 0.38, ang_front) * (1.0 - smoothstep(0.90, 1.20, ang_front)) * front_c
 
     # 4. Sternum valley, clavicles, and sternocleidomastoid (neck V)
-    sternum_dip = -0.0065 * gauss(z, 1.265, 0.055) * gauss(ang_front, 0.0, 0.15)
-    sternal_notch = -0.0070 * gauss(z, 1.384, 0.013) * gauss(ang_front, 0.0, 0.14)
+    sternum_dip = -0.0072 * gauss(z_eff, 1.262, 0.055) * gauss(ang_front, 0.0, 0.14)
+    sternal_notch = -0.0070 * gauss(z_eff, 1.384, 0.013) * gauss(ang_front, 0.0, 0.14)
     clav_z_target = 1.383 + 0.015 * smoothstep(0.015, 0.125, abs(x))
-    clavicle = (+0.0062 * gauss(z, clav_z_target, 0.010)
+    clavicle = (+0.0062 * gauss(z_eff, clav_z_target, 0.010)
                 * smoothstep(0.012, 0.030, abs(x)) * (1.0 - smoothstep(0.115, 0.142, abs(x)))
                 * smoothstep(0.2, 0.6, front_c))
-    supraclav = (-0.0048 * gauss(z, clav_z_target + 0.016, 0.010)
+    supraclav = (-0.0048 * gauss(z_eff, clav_z_target + 0.016, 0.010)
                  * smoothstep(0.025, 0.055, abs(x)) * (1.0 - smoothstep(0.095, 0.125, abs(x)))
                  * smoothstep(0.15, 0.55, front_c))
-    scm_angle = 0.22 + 0.65 * smoothstep(1.395, 1.460, z)
-    scm = +0.0030 * smoothstep(1.390, 1.410, z) * (1.0 - smoothstep(1.455, 1.472, z)) * gauss(abs(ang_front - scm_angle), 0.0, 0.18)
+    scm_angle = 0.22 + 0.65 * smoothstep(1.395, 1.460, z_eff)
+    scm = +0.0030 * smoothstep(1.390, 1.410, z_eff) * (1.0 - smoothstep(1.455, 1.472, z_eff)) * gauss(abs(ang_front - scm_angle), 0.0, 0.18)
 
     dy_back = spine_groove + erector + scapula + venus + glute_cheeks + glute_cleft
-    dy_front = -(belly_soft + linea_alba + ab_flank + navel + pubis + sternum_dip + sternal_notch + clavicle + supraclav + scm)
+    dy_front = -(belly_soft + linea_alba + ab_flank + navel + pubis + inguinal + sternum_dip + sternal_notch + clavicle + supraclav + scm)
 
     y = y_local + cy + dy_back * smoothstep(0.0, 0.35, back_c) + dy_front * smoothstep(0.0, 0.35, front_c)
     x = x + math.copysign(hip_full, x) if abs(x) > 1e-6 else 0.0
 
-    # Gentle anatomical pelvis cut slant: outer hip stays slightly higher (+0.016m) than crotch center
-    z_out = z
-    if z < 0.875:
-        w_pelv = 1.0 - smoothstep(0.832, 0.875, z)
-        z_out += 0.016 * w_pelv * (ax ** 1.5)
-
-    return Vector((x, y, z_out))
+    return Vector((x, y, z_eff))
 
 
 def breast_displacement(co):
-    """Smooth teardrop anatomical breast displacement vector for a torso point."""
+    """Full, naturally rounded teardrop anatomical breast displacement (never flat!)."""
     ax = abs(co.x)
-    if co.y > 0.020 or co.z < 1.175 or co.z > 1.380 or ax < 0.002 or ax > 0.148:
+    if co.y > 0.025 or co.z < 1.170 or co.z > 1.385 or ax < 0.002 or ax > 0.155:
         return Vector((0.0, 0.0, 0.0))
 
     sx = 1.0 if co.x >= 0.0 else -1.0
@@ -107,51 +109,54 @@ def breast_displacement(co):
     u = dx / rx
     v = dz / rz
     r2 = u * u + v * v
+    front_w = smoothstep(0.024, -0.036, co.y)
+
+    # Crisp subtle inframammary under-fold crease tucked softly right under the lower pole!
     if r2 >= 1.0:
+        if dz < -0.015 and 1.0 <= r2 < 1.32:
+            fold = math.sin(math.pi * (r2 - 1.0) / 0.32) * smoothstep(-0.20, -0.75, v) * smoothstep(0.008, 0.030, ax) * front_w
+            return Vector((0.0, +0.0042 * fold, 0.0))
         return Vector((0.0, 0.0, 0.0))
 
-    # Smooth C2 teardrop dome (no harsh square steps!)
-    # Upper pole slopes gracefully; lower pole rounds fully into soft inframammary crease
+    # Full convex rounded teardrop dome:
+    # Lower pole swells generously into a smooth rounded underside with C1 rim entry — zero flat pancake, zero sharp step!
+    # Upper pole flows gracefully up toward the upper chest with full natural volume!
     t = 1.0 - r2
+    rim = smoothstep(0.0, 0.14, t)
     if dz >= 0.0:
-        prof = t * t * (1.45 - 0.45 * t)
+        prof = (t ** 1.05) * (1.15 - 0.15 * t)
     else:
-        prof = (t ** 1.15) * (1.0 - 0.15 * (1.0 - t))
+        prof = (t ** 0.78) * (1.00 + 0.22 * (1.0 - t)) * (0.25 + 0.75 * rim)
 
-    cleave_w = smoothstep(0.006, 0.026, ax)
-    front_w = smoothstep(0.015, -0.042, co.y)
-
+    cleave_w = smoothstep(0.004, 0.024, ax)
     amp = P.BREAST_PROJECTION * prof * cleave_w * front_w
 
     dy = -amp
-    dz_sag = -0.22 * amp * (1.0 - max(0.0, v)) * smoothstep(0.10, 0.85, prof)
-    dx_splay = sx * 0.12 * amp * smoothstep(-0.35, 0.65, u)
+    # Gentle natural gravity teardrop drop (fullest volume sits slightly below center)
+    dz_sag = -0.18 * amp * (1.0 - max(0.0, v)) * smoothstep(0.08, 0.80, prof)
+    # Natural slight anatomical outward splay wrapping the side ribcage
+    dx_splay = sx * 0.10 * amp * smoothstep(-0.30, 0.70, u)
 
-    # Soft natural areola / nipple contour
-    r_nip = math.hypot((ax - (P.BREAST_X + 0.003)) / 0.018, (co.z - (P.BREAST_Z - 0.008)) / 0.018)
+    # Soft natural areola & nipple projection on bare anatomical mesh
+    r_nip = math.hypot((ax - (P.BREAST_X + 0.004)) / 0.019, (co.z - (P.BREAST_Z - 0.009)) / 0.019)
     if r_nip < 1.0:
-        areola = 0.0025 * (1.0 - r_nip * r_nip) ** 1.6 * front_w
-        dy -= areola
-    r_tip = math.hypot((ax - (P.BREAST_X + 0.003)) / 0.0058, (co.z - (P.BREAST_Z - 0.009)) / 0.0058)
+        dy -= 0.0028 * (1.0 - r_nip * r_nip) ** 1.5 * front_w
+    r_tip = math.hypot((ax - (P.BREAST_X + 0.004)) / 0.0062, (co.z - (P.BREAST_Z - 0.010)) / 0.0062)
     if r_tip < 1.0:
-        nip = 0.0038 * (1.0 - r_tip * r_tip) ** 1.5 * front_w
-        dy -= nip
+        dy -= 0.0042 * (1.0 - r_tip * r_tip) ** 1.4 * front_w
 
     return Vector((dx_splay, dy, dz_sag))
 
 
 # =====================================================================
-# LEG & 5-TOE FOOT BUILDER (16-vert leg -> 32-vert forefoot -> 5 toes)
+# LEG & 5-TOE FOOT BUILDER (20-vert organic leg -> 16-vert ankle -> 5 toes)
 # =====================================================================
-def leg_ring_point(z, k, n_seg=16, side=1.0):
-    """Evaluate point k in [0..n_seg-1] on a leg cross-section at height z.
-    k=0: front center (-Y)
-    k=4: outer lateral (+X for left leg)
-    k=8: back center (+Y)
-    k=12: inner medial (-X for left leg)
+def leg_ring_point(z, k, n_seg=20, side=1.0, theta_override=None):
+    """Evaluate point k in [0..n_seg-1] on a sculpted anatomical leg cross-section at height z.
+    k=0: front center (-Y), k=n_seg/4: outer lateral, k=n_seg/2: back (+Y), k=3*n_seg/4: inner medial.
     """
     cx, cy, rx_in, rx_out, ry_f, ry_b, exp = P.sample_leg(z)
-    theta = 2.0 * math.pi * k / n_seg
+    theta = (2.0 * math.pi * k / n_seg) if theta_override is None else theta_override
     sx = math.sin(theta)       # +1 outer (+X on left), -1 inner (-X on left)
     cy_dir = -math.cos(theta)  # -1 front (-Y), +1 back (+Y)
 
@@ -161,26 +166,34 @@ def leg_ring_point(z, k, n_seg=16, side=1.0):
     lx = math.copysign(abs(sx) ** p, sx) * rx
     ly = math.copysign(abs(cy_dir) ** p, cy_dir) * ry
 
-    # Anatomical leg surface contours:
-    # 1. Patella (kneecap) projection at front of knee (z=0.488)
-    patella = 0.0065 * gauss(z, 0.490, 0.018) * gauss(sx, 0.0, 0.35) * max(0.0, -cy_dir)
-    # 2. Popliteal hollow behind knee (z=0.480)
-    popliteal = -0.0065 * gauss(z, 0.482, 0.022) * gauss(sx, 0.0, 0.45) * max(0.0, cy_dir)
-    # 3. Quadriceps vastus medialis teardrop (inner-front above knee, z=0.545)
-    vm = 0.0045 * gauss(z, 0.545, 0.032) * gauss(sx, -0.55, 0.35) * smoothstep(-0.2, 0.6, -cy_dir)
-    # 4. Calf gastrocnemius bilateral swell (medial head slightly lower z=0.335, lateral z=0.360)
-    gastroc_in = 0.0060 * gauss(z, 0.335, 0.042) * gauss(sx, -0.45, 0.40) * max(0.0, cy_dir)
-    gastroc_out = 0.0050 * gauss(z, 0.365, 0.045) * gauss(sx, +0.45, 0.40) * max(0.0, cy_dir)
-    # 5. Crisp shin bone ridge (anterior tibia z=0.14..0.42)
+    # Anatomical leg sculpting (sweeping athletic feminine curves — ZERO straight tubes!):
+    # 1. Soft upper-thigh outer trochanter/vastus lateralis sweep (z=0.66..0.82)
+    lat_sweep = 0.0045 * gauss(z, 0.745, 0.068) * max(0.0, sx) ** 1.3
+    # 2. Anterior quadriceps (rectus femoris) subtle forward arch (z=0.58..0.76)
+    quad_arch = 0.0052 * gauss(z, 0.675, 0.075) * max(0.0, -cy_dir) ** 1.4 * gauss(sx, 0.10, 0.55)
+    # 3. Inner upper adductor softness tapering gracefully into sartorius hollow above inner knee
+    add_full = 0.0038 * gauss(z, 0.765, 0.048) * max(0.0, -sx) ** 1.2
+    # 4. Gentle infragluteal hamstring transition (subtle, zero harsh ledge!)
+    ham_tuck = -0.0032 * gauss(z, 0.785, 0.036) * max(0.0, cy_dir) ** 1.4
+    # 5. Patella (kneecap) projection at front of knee (z=0.488)
+    patella = 0.0065 * gauss(z, 0.490, 0.017) * gauss(sx, 0.0, 0.35) * max(0.0, -cy_dir)
+    # 6. Popliteal hollow behind knee (z=0.482)
+    popliteal = -0.0070 * gauss(z, 0.482, 0.022) * gauss(sx, 0.0, 0.45) * max(0.0, cy_dir)
+    # 7. Quadriceps vastus medialis teardrop (inner-front above knee, z=0.548)
+    vm = 0.0048 * gauss(z, 0.548, 0.032) * gauss(sx, -0.55, 0.35) * smoothstep(-0.2, 0.6, -cy_dir)
+    # 8. Calf gastrocnemius bilateral swell (medial head slightly lower z=0.330, lateral z=0.362)
+    gastroc_in = 0.0068 * gauss(z, 0.330, 0.044) * gauss(sx, -0.45, 0.40) * max(0.0, cy_dir)
+    gastroc_out = 0.0056 * gauss(z, 0.362, 0.046) * gauss(sx, +0.45, 0.40) * max(0.0, cy_dir)
+    # 9. Crisp shin bone ridge (anterior tibia z=0.14..0.42)
     shin = 0.0025 * smoothstep(0.12, 0.18, z) * (1.0 - smoothstep(0.40, 0.45, z)) * gauss(sx, -0.10, 0.20) * max(0.0, -cy_dir)
-    # 6. Achilles tendon tapering cleanly at back of ankle (z=0.09..0.22)
-    achilles_pinch = -0.0045 * gauss(z, 0.125, 0.042) * gauss(abs(sx) - 0.55, 0.0, 0.25) * max(0.0, cy_dir)
-    # 7. Ankle malleoli (medial bone higher z=0.096, lateral lower z=0.084)
-    mal_in = 0.0042 * gauss(z, 0.096, 0.011) * max(0.0, -sx) * gauss(cy_dir, 0.05, 0.45)
-    mal_out = 0.0042 * gauss(z, 0.085, 0.011) * max(0.0, sx) * gauss(cy_dir, 0.15, 0.45)
+    # 10. Achilles tendon tapering cleanly at back of ankle (z=0.09..0.22)
+    achilles_pinch = -0.0050 * gauss(z, 0.128, 0.042) * gauss(abs(sx) - 0.55, 0.0, 0.25) * max(0.0, cy_dir)
+    # 11. Ankle malleoli (medial bone higher z=0.096, lateral lower z=0.084)
+    mal_in = 0.0040 * gauss(z, 0.096, 0.011) * max(0.0, -sx) * gauss(cy_dir, 0.05, 0.45)
+    mal_out = 0.0040 * gauss(z, 0.085, 0.011) * max(0.0, sx) * gauss(cy_dir, 0.15, 0.45)
 
-    ly = ly - (patella + shin + vm * 0.5) + (popliteal + gastroc_in + gastroc_out + achilles_pinch)
-    lx = lx + (mal_out - mal_in) + (gastroc_out * 0.25 - gastroc_in * 0.25) - vm * 0.35
+    ly = ly - (quad_arch + patella + shin + vm * 0.5) + (ham_tuck + popliteal + gastroc_in + gastroc_out + achilles_pinch)
+    lx = lx + (lat_sweep - add_full) + (mal_out - mal_in) + (gastroc_out * 0.25 - gastroc_in * 0.25) - vm * 0.35
 
     return Vector((side * (cx + lx), cy + ly, z))
 
@@ -792,15 +805,20 @@ def build_hand(bm, wrist_ring, side=1.0):
 def build_body_mesh(name="Body"):
     """Build the complete seamless all-quad feminine body mesh (neck down to toes & fingertips).
 
+    Upgraded v2.1 density (under 25k total character budget):
+      - 40-vert sculpted torso -> 32-vert neck (exact stitch to 32-col head_mesh!)
+      - 3 concentric circularized pure-quad breast loops (lush, naturally rounded volume!)
+      - 20-vert organic pelvis-to-thigh legs (slanted inguinal/infragluteal flow -> 16-vert ankle -> 5 toes!)
+      - 16-vert sculpted arms (-> 12-vert wrist -> 5-finger hands!)
+
     Returns:
-      (obj, neck_ring_indices) where neck_ring_indices are the 24 vertex indices of the
-      top neck ring at Z = 1.460 m (ordered CCW from front center i=0 -> left -> back -> right)
-      for exact seamless stitching to head_mesh.py.
+      (obj, neck_ring_indices) where neck_ring_indices are the 32 vertex indices of the
+      top neck ring at Z = 1.460 m (ordered CCW from front center i=0 -> left -> back -> right).
     """
     bm = bmesh.new()
-    N_TORSO = 32
+    N_TORSO = 40
 
-    # --- 1. Build 20 torso rings (r=0..19) of 32 verts each ---
+    # --- 1. Build 20 torso rings (r=0..19) of 40 verts each ---
     torso_rings = []
     for r_idx in range(20):
         z = P.TORSO_RING_ZS[r_idx]
@@ -811,24 +829,10 @@ def build_body_mesh(name="Body"):
             ring.append(bm.verts.new(co))
         torso_rings.append(ring)
 
-    # Shoulder opening: skip torso wall faces at r in (15, 16) [2 vertical spans = 12-vert hole!]
-    # Wait: let's check Z height of r=15..17:
-    #   r=15: z=1.320 (axilla), r=16: z=1.346 (mid), r=17: z=1.372, r=18: z=1.396!
-    #   If we skip r in (15, 16) -> z=1.320..1.372 (5.2cm) or better: adjust r=15..17 to span 1.322..1.394!
-    #   Let's check TORSO_RING_ZS[15..18]: 15=1.320, 16=1.346, 17=1.372, 18=1.396.
-    #   Wait: if shoulder opening skips r in (15, 16) [z=1.320..1.372] vs (16, 17) [z=1.346..1.396]:
-    #   At z=1.325..1.395, arm center is z=1.362, radius ~0.040 -> 1.322..1.402!
-    #   Let's adjust TORSO_RING_ZS[15, 16, 17] locally for the shoulder wall so 2 rows span 1.322..1.394 (7.2 cm!),
-    #   and r=18 is the trapezius shelf! Let's shift ring 16 -> 1.358, ring 17 -> 1.394, ring 18 -> 1.408, ring 19 -> 1.420!
-    sh_z_override = {15: 1.322, 16: 1.358, 17: 1.394, 18: 1.408, 19: 1.420}
-    for r_idx, z_new in sh_z_override.items():
-        for i, v in enumerate(torso_rings[r_idx]):
-            theta = 2.0 * math.pi * i / N_TORSO
-            v.co = torso_point(z_new, theta)
-
-    # Bridge torso rings r=0..18 -> r+1, skipping the 4×2 left & right shoulder openings!
-    left_arm_cols = {6, 7, 8, 9}
-    right_arm_cols = {22, 23, 24, 25}
+    # Bridge torso rings r=0..18 -> r+1, skipping the 6×2 left & right shoulder openings (16-vert arm sockets!)
+    # On 40-vert torso: i=10 is exact left (+X), i=30 is exact right (-X).
+    left_arm_cols = {7, 8, 9, 10, 11, 12}
+    right_arm_cols = {27, 28, 29, 30, 31, 32}
     arm_rows = {15, 16}
 
     for r in range(19):
@@ -840,17 +844,10 @@ def build_body_mesh(name="Body"):
             j = (i + 1) % N_TORSO
             safe_face(bm, (ra[i], ra[j], rb[j], rb[i]))
 
-    # --- 2. Reduce torso top ring 19 (32 verts) -> neck ring 20 (24 verts) using 4 symmetric 3-to-1 transitions! ---
-    # 32 -> 24: collapse 4 symmetric 3-edge spans at oblique angles:
-    #   Span 1: i=3..6   (front-left)
-    #   Span 2: i=10..13 (back-left)
-    #   Span 3: i=19..22 (back-right)
-    #   Span 4: i=26..29 (front-right)
-    # Check remaining 1-to-1 edges: 0-1, 1-2, 2-3 (3), 6-7, 7-8, 8-9, 9-10 (4),
-    # 13-14, 14-15, 15-16, 16-17, 17-18, 18-19 (6), 22-23, 23-24, 24-25, 25-26 (4), 29-30, 30-31, 31-0 (3)
-    # Total edges on new ring = 3 + 1 + 4 + 1 + 6 + 1 + 4 + 1 + 3 = 24 edges (24 verts)!! EXACT SYMMETRY!!
-    N_NECK = 24
-    neck_zs = [1.434, 1.448, 1.460]
+    # --- 2. Reduce torso top ring 19 (40 verts) -> neck ring 20 (32 verts) via 4 symmetric 3-to-1 transitions! ---
+    # 40 -> 32 (-8 edges = four symmetric 3-to-1 spans at {4, 13, 24, 33}):
+    N_NECK = 32
+    neck_zs = [1.436, 1.448, 1.460]
     neck_rings = []
     for z in neck_zs:
         ring = []
@@ -861,12 +858,7 @@ def build_body_mesh(name="Body"):
 
     r19 = torso_rings[19]
     n0 = neck_rings[0]
-    # Exact symmetric mapping of old 32-ring edges -> new 24-ring edges:
-    # old_i -> new_k (stride 1 or stride 3)
-    # 0->0, 1->1, 2->2, 3..6 -> 3..4 (3-to-1), 7->5, 8->6, 9->7, 10..13 -> 8..9 (3-to-1),
-    # 14->10, 15->11, 16->12, 17->13, 18->14, 19..22 -> 15..16 (3-to-1),
-    # 23->17, 24->18, 25->19, 26..29 -> 20..21 (3-to-1), 30->22, 31->23!
-    red_starts = {3, 10, 19, 26}
+    red_starts = {4, 13, 24, 33}
     oi, nk = 0, 0
     while oi < N_TORSO:
         if oi in red_starts:
@@ -886,9 +878,9 @@ def build_body_mesh(name="Body"):
     bridge_rings(bm, neck_rings[0], neck_rings[1], closed=True)
     bridge_rings(bm, neck_rings[1], neck_rings[2], closed=True)
 
-    # --- 3. Insert 2 Concentric Circularized Pure-Quad Breast Loops, THEN Apply Smooth Breast Sculpt! ---
-    # Doing inset with depth=0.0 BEFORE displacement avoids any rectangular ridge artifacts!
-    for side_cols in ({1, 2, 3, 4}, {27, 28, 29, 30}):
+    # --- 3. Insert Clean Concentric Pure-Quad Breast Loops (Zero Crossed Edges!), THEN Apply Full Teardrop Sculpt! ---
+    breast_protected = set()
+    for side_cols in ({1, 2, 3, 4, 5}, {34, 35, 36, 37, 38}):
         sx = 1.0 if 1 in side_cols else -1.0
         patch_verts = set()
         for r in range(11, 16):
@@ -897,202 +889,255 @@ def build_body_mesh(name="Body"):
                 patch_verts.add(torso_rings[r][(i + 1) % N_TORSO])
         patch_faces = [f for f in bm.faces if all(v in patch_verts for v in f.verts)]
         if patch_faces:
-            # Inset 1 (flat on chest wall): creates smooth concentric breast loop
-            bmesh.ops.inset_region(
-                bm, faces=patch_faces, thickness=0.014, depth=0.0,
-                use_boundary=True, use_even_offset=True, use_relative_offset=False,
-            )
-            # Inset 2 (flat): creates smooth concentric areola/apex loop on center 2×2
-            apex_target = Vector((sx * P.BREAST_X, -0.090, P.BREAST_Z - 0.004))
-            patch_faces.sort(key=lambda f: (f.calc_center_median() - apex_target).length)
-            center4 = patch_faces[:4]
-            bmesh.ops.inset_region(
-                bm, faces=center4, thickness=0.009, depth=0.0,
-                use_boundary=True, use_even_offset=True, use_relative_offset=False,
-            )
+            # Measure actual patch interior bounds so corner rounding ONLY pulls strictly INWARD (never overlaps border!)
+            p_xs = [v.co.x for f in patch_faces for v in f.verts]
+            p_zs = [v.co.z for f in patch_faces for v in f.verts]
+            bcx = 0.5 * (min(p_xs) + max(p_xs))
+            bcz = 0.5 * (min(p_zs) + max(p_zs))
+            hx_outer = 0.5 * (max(p_xs) - min(p_xs))
+            hz_outer = 0.5 * (max(p_zs) - min(p_zs))
 
-            # Circularize the outer perimeter of the inset loop into a true smooth ellipse
-            # around the breast center so the inframammary crease is curved (zero square corners!)
-            outer_set = set()
+            # Inset 1: smooth outer framing loop strictly inside patch_faces
+            bmesh.ops.inset_region(
+                bm, faces=patch_faces, thickness=0.008, depth=0.0,
+                use_boundary=True, use_even_offset=True, use_relative_offset=False,
+            )
+            # Round ONLY the corners of patch_faces' boundary STRICTLY INWARD onto inscribed ellipse
+            b1_set = set()
             for f in patch_faces:
                 for e in f.edges:
                     if not all(lf in patch_faces for lf in e.link_faces):
-                        outer_set.add(e.verts[0])
-                        outer_set.add(e.verts[1])
-            bcx = sx * (P.BREAST_X + 0.002)
-            bcz = P.BREAST_Z + 0.004
-            for v in outer_set:
-                dx = (v.co.x - bcx) / 0.048
-                dz = (v.co.z - bcz) / 0.052
+                        b1_set.add(e.verts[0])
+                        b1_set.add(e.verts[1])
+            rx1 = max(0.015, hx_outer - 0.010)
+            rz1 = max(0.020, hz_outer - 0.010)
+            for v in b1_set:
+                dx = (v.co.x - bcx) / rx1
+                dz = (v.co.z - bcz) / rz1
                 r = math.hypot(dx, dz)
-                if r > 1e-5:
-                    # Pull corners inward onto unit ellipse (weight 0.85 for organic teardrop)
-                    tx = bcx + (dx / r) * 0.048
-                    tz = bcz + (dz / r) * 0.052
-                    v.co.x = v.co.x * 0.15 + tx * 0.85
-                    v.co.z = v.co.z * 0.15 + tz * 0.85
+                if r > 1.0:
+                    # Pull sharp corners strictly inward — mathematically impossible to invert border quads!
+                    scale = 1.0 / r
+                    v.co.x = bcx + (v.co.x - bcx) * (0.25 + 0.75 * scale)
+                    v.co.z = bcz + (v.co.z - bcz) * (0.25 + 0.75 * scale)
 
-            # Snap all breast patch verts back onto the smooth torso_point ribcage surface
+            # Inset 2: smooth inner apex/areola loop around the 4 central faces nearest breast apex
+            apex_target = Vector((sx * P.BREAST_X, -0.090, P.BREAST_Z - 0.005))
+            patch_faces.sort(key=lambda f: (f.calc_center_median() - apex_target).length)
+            center4 = patch_faces[:4]
+            bmesh.ops.inset_region(
+                bm, faces=center4, thickness=0.007, depth=0.0,
+                use_boundary=True, use_even_offset=True, use_relative_offset=False,
+            )
+
+            # Snap every breast-interior vertex cleanly onto torso_point ribcage surface before applying breast_displacement
             all_br_verts = set(v for f in patch_faces for v in f.verts)
             for v in all_br_verts:
                 hw, f_rad, b_rad, cy, _ = P.sample_torso(v.co.z)
                 th = math.atan2(v.co.x / max(hw, 1e-4), -(v.co.y - cy) / max(f_rad, 1e-4))
                 v.co = torso_point(v.co.z, th)
+                if v not in b1_set:
+                    breast_protected.add(v)
 
-    # Apply smooth teardrop breast sculpt cleanly across all torso + breast-loop vertices!
+    # Apply lush, full convex teardrop breast sculpt across all torso + breast-loop vertices!
     for v in bm.verts:
         v.co = v.co + breast_displacement(v.co)
 
-    # Sharpen bilateral gluteal cleft cleanly along back midline (i=16, r=0..3)
-    for r_g, depth_g in ((0, -0.022), (1, -0.026), (2, -0.022), (3, -0.012)):
-        torso_rings[r_g][16].co.y += depth_g
+    # Sharpen bilateral gluteal cleft cleanly along back midline (i=20, r=0..3)
+    for r_g, depth_g in ((0, -0.024), (1, -0.030), (2, -0.025), (3, -0.013)):
+        torso_rings[r_g][20].co.y += depth_g
 
-    # --- 4. Pelvis -> Crotch Bridge -> Two 16-Vert Legs + Sculpted 5-Toe Feet ---
+    # --- 4. Organic Pelvis -> Narrow Anatomical Crotch Bridge -> Two 20-Vert Sculpted Legs + 5-Toe Feet ---
     r0 = torso_rings[0]
-    # Natural anatomical pelvic arch: gentle V-slope under pubis into inner thighs
-    r0[0].co.z = 0.818
-    r0[1].co.z = 0.822
-    r0[31].co.z = 0.822
-    r0[16].co.z = 0.820
-    r0[15].co.z = 0.824
-    r0[17].co.z = 0.824
+    # Keep pubic arch & gluteal floor softly arched (ZERO flat shelf, ZERO harsh corner!)
+    r0[0].co.z = 0.806
+    r0[1].co.z = 0.809
+    r0[39].co.z = 0.809
+    r0[20].co.z = 0.810
+    r0[19].co.z = 0.814
+    r0[21].co.z = 0.814
 
+    # Narrow natural perineum bridge tucked gently between closely meeting upper inner thighs!
     c_mid_y = +0.014
-    c_mid_z = 0.808
+    c_mid_z = 0.798
     c_center = bm.verts.new(Vector((0.0, c_mid_y, c_mid_z)))
-    c_left = bm.verts.new(Vector((+0.015, c_mid_y, c_mid_z + 0.005)))
-    c_right = bm.verts.new(Vector((-0.015, c_mid_y, c_mid_z + 0.005)))
+    c_left = bm.verts.new(Vector((+0.008, c_mid_y, c_mid_z + 0.002)))
+    c_right = bm.verts.new(Vector((-0.008, c_mid_y, c_mid_z + 0.002)))
 
-    # 4 crotch bridge quads connecting front (31, 0, 1) underneath to back (17, 16, 15)
+    # 4 crotch bridge quads connecting front (39, 0, 1) underneath to back (21, 20, 19)
     safe_face(bm, (r0[0], r0[1], c_left, c_center))
-    safe_face(bm, (c_center, c_left, r0[15], r0[16]))
-    safe_face(bm, (r0[31], r0[0], c_center, c_right))
-    safe_face(bm, (c_right, c_center, r0[16], r0[17]))
+    safe_face(bm, (c_center, c_left, r0[19], r0[20]))
+    safe_face(bm, (r0[39], r0[0], c_center, c_right))
+    safe_face(bm, (c_right, c_center, r0[20], r0[21]))
 
-    # Left leg root ring (16 verts): ordered k=0 (front) -> k=4 (outer +X) -> k=8 (back) -> k=12 (inner -X)
-    # Check outer torso verts r0[1..15] (15 verts) + c_left (1 vert) = 16 verts!
-    # Mapping:
-    #   r0[1]  = front-inner  (k=14)
-    #   r0[2]  = front        (k=15)
-    #   r0[3]  = front        (k=0)
-    #   r0[4]  = front-outer  (k=1)
-    #   ...
-    #   r0[7]  = outer (+X)   (k=4)
-    #   ...
-    #   r0[11] = back         (k=8)
-    #   ...
-    #   r0[15] = back-inner   (k=12)
-    #   c_left = inner crotch (k=13)
-    # Let's check exact ring ordering starting at k=0 (front):
-    left_leg_root = [
-        r0[3], r0[4], r0[5], r0[6], r0[7], r0[8], r0[9], r0[10],
-        r0[11], r0[12], r0[13], r0[14], r0[15], c_left, r0[1], r0[2],
-    ]
-    # Exact mirror for right leg root (k=0 front, k=4 outer -X, k=8 back, k=12 inner +X):
-    right_leg_root = [
-        r0[29], r0[28], r0[27], r0[26], r0[25], r0[24], r0[23], r0[22],
-        r0[21], r0[20], r0[19], r0[18], r0[17], c_right, r0[31], r0[30],
-    ]
+    # Left leg root ring (20 verts): k=0 front-outer (r0[5]), k=5 outer (+X, r0[10]), k=10 back-outer (r0[15]), k=15 inner (c_left)!
+    left_leg_root = [r0[i] for i in range(5, 20)] + [c_left, r0[1], r0[2], r0[3], r0[4]]
+    # Exact mirror for right leg root
+    right_leg_root = [r0[i] for i in range(35, 20, -1)] + [c_right, r0[39], r0[38], r0[37], r0[36]]
+
+    # Build 20-vert organic thighs/calves -> clean 20->16 reduction above ankle -> sculpted 5-toe feet!
+    leg_zs_20 = P.LEG_RING_ZS[:-2]   # down to z=0.145 (20 verts)
+    leg_zs_16 = P.LEG_RING_ZS[-2:]   # z=0.112, 0.084 (16 verts -> build_foot!)
 
     for side, root_leg in ((+1.0, left_leg_root), (-1.0, right_leg_root)):
+        root_zs = [v.co.z for v in root_leg]
+        # Measure each root_leg vertex's EXACT angle around the upper thigh axis (cx=0.084, cy=0.011)
+        # so upper thigh edges flow straight down with ZERO twist or hip pinch, relaxing smoothly to uniform 2*pi*k/20!
+        root_thetas = []
+        for k, v in enumerate(root_leg):
+            lx = side * v.co.x - 0.084
+            ly = v.co.y - 0.011
+            th = math.atan2(lx, -ly)
+            # Unwrap relative to uniform target angle 2*pi*k/20 so angular interpolation takes shortest path!
+            th_unif = 2.0 * math.pi * k / 20.0
+            while th - th_unif > math.pi:
+                th -= 2.0 * math.pi
+            while th - th_unif < -math.pi:
+                th += 2.0 * math.pi
+            root_thetas.append(th)
+
         prev_l = root_leg
-        for z_leg in P.LEG_RING_ZS:
-            ring_l = [bm.verts.new(leg_ring_point(z_leg, k, 16, side=side)) for k in range(16)]
+        for step_idx, z_leg in enumerate(leg_zs_20):
+            # Gradually un-slant top 4 thigh rings and relax root angles smoothly over top 6 rings!
+            slant_decay = (0.65, 0.38, 0.18, 0.06)[step_idx] if step_idx < 4 else 0.0
+            ang_relax = smoothstep(0.0, 5.5, float(step_idx + 0.5))
+            ring_l = []
+            for k in range(20):
+                th_unif = 2.0 * math.pi * k / 20.0
+                th_k = root_thetas[k] * (1.0 - ang_relax) + th_unif * ang_relax
+                z_k = z_leg + slant_decay * (root_zs[k] - 0.802)
+                p_k = leg_ring_point(z_k, k, 20, side=side, theta_override=th_k)
+                # Blend first ring softly toward pelvis root contour in XY so hip-to-thigh curve is C1 continuous!
+                if step_idx == 0:
+                    p_blend = root_leg[k].co.lerp(p_k, 0.62)
+                    p_k = Vector((p_blend.x, p_blend.y, p_k.z))
+                ring_l.append(bm.verts.new(p_k))
             if side > 0:
                 bridge_rings(bm, ring_l, prev_l, closed=True)
             else:
                 bridge_rings(bm, prev_l, ring_l, closed=True)
             prev_l = ring_l
-        # Build sculpted 5-toe foot directly onto the bottom ankle ring!
-        build_foot(bm, prev_l, side=side)
 
-    # --- 5. Left & Right 12-Vert Shoulder Openings -> Arms + Sculpted 5-Finger Hands ---
-    # Left shoulder opening boundary (4 cols i=6..10, 2 rows r=15..17):
-    # Ordered to match arm_ring_point(k=0..11):
-    #   k=0..5: Dorsal (+Z) from front (-Y) -> back (+Y):
-    #     (16,6)? Wait: let's check exact positions of the 12 opening vertices!
-    #     Top row (r=17, z=1.394): (17,6), (17,7), (17,8), (17,9), (17,10)  [5 verts, front->back]
-    #     Back mid (r=16, z=1.358): (16,10)
-    #     Bot row (r=15, z=1.322): (15,10), (15,9), (15,8), (15,7), (15,6)  [5 verts, back->front]
-    #     Front mid (r=16, z=1.358): (16,6)
-    #   Compare to arm_ring_point k=0..11:
-    #     k=0: (-Y, +small Z)  -> (16, 6) or (17, 6)?
-    #     k=0..5 has 6 verts across top: [(17,6), (17,7), (17,8), (17,9), (17,10), (16,10)]?
-    #     Wait: look at symmetry! (17,6)..(17,10) is 5 verts (center at (17,8) = exact top!).
-    #     (15,10)..(15,6) is 5 verts (center at (15,8) = exact bottom!).
-    #     (16,10) is exact back (+Y)! (16,6) is exact front (-Y)!
-    #     To match our shifted arm_ring_point (where k=0 is front-top, k=2.5 is top, k=5.5 is back, k=8.5 is bot, k=11.5 is front):
-    #     Shift the shoulder opening angles by just 15° smoothly on the first deltoid ring!
-    #     Specifically map:
-    #       k=0: (17, 6)  [front-top]
-    #       k=1: (17, 7)
-    #       k=2: (17, 8)  [top]
-    #       k=3: (17, 9)
-    #       k=4: (17, 10) [back-top]
-    #       k=5: (16, 10) [back]
-    #       k=6: (15, 10) [back-bot]
-    #       k=7: (15, 9)
-    #       k=8: (15, 8)  [bot]
-    #       k=9: (15, 7)
-    #       k=10:(15, 6)  [front-bot]
-    #       k=11:(16, 6)  [front]
-    #     CHECK THAT! k=11 is front, k=0..4 is top, k=5 is back, k=6..10 is bottom!
-    #     And at the first arm ring (x=0.160), k=0..5 smoothly aligns with arm_ring_point(0..5) — ZERO twist!
+        # Reduce 20 -> 16 cleanly at lower calf -> ankle (z=0.145 -> 0.112) via 2 symmetric 3-to-1 spans {3, 14}!
+        ring_16_a = [bm.verts.new(leg_ring_point(leg_zs_16[0], k, 16, side=side)) for k in range(16)]
+        red_leg = {3, 14}
+        oi, nk = 0, 0
+        while oi < 20:
+            if oi in red_leg:
+                v0, v1, v2, v3 = prev_l[oi], prev_l[oi + 1], prev_l[oi + 2], prev_l[(oi + 3) % 20]
+                u0, u1 = ring_16_a[nk], ring_16_a[(nk + 1) % 16]
+                if side > 0:
+                    reduce_3_to_1_quads(bm, v3, v2, v1, v0, u1, u0)
+                else:
+                    reduce_3_to_1_quads(bm, v0, v1, v2, v3, u0, u1)
+                oi += 3
+                nk += 1
+            else:
+                v0, v1 = prev_l[oi], prev_l[(oi + 1) % 20]
+                u0, u1 = ring_16_a[nk], ring_16_a[(nk + 1) % 16]
+                if side > 0:
+                    safe_face(bm, (u0, u1, v1, v0))
+                else:
+                    safe_face(bm, (v0, v1, u1, u0))
+                oi += 1
+                nk += 1
+        assert nk == 16, f"Expected ankle nk=16, got {nk}"
+
+        ring_16_b = [bm.verts.new(leg_ring_point(leg_zs_16[1], k, 16, side=side)) for k in range(16)]
+        if side > 0:
+            bridge_rings(bm, ring_16_b, ring_16_a, closed=True)
+        else:
+            bridge_rings(bm, ring_16_a, ring_16_b, closed=True)
+
+        # Build sculpted 5-toe foot directly onto the 16-vert ankle ring!
+        build_foot(bm, ring_16_b, side=side)
+
+    # --- 5. Left & Right 16-Vert Shoulder Openings -> 16-Vert Arms -> 12-Vert Wrist -> 5-Finger Hands ---
     left_sh_ring = [
-        torso_rings[17][6], torso_rings[17][7], torso_rings[17][8], torso_rings[17][9], torso_rings[17][10],
-        torso_rings[16][10],
-        torso_rings[15][10], torso_rings[15][9], torso_rings[15][8], torso_rings[15][7], torso_rings[15][6],
-        torso_rings[16][6],
+        torso_rings[17][7], torso_rings[17][8], torso_rings[17][9], torso_rings[17][10],
+        torso_rings[17][11], torso_rings[17][12], torso_rings[17][13],
+        torso_rings[16][13],
+        torso_rings[15][13], torso_rings[15][12], torso_rings[15][11], torso_rings[15][10],
+        torso_rings[15][9], torso_rings[15][8], torso_rings[15][7],
+        torso_rings[16][7],
     ]
     right_sh_ring = [
-        torso_rings[17][26], torso_rings[17][25], torso_rings[17][24], torso_rings[17][23], torso_rings[17][22],
-        torso_rings[16][22],
-        torso_rings[15][22], torso_rings[15][23], torso_rings[15][24], torso_rings[15][25], torso_rings[15][26],
-        torso_rings[16][26],
+        torso_rings[17][33], torso_rings[17][32], torso_rings[17][31], torso_rings[17][30],
+        torso_rings[17][29], torso_rings[17][28], torso_rings[17][27],
+        torso_rings[16][27],
+        torso_rings[15][27], torso_rings[15][28], torso_rings[15][29], torso_rings[15][30],
+        torso_rings[15][31], torso_rings[15][32], torso_rings[15][33],
+        torso_rings[16][33],
     ]
 
-    # Round the shoulder opening vertices slightly outward into a natural deltoid transition!
+    arm_xs_16 = P.ARM_RING_XS[:-1]  # up to x=0.516 (16 verts)
+    x_wrist = P.ARM_RING_XS[-1]     # x=0.542 (12 verts -> build_hand!)
+
     for side, sh_ring in ((+1.0, left_sh_ring), (-1.0, right_sh_ring)):
-        # Gently lift the axilla bottom corners & round the top shoulder corner
-        sh_ring[2].co.z += 0.004
-        sh_ring[8].co.z -= 0.004
+        sh_ring[3].co.z += 0.004
+        sh_ring[11].co.z -= 0.004
         prev_a = sh_ring
-        for x_arm in P.ARM_RING_XS:
-            ring_a = [bm.verts.new(arm_ring_point(x_arm, k, 12, side=side)) for k in range(12)]
+        for x_arm in arm_xs_16:
+            ring_a = [bm.verts.new(arm_ring_point(x_arm, k, 16, side=side)) for k in range(16)]
             if side > 0:
                 bridge_rings(bm, prev_a, ring_a, closed=True)
             else:
                 bridge_rings(bm, ring_a, prev_a, closed=True)
             prev_a = ring_a
-        # Build sculpted 5-finger hand onto the wrist ring!
-        build_hand(bm, prev_a, side=side)
 
-    # --- 6. Gentle Volume-Preserving Taubin Smoothing on Junction Zones ---
-    # Smooth shoulder/axilla, crotch/hip, and breast perimeter transitions while keeping hands/feet/neck crisp!
+        # Reduce 16 -> 12 cleanly at distal forearm -> wrist (2 symmetric 3-to-1 spans at dorsal k=2 & palmar k=10!)
+        wrist_12 = [bm.verts.new(arm_ring_point(x_wrist, k, 12, side=side)) for k in range(12)]
+        red_arm = {2, 10}
+        oi, nk = 0, 0
+        while oi < 16:
+            if oi in red_arm:
+                v0, v1, v2, v3 = prev_a[oi], prev_a[oi + 1], prev_a[oi + 2], prev_a[(oi + 3) % 16]
+                u0, u1 = wrist_12[nk], wrist_12[(nk + 1) % 12]
+                if side > 0:
+                    reduce_3_to_1_quads(bm, v0, v1, v2, v3, u0, u1)
+                else:
+                    reduce_3_to_1_quads(bm, v3, v2, v1, v0, u1, u0)
+                oi += 3
+                nk += 1
+            else:
+                v0, v1 = prev_a[oi], prev_a[(oi + 1) % 16]
+                u0, u1 = wrist_12[nk], wrist_12[(nk + 1) % 12]
+                if side > 0:
+                    safe_face(bm, (v0, v1, u1, u0))
+                else:
+                    safe_face(bm, (u0, u1, v1, v0))
+                oi += 1
+                nk += 1
+        assert nk == 12, f"Expected wrist nk=12, got {nk}"
+
+        # Build sculpted 5-finger hand directly onto the 12-vert wrist ring!
+        build_hand(bm, wrist_12, side=side)
+
+    # --- 6. Gentle Volume-Preserving Taubin Smoothing on Junction Zones (PROTECTING FULL BREAST VOLUME!) ---
     def junction_smooth_weight(v):
+        if v in breast_protected:
+            return 0.0  # NEVER flatten the sculpted full breast dome!
         co = v.co
-        # Pin top neck ring completely so head stitches cleanly
         if co.z > 1.448:
-            return 0.0
-        # Keep hands and feet crisp
-        if abs(co.x) > 0.50 or co.z < 0.14:
-            return 0.0
-        # Strongest fairing at shoulder/axilla, groin/hip, and 3-to-1 trapezius transition
-        w_sh = gauss(co.z, 1.355, 0.048) * smoothstep(0.08, 0.14, abs(co.x)) * (1.0 - smoothstep(0.18, 0.25, abs(co.x)))
-        w_hip = gauss(co.z, 0.825, 0.048) * (1.0 - smoothstep(0.12, 0.20, abs(co.x)))
-        w_trap = gauss(co.z, 1.415, 0.024)
-        w_br = gauss(co.z, 1.258, 0.065) * smoothstep(0.015, 0.035, abs(co.x)) * (1.0 - smoothstep(0.11, 0.14, abs(co.x))) * smoothstep(0.0, -0.05, co.y)
-        return min(1.0, max(0.18, w_sh * 0.95, w_hip * 0.90, w_trap * 0.85, w_br * 0.65))
+            return 0.0  # Pin top neck ring for exact 32-vert head stitch
+        if abs(co.x) > 0.49 or co.z < 0.14:
+            return 0.0  # Keep hands and feet crisp
+        w_sh = gauss(co.z, 1.356, 0.048) * smoothstep(0.08, 0.14, abs(co.x)) * (1.0 - smoothstep(0.18, 0.25, abs(co.x)))
+        w_hip = gauss(co.z, 0.820, 0.058)
+        w_trap = gauss(co.z, 1.418, 0.024)
+        # Light perimeter-only blend around outer breast border (never interior dome)
+        w_br_edge = gauss(co.z, 1.260, 0.072) * smoothstep(0.012, 0.030, abs(co.x)) * (1.0 - smoothstep(0.12, 0.15, abs(co.x))) * smoothstep(0.0, -0.05, co.y)
+        return min(1.0, max(0.12, w_sh * 0.92, w_hip * 0.90, w_trap * 0.85, w_br_edge * 0.32))
 
-    taubin_smooth_bm(bm, iterations=6, lam=0.42, mu=-0.44, mask_fn=junction_smooth_weight, pin_boundary=True)
+    taubin_smooth_bm(bm, iterations=6, lam=0.40, mu=-0.42, mask_fn=junction_smooth_weight, pin_boundary=True)
+    # 2 ultra-mild volume-preserving fairing passes across breast dome (removes any polygon facet, zero flattening!)
+    taubin_smooth_bm(bm, iterations=2, lam=0.22, mu=-0.23, mask_fn=lambda v: 0.75 if v in breast_protected else 0.0, pin_boundary=True)
 
-    # Enforce exact X=0 symmetry and smooth normals!
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.verts.ensure_lookup_table()
     bm.verts.index_update()
     neck_ring_indices = [v.index for v in neck_rings[-1]]
 
-    # Write into Blender mesh object
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()

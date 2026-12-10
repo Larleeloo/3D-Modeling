@@ -28,6 +28,9 @@ def pchip(xs, ys, xq):
     """Monotone cubic (Fritsch-Carlson) interpolation with zero overshoot."""
     xs = np.asarray(xs, dtype=np.float64)
     ys = np.asarray(ys, dtype=np.float64)
+    if len(xs) > 1 and xs[0] > xs[-1]:
+        xs = xs[::-1]
+        ys = ys[::-1]
     scalar = np.ndim(xq) == 0
     xq_arr = np.atleast_1d(np.asarray(xq, dtype=np.float64))
     n = len(xs)

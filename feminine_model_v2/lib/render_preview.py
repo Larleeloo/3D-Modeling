@@ -63,6 +63,7 @@ def setup_studio_scene(samples=32, exposure=0.02):
     ]
     for nm, loc, rot, en, col, sz in lights_spec:
         ld = bpy.data.lights.new(nm, "AREA")
+        ld.shape = "DISK"
         ld.energy = en
         ld.color = col
         ld.size = sz

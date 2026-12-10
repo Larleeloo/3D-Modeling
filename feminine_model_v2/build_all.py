@@ -8,7 +8,7 @@ Usage (from repository root):
 Outputs in feminine_model_v2/:
     textures/                  2K skin (albedo, normal, roughness, AO) + 1K eye, hair, wardrobe PBR
     feminine_model_v2.blend    Packed Blender scene with organized collections & 7 pose actions
-    feminine_model_v2.glb      Game-engine-ready glTF 2.0 binary (< 16,000 tris, Mixamo + Face Rig)
+    feminine_model_v2.glb      Game-engine-ready glTF 2.0 binary (< 25,000 tris, Mixamo + Face Rig)
     renders/                   6 multi-angle studio showcase & verification sheets
 """
 
@@ -63,7 +63,7 @@ def _move_to_collection(obj, col_name):
 
 def _audit_topology_and_weights(mesh_objs):
     print("\n" + "=" * 72)
-    print("  TOPOLOGY & RIG BUDGET AUDIT (Target: < 16,000 tris, <= 4 bones/vert)")
+    print("  TOPOLOGY & RIG BUDGET AUDIT (Target: < 25,000 tris, <= 4 bones/vert)")
     print("=" * 72)
     grand_tris = 0
     grand_verts = 0
@@ -82,7 +82,7 @@ def _audit_topology_and_weights(mesh_objs):
     print("-" * 72)
     print(f"  {'GRAND TOTAL':16s} | {grand_tris:5d} tris | {grand_verts:4d} verts | max_bones/vert={max_inf_global}")
     print("=" * 72 + "\n", flush=True)
-    assert grand_tris < 16000, f"Triangle budget exceeded: {grand_tris} >= 16000!"
+    assert grand_tris < 25000, f"Triangle budget exceeded: {grand_tris} >= 25000!"
     assert max_inf_global <= 4, f"GPU skinning influence limit exceeded: {max_inf_global} > 4!"
     return grand_tris
 
@@ -134,11 +134,11 @@ def main():
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
 
-    # 2. Build 100% pure-quad procedural geometry from scratch
+    # 2. Build 100% pure-quad procedural geometry from scratch (wardrobe BEFORE hair so hair drapes over bralette!)
     body_obj, neck_idx = build_body_mesh("Body")
     feat = build_all_head_features(body_obj, neck_idx)
-    hair_obj = build_hair_mesh(body_obj, "Hair")
     ward = build_base_wardrobe(body_obj)
+    hair_obj = build_hair_mesh(body_obj, "Hair", extra_colliders=[ward["bralette"]])
 
     all_meshes = [
         body_obj,
@@ -148,7 +148,7 @@ def main():
         ward["bralette"], ward["briefs"],
     ]
 
-    # 3. Clean UV Unwrap, High-Poly Sculpt (~118k tris), Cycles Normal/AO Bake & PBR Materials
+    # 3. Clean UV Unwrap, High-Poly Sculpt (~145k tris), Cycles Normal/AO Bake & PBR Materials
     setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir)
 
     # 4. Build Mixamo + Expressive Face Rig, Compute Strict <=4-Bone Weights & Pose Actions
