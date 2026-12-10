@@ -94,9 +94,9 @@ def torso_point(z, theta):
 
 
 def breast_displacement(co):
-    """Full, naturally rounded teardrop anatomical breast displacement (never flat!)."""
+    """Natural anatomical teardrop breast displacement (soft upper slope, gentle gravity lower pole)."""
     ax = abs(co.x)
-    if co.y > 0.025 or co.z < 1.170 or co.z > 1.385 or ax < 0.002 or ax > 0.155:
+    if co.y > 0.025 or co.z < 1.162 or co.z > 1.388 or ax < 0.002 or ax > 0.160:
         return Vector((0.0, 0.0, 0.0))
 
     sx = 1.0 if co.x >= 0.0 else -1.0
@@ -111,39 +111,39 @@ def breast_displacement(co):
     r2 = u * u + v * v
     front_w = smoothstep(0.024, -0.036, co.y)
 
-    # Crisp subtle inframammary under-fold crease tucked softly right under the lower pole!
+    # Smooth continuous inframammary transition (let natural lower-pole overhang create shadow organically — ZERO crease pinch!)
     if r2 >= 1.0:
-        if dz < -0.015 and 1.0 <= r2 < 1.32:
-            fold = math.sin(math.pi * (r2 - 1.0) / 0.32) * smoothstep(-0.20, -0.75, v) * smoothstep(0.008, 0.030, ax) * front_w
-            return Vector((0.0, +0.0042 * fold, 0.0))
+        if dz < -0.018 and 1.0 <= r2 < 1.28:
+            fold = math.sin(math.pi * (r2 - 1.0) / 0.28) * smoothstep(-0.30, -0.82, v) * smoothstep(0.012, 0.036, ax) * front_w
+            return Vector((0.0, +0.0004 * fold, 0.0))
         return Vector((0.0, 0.0, 0.0))
 
-    # Full convex rounded teardrop dome:
-    # Lower pole swells generously into a smooth rounded underside with C1 rim entry — zero flat pancake, zero sharp step!
-    # Upper pole flows gracefully up toward the upper chest with full natural volume!
+    # True anatomical teardrop curve:
+    # - Upper pole (dz >= 0): smooth gentle gradual slope (t^1.48) flowing organically from collarbones!
+    # - Lower pole (dz < 0): softly full rounded teardrop curve with gentle gravity settle!
     t = 1.0 - r2
-    rim = smoothstep(0.0, 0.14, t)
+    rim = smoothstep(0.0, 0.22, t)
     if dz >= 0.0:
-        prof = (t ** 1.05) * (1.15 - 0.15 * t)
+        prof = (t ** 1.48)
     else:
-        prof = (t ** 0.78) * (1.00 + 0.22 * (1.0 - t)) * (0.25 + 0.75 * rim)
+        prof = (t ** 0.96) * (1.00 + 0.08 * (1.0 - t)) * (0.42 + 0.58 * rim)
 
-    cleave_w = smoothstep(0.004, 0.024, ax)
+    cleave_w = smoothstep(0.006, 0.030, ax)
     amp = P.BREAST_PROJECTION * prof * cleave_w * front_w
 
     dy = -amp
-    # Gentle natural gravity teardrop drop (fullest volume sits slightly below center)
-    dz_sag = -0.18 * amp * (1.0 - max(0.0, v)) * smoothstep(0.08, 0.80, prof)
-    # Natural slight anatomical outward splay wrapping the side ribcage
-    dx_splay = sx * 0.10 * amp * smoothstep(-0.30, 0.70, u)
+    # Gentle natural gravity settle (keeps lower torso rows evenly spaced — ZERO horizontal pinch line!)
+    dz_sag = -0.16 * amp * (1.0 - max(0.0, v)) * smoothstep(0.08, 0.80, prof)
+    # Gentle natural outward splay following ribcage curvature
+    dx_splay = sx * 0.13 * amp * smoothstep(-0.25, 0.75, u)
 
-    # Soft natural areola & nipple projection on bare anatomical mesh
-    r_nip = math.hypot((ax - (P.BREAST_X + 0.004)) / 0.019, (co.z - (P.BREAST_Z - 0.009)) / 0.019)
+    # Delicate natural areola & nipple contour on bare anatomical mesh
+    r_nip = math.hypot((ax - (P.BREAST_X + 0.005)) / 0.019, (co.z - (P.BREAST_Z - 0.008)) / 0.019)
     if r_nip < 1.0:
-        dy -= 0.0028 * (1.0 - r_nip * r_nip) ** 1.5 * front_w
-    r_tip = math.hypot((ax - (P.BREAST_X + 0.004)) / 0.0062, (co.z - (P.BREAST_Z - 0.010)) / 0.0062)
+        dy -= 0.0020 * (1.0 - r_nip * r_nip) ** 1.6 * front_w
+    r_tip = math.hypot((ax - (P.BREAST_X + 0.005)) / 0.0058, (co.z - (P.BREAST_Z - 0.009)) / 0.0058)
     if r_tip < 1.0:
-        dy -= 0.0042 * (1.0 - r_tip * r_tip) ** 1.4 * front_w
+        dy -= 0.0030 * (1.0 - r_tip * r_tip) ** 1.5 * front_w
 
     return Vector((dx_splay, dy, dz_sag))
 
@@ -1130,8 +1130,8 @@ def build_body_mesh(name="Body"):
         return min(1.0, max(0.12, w_sh * 0.92, w_hip * 0.90, w_trap * 0.85, w_br_edge * 0.32))
 
     taubin_smooth_bm(bm, iterations=6, lam=0.40, mu=-0.42, mask_fn=junction_smooth_weight, pin_boundary=True)
-    # 2 ultra-mild volume-preserving fairing passes across breast dome (removes any polygon facet, zero flattening!)
-    taubin_smooth_bm(bm, iterations=2, lam=0.22, mu=-0.23, mask_fn=lambda v: 0.75 if v in breast_protected else 0.0, pin_boundary=True)
+    # 3 mild volume-preserving fairing passes across breast dome for silky natural teardrop contours!
+    taubin_smooth_bm(bm, iterations=3, lam=0.25, mu=-0.26, mask_fn=lambda v: 0.78 if v in breast_protected else 0.0, pin_boundary=True)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.verts.ensure_lookup_table()

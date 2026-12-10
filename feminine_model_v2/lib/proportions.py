@@ -71,15 +71,15 @@ SHOULDER_RING_START = 15
 SHOULDER_RING_END = 17
 
 # =====================================================================
-# BREAST PARAMETERS (full, naturally rounded teardrop bust — never flat!)
+# BREAST PARAMETERS (soft, natural anatomical teardrop bust — zero push-up sphere!)
 # =====================================================================
-BREAST_X = 0.065          # natural balanced apex lateral offset (symmetrical ±X)
-BREAST_Z = 1.260          # apex height
-BREAST_PROJECTION = 0.078 # lush, naturally rounded forward projection (~C/D cup silhouette!)
-BREAST_RX_IN = 0.059      # soft natural medial cleavage curve
-BREAST_RX_OUT = 0.079     # full smooth lateral ribcage wrap
-BREAST_RZ_DOWN = 0.064    # rich rounded lower pole down into inframammary crease
-BREAST_RZ_UP = 0.100      # graceful smooth upper chest slope
+BREAST_X = 0.069          # natural anatomical lateral spacing
+BREAST_Z = 1.252          # natural soft gravity-settled apex height
+BREAST_PROJECTION = 0.065 # graceful natural B+/C cup projection matching slender frame
+BREAST_RX_IN = 0.074      # soft rounded medial slope into natural sternum valley
+BREAST_RX_OUT = 0.095     # smooth natural lateral wrap into ribcage
+BREAST_RZ_DOWN = 0.060    # soft full rounded teardrop lower pole (zero crease pinch!)
+BREAST_RZ_UP = 0.112      # long, silky gradual upper-chest slope (zero bolted-on top shelf!)
 
 # =====================================================================
 # LEG PROFILE (strictly ascending Z -> seamless organic hip-to-thigh sweep!)
@@ -151,14 +151,14 @@ HEAD = dict(
     nose_bridge_z=1.576,
     nose_bridge_y=-0.0785,
     eye_z=1.5740,          # youthful classic beauty eye line (~43% from chin -> zero long midface!)
-    eye_x=0.0298,          # 59.6 mm classic Rule-of-Fifths feminine IPD (warm, balanced, engaging!)
-    eye_y=-0.0622,         # deeply nestled inside brow & orbital rim (cornea ~8 mm behind brow!)
-    eye_r=0.0128,          # expressive 25.6 mm eyeball with soulful ~12.6 mm warm hazel iris!
-    eye_in_x=0.0176,       # inner canthus X (strictly lateral of c0=2 at 10.5 deg -> ZERO inner crease!)
-    eye_out_x=0.0422,      # outer canthus X (24.6 mm luminous pretty almond width -> ZERO outer clip!)
-    eye_tilt=0.0022,       # subtle pretty feminine outer lift
-    eye_top_h=0.0063,      # serene, soulful upper lid gently kissing top ~18% of iris!
-    eye_bot_h=0.0048,      # gentle lower lid kissing bottom of iris
+    eye_x=0.0300,          # 60.0 mm classic Rule-of-Fifths feminine IPD
+    eye_y=-0.0626,         # deeply nestled inside brow & orbital rim (cornea ~8 mm behind brow!)
+    eye_r=0.0124,          # natural 24.8 mm anatomical eyeball with realistic ~10.7 mm iris!
+    eye_in_x=0.0181,       # inner canthus X (strictly lateral of c0=2 at 10.5 deg -> ZERO inner crease!)
+    eye_out_x=0.0423,      # outer canthus X (24.2 mm pretty almond width -> crisp white sclera on both sides!)
+    eye_tilt=0.0020,       # subtle pretty feminine outer lift
+    eye_top_h=0.0058,      # natural upper lid gently kissing top ~15% of realistic iris!
+    eye_bot_h=0.0046,      # gentle lower lid kissing bottom of iris
     brow_z=1.5910,         # graceful open brow arch framing larger soulful eyes!
     forehead_z=1.628,
     crown_z=1.676,         # compact, naturally rounded feminine cranium

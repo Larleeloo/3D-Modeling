@@ -2,14 +2,14 @@
 
 Usage (from repository root):
     blender --background --factory-startup --python feminine_model_v2/build_all.py
-    blender --background --factory-startup --python feminine_model_v2/build_all.py -- --samples 36
+    blender --background --factory-startup --python feminine_model_v2/build_all.py -- --samples 24
     blender --background --factory-startup --python feminine_model_v2/build_all.py -- --skip-renders
 
 Outputs in feminine_model_v2/:
-    textures/                  2K skin (albedo, normal, roughness, AO) + 1K eye, hair, wardrobe PBR
-    feminine_model_v2.blend    Packed Blender scene with organized collections & 7 pose actions
-    feminine_model_v2.glb      Game-engine-ready glTF 2.0 binary (< 25,000 tris, Mixamo + Face Rig)
-    renders/                   6 multi-angle studio showcase & verification sheets
+    textures/                  2K skin (albedo, normal, roughness, AO) + 6x1K eye colors, hair, wisps, wardrobe PBR
+    feminine_model_v2.blend    Packed Blender scene with organized collections, 35 facial variants & 7 pose actions
+    feminine_model_v2.glb      Game-engine-ready glTF 2.0 binary (< 25,000 tris, Mixamo + Face Rig, Morphs + KHR variants)
+    renders/                   8 multi-angle studio showcase & verification sheets (including all 35 facial variants)
 """
 
 import argparse
@@ -27,9 +27,10 @@ if REPO_ROOT not in sys.path:
 from feminine_model_v2.lib.math_utils import mesh_stats
 from feminine_model_v2.lib.body_mesh import build_body_mesh
 from feminine_model_v2.lib.head_mesh import build_all_head_features
-from feminine_model_v2.lib.hair_mesh import build_hair_mesh
+from feminine_model_v2.lib.hair_mesh import build_hair_mesh, build_hair_wisps
 from feminine_model_v2.lib.wardrobe_base import build_base_wardrobe
 from feminine_model_v2.lib.uv_and_sculpt import setup_all_pbr_materials
+from feminine_model_v2.lib.face_variants import build_all_facial_variants, reset_facial_variants
 from feminine_model_v2.lib.rigging import (
     build_armature,
     skin_all_character_parts,
@@ -45,7 +46,7 @@ from feminine_model_v2.lib.render_preview import (
 def _parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     p = argparse.ArgumentParser(description="Build feminine_model_v2 from scratch in Blender.")
-    p.add_argument("--samples", type=int, default=32, help="Cycles render samples for showcase sheets (default: 32)")
+    p.add_argument("--samples", type=int, default=24, help="Cycles render samples for showcase sheets (default: 24)")
     p.add_argument("--skip-renders", action="store_true", help="Skip rendering showcase sheets")
     return p.parse_args(argv)
 
@@ -74,10 +75,11 @@ def _audit_topology_and_weights(mesh_objs):
         grand_verts += st["verts"]
         max_inf = max((len(v.groups) for v in obj.data.vertices), default=0)
         max_inf_global = max(max_inf_global, max_inf)
+        n_sk = (len(obj.data.shape_keys.key_blocks) - 1) if obj.data.shape_keys else 0
         print(
             f"  {obj.name:16s} | {st['tris']:5d} tris | {st['verts']:4d} verts | "
             f"tri={st['tri_faces']} ngon={st['ngons']} nm={st['non_manifold']} bnd={st['boundary_edges']} | "
-            f"max_inf={max_inf}"
+            f"max_inf={max_inf} | morphs={n_sk}"
         )
     print("-" * 72)
     print(f"  {'GRAND TOTAL':16s} | {grand_tris:5d} tris | {grand_verts:4d} verts | max_bones/vert={max_inf_global}")
@@ -88,8 +90,12 @@ def _audit_topology_and_weights(mesh_objs):
 
 
 def export_glb(char_objs, arm_obj, glb_path):
-    """Export character + armature cleanly as game-engine-ready glTF 2.0 binary (.glb)."""
+    """Export character + armature + 35 facial variants (Morph Targets + KHR_materials_variants) as .glb."""
     reset_pose(arm_obj)
+    addon = bpy.context.preferences.addons.get("io_scene_gltf2")
+    if addon and hasattr(addon.preferences, "KHR_materials_variants_ui"):
+        addon.preferences.KHR_materials_variants_ui = True
+
     bpy.ops.object.select_all(action="DESELECT")
     arm_obj.select_set(True)
     for obj in char_objs:
@@ -112,6 +118,9 @@ def export_glb(char_objs, arm_obj, glb_path):
         export_skins=True,
         export_all_influences=False,
         export_def_bones=False,
+        export_morph=True,
+        export_morph_normal=True,
+        export_morph_reset_sk_data=True,
         export_animations=True,
         export_lights=False,
         export_cameras=False,
@@ -139,52 +148,60 @@ def main():
     feat = build_all_head_features(body_obj, neck_idx)
     ward = build_base_wardrobe(body_obj)
     hair_obj = build_hair_mesh(body_obj, "Hair", extra_colliders=[ward["bralette"]])
+    hair_wisps_obj = build_hair_wisps(body_obj, "Hair_Wisps")
 
     all_meshes = [
         body_obj,
         feat["eye_l"], feat["eye_r"], feat["lashes"], feat["brows"],
         feat["teeth_upper"], feat["teeth_lower"], feat["tongue"],
-        hair_obj,
+        hair_obj, hair_wisps_obj,
         ward["bralette"], ward["briefs"],
     ]
 
-    # 3. Clean UV Unwrap, High-Poly Sculpt (~145k tris), Cycles Normal/AO Bake & PBR Materials
-    setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir)
+    # 3. Clean UV Unwrap, High-Poly Sculpt (~145k tris), Cycles Normal/AO Bake & PBR Materials (+ 6 KHR Eye Colors!)
+    pbr_info = setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_obj=hair_wisps_obj)
 
-    # 4. Build Mixamo + Expressive Face Rig, Compute Strict <=4-Bone Weights & Pose Actions
+    # 4. Build All 35 In-Game Toggleable Seamless Facial Feature Variations (Shape Keys + KHR Eye Colors!)
+    build_all_facial_variants(body_obj, feat)
+
+    # 5. Build Mixamo + Expressive Face Rig, Compute Strict <=4-Bone Weights & Pose Actions
     arm_obj = build_armature("Armature")
-    skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward)
+    skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward, hair_wisps_obj=hair_wisps_obj)
     create_pose_actions(arm_obj)
 
-    # 5. Organize clean Outliner Collections (Wardrobe_Base toggleable!)
+    # 6. Organize clean Outliner Collections (Wardrobe_Base toggleable!)
     _move_to_collection(arm_obj, "Rig")
     _move_to_collection(body_obj, "Character_Body")
     for k in ("eye_l", "eye_r", "lashes", "brows", "teeth_upper", "teeth_lower", "tongue"):
         _move_to_collection(feat[k], "Face_Features")
     _move_to_collection(hair_obj, "Hair")
+    _move_to_collection(hair_wisps_obj, "Hair")
     _move_to_collection(ward["bralette"], "Wardrobe_Base")
     _move_to_collection(ward["briefs"], "Wardrobe_Base")
 
-    # 6. Strict Topology & GPU Weight Audit
+    # 7. Strict Topology & GPU Weight Audit
     _audit_topology_and_weights(all_meshes)
 
-    # 7. Setup Studio Lighting/Camera for the .blend viewport & Pack all PBR textures
+    # 8. Setup Studio Lighting/Camera for the .blend viewport & Pack all PBR textures
+    reset_facial_variants(body_obj, feat, eye_mats=pbr_info["eye_mats"])
     setup_studio_scene(samples=args.samples, exposure=0.02)
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
     mb_blend = os.path.getsize(blend_path) / (1024 * 1024)
     print(f"[save] Saved packed {blend_path} ({mb_blend:.2f} MB)", flush=True)
 
-    # 8. Export Game-Engine-Ready glTF 2.0 Binary (.glb)
+    # 9. Export Game-Engine-Ready glTF 2.0 Binary (.glb)
     export_glb(all_meshes, arm_obj, glb_path)
 
-    # 9. Render Studio Showcase & Verification Sheets
+    # 10. Render Studio Showcase & Verification Sheets (including 35 Facial Variants + Animated Combos!)
     if not args.skip_renders:
         render_all_showcase_sheets(
             arm_obj, body_obj, feat, hair_obj, ward,
             out_dir=render_dir,
             ref_glb_path=ref_glb if os.path.exists(ref_glb) else None,
             samples=args.samples,
+            hair_wisps_obj=hair_wisps_obj,
+            eye_mats=pbr_info["eye_mats"],
         )
 
     print(f"\n[DONE] Built feminine_model_v2 completely from scratch in {time.time() - t0:.1f}s!", flush=True)

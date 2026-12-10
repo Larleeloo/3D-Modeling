@@ -16,6 +16,17 @@ from mathutils import Vector
 from PIL import Image, ImageDraw
 
 from .rigging import apply_pose, reset_pose
+from .face_variants import (
+    EYE_SHAPE_SPECS,
+    MOUTH_SHAPE_SPECS,
+    BROW_SHAPE_SPECS,
+    NOSE_SHAPE_SPECS,
+    JAW_SHAPE_SPECS,
+    EAR_SHAPE_SPECS,
+    reset_facial_variants,
+    apply_facial_variant,
+)
+from .uv_and_sculpt import EYE_COLOR_SPECS
 
 
 def setup_studio_scene(samples=32, exposure=0.02):
@@ -112,6 +123,48 @@ def _stitch_horizontal(paths, out_path, labels=None):
     print(f"[render] Saved {out_path}")
 
 
+def _stitch_grid(row_specs, out_path):
+    """Stitch a list of (row_title, [(path, panel_label), ...]) rows into a clean labeled showcase grid."""
+    sample_im = Image.open(row_specs[0][1][0][0]).convert("RGB")
+    pw, ph = sample_im.size
+    n_cols = len(row_specs[0][1])
+    n_rows = len(row_specs)
+    header_h = 28
+
+    total_w = pw * n_cols
+    total_h = (ph + header_h) * n_rows
+    sheet = Image.new("RGB", (total_w, total_h), (20, 22, 28))
+    draw = ImageDraw.Draw(sheet)
+
+    all_tmp = []
+    for r_idx, (row_title, cells) in enumerate(row_specs):
+        y_top = r_idx * (ph + header_h)
+        # Clean dark slate category header strip
+        draw.rectangle([0, y_top, total_w, y_top + header_h], fill=(28, 32, 42))
+        draw.line([(0, y_top), (total_w, y_top)], fill=(58, 64, 80), width=2)
+        draw.text((12, y_top + 8), row_title, fill=(242, 245, 252))
+
+        for c_idx, (p, lbl) in enumerate(cells):
+            all_tmp.append(p)
+            im = Image.open(p).convert("RGB")
+            x0 = c_idx * pw
+            y0 = y_top + header_h
+            sheet.paste(im, (x0, y0))
+            if c_idx > 0:
+                draw.line([(x0, y0), (x0, y0 + ph)], fill=(44, 48, 60), width=2)
+            tw = len(lbl) * 6 + 16
+            bx, by = x0 + 8, y0 + ph - 26
+            draw.rectangle([bx, by, bx + tw, by + 20], fill=(15, 17, 23))
+            draw.text((bx + 8, by + 4), lbl, fill=(235, 238, 246))
+
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    sheet.save(out_path)
+    for p in all_tmp:
+        if os.path.exists(p):
+            os.remove(p)
+    print(f"[render] Saved {out_path}")
+
+
 def render_views_sheet(cam, views, out_path, res=(500, 720), lens=85.0):
     """Render a list of (label, cam_pos, cam_target) tuples and stitch horizontally."""
     scene = bpy.context.scene
@@ -135,12 +188,22 @@ def _set_wardrobe_visibility(ward, visible):
         obj.hide_viewport = not visible
 
 
+def _set_hair_visibility(hair_obj, hair_wisps_obj, visible):
+    hair_obj.hide_render = not visible
+    hair_obj.hide_viewport = not visible
+    if hair_wisps_obj is not None:
+        hair_wisps_obj.hide_render = not visible
+        hair_wisps_obj.hide_viewport = not visible
+
+
 def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
-                               ref_glb_path=None, samples=32):
-    """Render all 6 studio showcase & verification sheets into out_dir."""
+                               ref_glb_path=None, samples=32,
+                               hair_wisps_obj=None, eye_mats=None):
+    """Render all 8 studio showcase & verification sheets into out_dir."""
     os.makedirs(out_dir, exist_ok=True)
     cam, _ = setup_studio_scene(samples=samples, exposure=0.02)
     reset_pose(arm_obj)
+    reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
 
     full_views = [
         ("Front", (0.00, -4.30, 0.86), (0.00, 0.00, 0.86)),
@@ -149,23 +212,23 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
         ("Back",  (0.00,  4.30, 0.86), (0.00, 0.00, 0.86)),
     ]
 
-    # 1. Clothed full-body turnaround (Hair + Base Athletic Layer)
+    # 1. Clothed full-body turnaround (Hair + Hair_Wisps + Base Athletic Layer)
     _set_wardrobe_visibility(ward, True)
-    hair_obj.hide_render = False
+    _set_hair_visibility(hair_obj, hair_wisps_obj, True)
     render_views_sheet(
         cam, full_views, os.path.join(out_dir, "01_turnaround_clothed.png"),
         res=(500, 720),
     )
 
-    # 2. Bare anatomical turnaround (proves clean seamless anatomy & baked normal detail)
+    # 2. Bare anatomical turnaround (proves clean seamless anatomy & natural bust + baked normal detail)
     _set_wardrobe_visibility(ward, False)
-    hair_obj.hide_render = True
+    _set_hair_visibility(hair_obj, hair_wisps_obj, False)
     render_views_sheet(
         cam, full_views, os.path.join(out_dir, "02_turnaround_bare.png"),
         res=(500, 720),
     )
     _set_wardrobe_visibility(ward, True)
-    hair_obj.hide_render = False
+    _set_hair_visibility(hair_obj, hair_wisps_obj, True)
 
     # 3. Expressive Face Close-up Sheet (Front, 3/4, Side, Back Hair)
     face_views = [
@@ -205,7 +268,6 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     scene.render.resolution_x, scene.render.resolution_y = (500, 700)
     pw_paths, pw_labels = [], []
 
-    # 5a. Natural Idle Pose (3/4 view)
     apply_pose(arm_obj, "Pose_Idle_Natural")
     _aim_camera(cam, (2.05, -3.75, 0.86), (0.00, 0.00, 0.86), lens=85.0)
     p0 = os.path.join(out_dir, "_tmp_pw_0.png")
@@ -213,7 +275,6 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     bpy.ops.render.render(write_still=True)
     pw_paths.append(p0); pw_labels.append("Pose: Idle")
 
-    # 5b. Walk Stride Pose (3/4 view)
     apply_pose(arm_obj, "Pose_Walk_Stride")
     _aim_camera(cam, (2.75, -3.25, 0.86), (0.00, 0.00, 0.86), lens=85.0)
     p1 = os.path.join(out_dir, "_tmp_pw_1.png")
@@ -221,7 +282,6 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     bpy.ops.render.render(write_still=True)
     pw_paths.append(p1); pw_labels.append("Pose: Walk Stride")
 
-    # 5c & 5d. Clean Clay + Crisp Quad Wireframe Overlay (Rest T-Pose)
     reset_pose(arm_obj)
     wire_clay_mat = bpy.data.materials.new("_TmpClayWire")
     wire_clay_mat.use_nodes = True
@@ -236,7 +296,6 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     wbsdf.inputs["Base Color"].default_value = (0.06, 0.08, 0.14, 1.0)
     wbsdf.inputs["Roughness"].default_value = 0.4
 
-    # Create temporary wireframe cage overlay on Body (using Wireframe modifier on a copy so real Body stays untouched!)
     prev_body_mats = list(body_obj.data.materials)
     body_obj.data.materials.clear()
     body_obj.data.materials.append(wire_clay_mat)
@@ -253,7 +312,7 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     bpy.context.scene.collection.objects.link(wire_copy)
 
     _set_wardrobe_visibility(ward, False)
-    hair_obj.hide_render = True
+    _set_hair_visibility(hair_obj, hair_wisps_obj, False)
 
     _aim_camera(cam, (0.00, -4.30, 0.86), (0.00, 0.00, 0.86), lens=85.0)
     p2 = os.path.join(out_dir, "_tmp_pw_2.png")
@@ -261,7 +320,6 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     bpy.ops.render.render(write_still=True)
     pw_paths.append(p2); pw_labels.append("All-Quad Topology (Body)")
 
-    # Thinner crisp wireframe for tight face close-up!
     wmod.thickness = 0.00045
     _aim_camera(cam, (0.28, -0.58, 1.572), (0.00, -0.01, 1.568), lens=85.0)
     p3 = os.path.join(out_dir, "_tmp_pw_3.png")
@@ -269,7 +327,6 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     bpy.ops.render.render(write_still=True)
     pw_paths.append(p3); pw_labels.append("All-Quad Topology (Face)")
 
-    # Clean up wireframe temp objects & restore materials
     bpy.data.objects.remove(wire_copy, do_unlink=True)
     body_obj.data.materials.clear()
     for m in prev_body_mats:
@@ -277,7 +334,7 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     bpy.data.materials.remove(wire_clay_mat)
     bpy.data.materials.remove(wire_edge_mat)
     _set_wardrobe_visibility(ward, True)
-    hair_obj.hide_render = False
+    _set_hair_visibility(hair_obj, hair_wisps_obj, True)
 
     _stitch_horizontal(pw_paths, os.path.join(out_dir, "05_poses_and_wireframe.png"), labels=pw_labels)
 
@@ -286,12 +343,10 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
         pre_objs = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=ref_glb_path)
         ref_objs = [o for o in bpy.data.objects if o not in pre_objs]
-        # Put reference model cleanly into REST T-pose and show only base body + base underwear + hair/face
         keep_prefixes = (
             "body", "undertop_bandeau", "underwear_briefs",
             "eyes_emerald", "brows_arched", "ears_round", "mouth_full", "nose_straight", "hair_waves",
         )
-        ref_arms = []
         ref_kept = []
         for o in ref_objs:
             if o.type == "ARMATURE":
@@ -299,7 +354,6 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
                 o.animation_data_clear()
                 o.rotation_mode = "XYZ"
                 o.rotation_euler = (0.0, 0.0, 0.0)
-                ref_arms.append(o)
             elif o.type == "MESH":
                 keep = any(o.name == p or o.name.startswith(p + "~") for p in keep_prefixes)
                 o.hide_render = not keep
@@ -307,7 +361,6 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
                 if keep:
                     ref_kept.append(o)
         bpy.context.view_layer.update()
-        # Ground reference model feet cleanly to Z=0.0 and center X at -0.74
         z_min_ref = min(
             ((m.matrix_world @ v.co).z for m in ref_kept for v in m.data.vertices),
             default=0.0,
@@ -328,9 +381,100 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
             res=(840, 720),
         )
 
-        # Restore arm_obj to origin and delete temporary reference import
         arm_obj.location.x = 0.0
         for o in ref_objs:
             if o.name in bpy.data.objects:
                 bpy.data.objects.remove(o, do_unlink=True)
         bpy.context.view_layer.update()
+
+    # 7. Complete 7x5 Toggleable Facial Feature Variations Matrix (ALL 35 Alternatives!)
+    prev_samples = scene.cycles.samples
+    scene.cycles.samples = min(samples, 12)
+    scene.render.resolution_x, scene.render.resolution_y = (300, 260)
+
+    eye_color_alts = [
+        (EYE_COLOR_SPECS[1][0], "Sapphire Blue"),
+        (EYE_COLOR_SPECS[2][0], "Emerald Green"),
+        (EYE_COLOR_SPECS[3][0], "Honey Amber"),
+        (EYE_COLOR_SPECS[4][0], "Deep Espresso"),
+        (EYE_COLOR_SPECS[5][0], "Silver Grey"),
+    ]
+    variant_rows_def = [
+        ("1. EYE SHAPES / POSITIONS (Synchronized Body + Eyes + Lashes + Brows)",
+         [(s[0], s[1]) for s in EYE_SHAPE_SPECS], (0.00, -0.37, 1.576), (0.00, -0.05, 1.574), 95.0, True),
+        ("2. EYE COLORS (glTF 2.0 KHR_materials_variants - Default: Chestnut Hazel)",
+         eye_color_alts, (0.00, -0.34, 1.575), (0.00, -0.06, 1.574), 100.0, True),
+        ("3. MOUTH SHAPES (Slit-Preserving Morph Targets - Jaw & Smile Safe)",
+         [(s[0], s[1]) for s in MOUTH_SHAPE_SPECS], (0.03, -0.34, 1.522), (0.00, -0.06, 1.522), 100.0, True),
+        ("4. EYEBROWS (BVH-Snapped Morph Targets on Feathered 3D Brows)",
+         [(s[0], s[1]) for s in BROW_SHAPE_SPECS], (0.00, -0.37, 1.588), (0.00, -0.05, 1.586), 95.0, True),
+        ("5. NOSES (Seamless 3/4 Profile Morph Targets)",
+         [(s[0], s[1]) for s in NOSE_SHAPE_SPECS], (0.28, -0.24, 1.556), (0.00, -0.06, 1.554), 95.0, True),
+        ("6. JAWLINES & CHINS (Seamless Mandible & Chin Contour Morphs)",
+         [(s[0], s[1]) for s in JAW_SHAPE_SPECS], (0.14, -0.58, 1.538), (0.00, -0.02, 1.534), 85.0, True),
+        ("7. EARS (Exact 3D Pinna Morph Targets - Hair Hidden to Show Silhouette)",
+         [(s[0], s[1]) for s in EAR_SHAPE_SPECS], (0.36, -0.05, 1.563), (0.06, 0.01, 1.563), 95.0, False),
+    ]
+
+    grid_rows = []
+    for r_i, (title, items, cpos, ctgt, lens, show_hair) in enumerate(variant_rows_def):
+        _set_hair_visibility(hair_obj, hair_wisps_obj, show_hair)
+        _aim_camera(cam, cpos, ctgt, lens=lens)
+        cells = []
+        for c_i, (vname, lbl) in enumerate(items):
+            reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
+            apply_facial_variant(body_obj, feat, vname, 1.0, eye_mats=eye_mats)
+            bpy.context.view_layer.update()
+            p = os.path.join(out_dir, f"_tmp_var_{r_i}_{c_i}.png")
+            scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            cells.append((p, lbl))
+        grid_rows.append((title, cells))
+
+    reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
+    _set_hair_visibility(hair_obj, hair_wisps_obj, True)
+    _stitch_grid(grid_rows, os.path.join(out_dir, "07_facial_variants.png"))
+
+    # 8. Mixed Custom Facial Combinations Actively Performing Expression Animations!
+    # Covers ALL 35 variants across 5 animated portraits -> proves seamless combination & expression animation!
+    scene.cycles.samples = samples
+    scene.render.resolution_x, scene.render.resolution_y = (420, 500)
+    animated_combos = [
+        ("Custom A: Smile", "Pose_Smile", [
+            "EyeShape_01_AlmondUpturned", "EyeColor_02_EmeraldGreen", "Mouth_03_WideWarm",
+            "Brow_02_HighDefinedArch", "Nose_01_ButtonUpturned", "Jaw_01_DelicateVHeart", "Ear_01_PetiteTucked",
+        ]),
+        ("Custom B: Surprise", "Pose_Surprise", [
+            "EyeShape_02_DoeRound", "EyeColor_01_SapphireBlue", "Mouth_01_FullPlush",
+            "Brow_05_SoftRounded", "Nose_03_SoftRounded", "Jaw_02_SoftRoundOval", "Ear_02_FullSoftLobe",
+        ]),
+        ("Custom C: Angry", "Pose_Angry", [
+            "EyeShape_03_HoodedSultry", "EyeColor_03_HoneyAmber", "Mouth_04_DelicateThin",
+            "Brow_01_StraightNatural", "Nose_05_SubtleAquiline", "Jaw_03_SculptedAngular", "Ear_03_SlenderHigh",
+        ]),
+        ("Custom D: Blink", "Pose_Blink", [
+            "EyeShape_04_WideBright", "EyeColor_05_SilverGrey", "Mouth_02_HeartCupid",
+            "Brow_03_FullFeathered", "Nose_04_SlenderSculpted", "Jaw_04_ClassicSquareSoft", "Ear_04_SubtleFlared",
+        ]),
+        ("Custom E: Soft Smile", "Pose_Smile", [
+            "EyeShape_05_SoftDownturned", "EyeColor_04_DeepEspresso", "Mouth_05_SoftPout",
+            "Brow_04_SlenderDelicate", "Nose_02_ClassicStraight", "Jaw_05_ElongatedGraceful", "Ear_05_DelicateTapered",
+        ]),
+    ]
+    anim_paths, anim_labels = [], []
+    for idx, (lbl, pname, vlist) in enumerate(animated_combos):
+        reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
+        for vn in vlist:
+            apply_facial_variant(body_obj, feat, vn, 1.0, eye_mats=eye_mats)
+        apply_pose(arm_obj, pname)
+        _aim_camera(cam, (0.14, -0.64, 1.565), (0.00, -0.02, 1.560), lens=85.0)
+        p = os.path.join(out_dir, f"_tmp_vanim_{idx}.png")
+        scene.render.filepath = p
+        bpy.ops.render.render(write_still=True)
+        anim_paths.append(p)
+        anim_labels.append(lbl)
+
+    reset_pose(arm_obj)
+    reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
+    scene.cycles.samples = prev_samples
+    _stitch_horizontal(anim_paths, os.path.join(out_dir, "08_variants_animated.png"), labels=anim_labels)

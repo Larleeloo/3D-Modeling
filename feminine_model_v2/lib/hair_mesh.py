@@ -1,16 +1,16 @@
-"""Seamless AAA stylized shoulder-flowing layered feminine hair mesh (v2.1, pure quads).
+"""Natural, scalp-blended stylized layered hair + feathered hairline wisps (v2.2).
 
-Architecture (designed to flow naturally over shoulders & collarbones with ZERO clipping):
-  1. ONE unbroken 40-col sculpted Crown-to-Back Cascade Hair Shell:
-     - Smooth rounded side-parted crown dome (x = +0.022)
-     - Continuous vertex-for-vertex extrusion wrapping temple -> occiput -> shoulders -> mid-back
-     - Layered scalloped V-wave hem + BVH collision draping over BOTH Body and Base_Bralette!
-  2. Twelve finely-segmented (16-step PCHIP) almond-ribbon sculpted locks with active
-     BVH surface-draping & vertex clearance guard:
-     - Side-swept bangs & forehead feather wisp (framing the pretty bare face without hiding it!)
-     - Left & Right shoulder-draping front locks curving gracefully OVER the trapezius,
-       collarbones & bralette straps onto her upper chest (ZERO shoulder or strap clipping!)
-     - Left & Right over-shoulder transition waves & 3 lush layered back wave locks!
+Eliminates the "hat/helmet sitting on the head" silhouette via:
+  1. Low-profile fitted crown dome hugging the skull closely (4-8.5 mm volume, NOT a
+     15 mm puffy dome!) with a real sunken side-part and a curved organic hairline
+     tucked flush into the scalp (ZERO overhanging forehead ledge!).
+  2. Multi-wave sculpted hair lock ridges built directly into the continuous 40-col
+     crown-to-back cascade (eliminating chunky separate tubes sticking out of the back!).
+  3. 8 sleek, thin Gram-Schmidt parallel-transport framing & shoulder-draping locks
+     colliding cleanly against combined Body + Base_Bralette BVH.
+  4. Lightweight (~360 tris) alpha-feathered `Hair_Wisps` layer hugging the forehead
+     hairline, temples, and delicate framing tendrils so hair melts organically out of
+     her forehead skin.
 """
 
 import math
@@ -21,87 +21,82 @@ from mathutils.bvhtree import BVHTree
 
 from . import proportions as P
 from .head_mesh import head_surface_point
-from .math_utils import smoothstep, gauss, pchip, safe_face, bridge_rings, taubin_smooth_bm, mesh_stats
+from .math_utils import smoothstep, gauss, safe_face, taubin_smooth_bm, mesh_stats
 
 H = P.HEAD
 
 
+def _eval_spline_pts(ctrl, n_steps):
+    """Evaluate Catmull-Rom spline through 3D control points."""
+    pts = [Vector(p) for p in ctrl]
+    ext = [pts[0] + (pts[0] - pts[1])] + pts + [pts[-1] + (pts[-1] - pts[-2])]
+    m = len(pts) - 1
+    out = []
+    for i in range(n_steps):
+        u = (i / float(n_steps - 1)) * m
+        seg = min(m - 1, int(u))
+        t = u - seg
+        p0, p1, p2, p3 = ext[seg], ext[seg + 1], ext[seg + 2], ext[seg + 3]
+        t2, t3 = t * t, t * t * t
+        pos = 0.5 * (
+            (2.0 * p1)
+            + (-p0 + p2) * t
+            + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+            + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+        )
+        out.append(pos)
+    return out
+
+
 def _build_collider_bvh(body_obj, extra_colliders=None):
     """Build combined BVHTree from Body + optional wardrobe meshes (e.g. Base_Bralette)."""
-    objs = [body_obj] + [o for o in (extra_colliders or []) if o is not None]
-    all_verts = []
-    all_tris = []
-    offset = 0
+    verts = []
+    tris = []
+    objs = [body_obj] + ([o for o in (extra_colliders or []) if o is not None])
     for obj in objs:
         me = obj.data
         me.calc_loop_triangles()
-        mw = obj.matrix_world
-        for v in me.vertices:
-            all_verts.append(mw @ v.co)
-        for t in me.loop_triangles:
-            all_tris.append((t.vertices[0] + offset, t.vertices[1] + offset, t.vertices[2] + offset))
-        offset += len(me.vertices)
-    return BVHTree.FromPolygons(all_verts, all_tris, all_triangles=True)
+        v_off = len(verts)
+        verts.extend(v.co.copy() for v in me.vertices)
+        tris.extend(
+            (t.vertices[0] + v_off, t.vertices[1] + v_off, t.vertices[2] + v_off)
+            for t in me.loop_triangles
+        )
+    return BVHTree.FromPolygons(verts, tris, all_triangles=True)
 
 
-def _eval_spline_pts(ctrl_pts, n_steps):
-    """Evaluate a C1-smooth monotone PCHIP 3D curve through control points."""
-    m = len(ctrl_pts)
-    ts_ctrl = [i / (m - 1) for i in range(m)]
-    xs = [p[0] for p in ctrl_pts]
-    ys = [p[1] for p in ctrl_pts]
-    zs = [p[2] for p in ctrl_pts]
-    pts = []
-    for k in range(n_steps):
-        t = k / (n_steps - 1)
-        pts.append(Vector((
-            pchip(ts_ctrl, xs, t),
-            pchip(ts_ctrl, ys, t),
-            pchip(ts_ctrl, zs, t),
-        )))
-    return pts
-
-
-def _drape_spline_over_surface(pts, bvh_coll, radius_clear=0.009, start_frac=0.20, front_shoulder_bias=False):
-    """Iteratively drape a 3D hair-lock spline smoothly over shoulders/clavicles/chest with zero clipping."""
+def _drape_spline_over_surface(pts, bvh, radius_clear=0.0095, start_frac=0.22,
+                               front_shoulder_bias=False):
+    """Smoothly drape a hair lock centerline over Body + Wardrobe without kinks or clipping."""
     n = len(pts)
     draped = [p.copy() for p in pts]
-    for _ in range(5):
-        for i in range(n):
+    for _pass in range(5):
+        for i in range(1, n):
             t = i / float(n - 1)
             if t < start_frac:
                 continue
             p = draped[i]
-            loc, nor, _, _ = bvh_coll.find_nearest(p)
+            loc, nor, _, _ = bvh.find_nearest(p)
             if loc is not None:
                 nn = nor.normalized()
                 signed = (p - loc).dot(nn)
                 if signed < radius_clear:
-                    # Push smoothly outside body/bralette surface along outward normal!
-                    p_out = loc + nn * radius_clear
-                    if front_shoulder_bias and 1.32 <= p.z <= 1.44:
-                        # Gently glide front locks forward & slightly upward over shoulder/clavicle
-                        p_out.y = min(p_out.y, p.y - 0.002)
-                        p_out.z = max(p_out.z, loc.z + 0.004)
-                    draped[i] = p_out
-        # Smooth 1D curve fairing (preserving anchored scalp roots i <= 2 and flowing tips)
-        smoothed = [draped[0].copy()]
+                    push = nn * (radius_clear - signed + 0.0012)
+                    if front_shoulder_bias and p.z < 1.44 and push.y > 0.0:
+                        push.y *= 0.25
+                        push.z = max(push.z, 0.0025)
+                    draped[i] = p + push
         for i in range(1, n - 1):
             t = i / float(n - 1)
-            if t < start_frac:
-                smoothed.append(draped[i].copy())
-            else:
-                avg = (draped[i - 1] + draped[i + 1]) * 0.5
-                smoothed.append(draped[i].lerp(avg, 0.34))
-        smoothed.append(draped[-1].copy())
-        draped = smoothed
-
-    # Final strict clearance pass so centerline NEVER grazes or penetrates surface!
-    for i in range(n):
+            if t < start_frac * 0.7:
+                continue
+            avg = (draped[i - 1] + draped[i + 1]) * 0.5
+            draped[i] = draped[i].lerp(avg, 0.44)
+    for i in range(1, n):
         t = i / float(n - 1)
         if t < start_frac:
             continue
-        loc, nor, _, _ = bvh_coll.find_nearest(draped[i])
+        loc, nor, _, _ = bvh.find_nearest(draped[i])
         if loc is not None:
             nn = nor.normalized()
             if (draped[i] - loc).dot(nn) < radius_clear:
@@ -109,42 +104,54 @@ def _drape_spline_over_surface(pts, bvh_coll, radius_clear=0.009, start_frac=0.2
     return draped
 
 
-def _add_continuous_crown_and_cascade(bm, uv_layer, bvh_coll):
-    """Build ONE unbroken 40-col crown dome -> flowing shoulder & back hair cascade (zero shelf!)."""
-    n_u = 40
-    part_th = math.radians(17.0)  # natural left-of-center side part (+X ~ 0.022 m)
-    skull_top = H["crown_z"]
-    skull_center = Vector((0.0, 0.008, 1.592))
+def _hairline_z_at_theta(th, part_th):
+    """Organic side-parted feminine curved hairline (soft rounded oval forehead arch, part notch, curved temples)."""
+    ang_front = abs(((th + math.pi) % (2.0 * math.pi)) - math.pi)
+    d_part = abs(((th - part_th + math.pi) % (2.0 * math.pi)) - math.pi)
+    front_w = smoothstep(math.radians(72.0), math.radians(14.0), ang_front)
+    side_w = smoothstep(math.radians(125.0), math.radians(62.0), ang_front) * (1.0 - front_w)
+    # Soft rounded oval forehead arch (never flat-horizontal!) peaking gently at side-part (+18 deg)
+    arch_oval = 0.006 * math.cos(min(math.pi * 0.5, ang_front * 1.6)) * front_w
+    z_edge = 1.536 + 0.036 * side_w + 0.079 * front_w + arch_oval
+    z_edge += 0.005 * gauss(d_part, 0.0, 0.20) * front_w
+    z_edge -= 0.010 * gauss(ang_front, math.radians(48.0), 0.28) * smoothstep(math.radians(82.0), math.radians(24.0), ang_front)
+    return z_edge, front_w, side_w, d_part, ang_front
 
-    # 8 smooth radial rings from crown top out to hairline / temple / occiput equator
-    s_rings = [0.14, 0.28, 0.43, 0.58, 0.72, 0.84, 0.93, 1.00]
+
+def _add_continuous_crown_and_cascade(bm, uv_layer, bvh_coll):
+    """Build ONE unbroken low-profile 40-col crown dome -> sculpted wavy back cascade (ZERO hat look!)."""
+    n_u = 40
+    part_th = math.radians(18.0)  # natural left-of-center side part (+X ~ 0.022 m)
+    skull_top = H["crown_z"]
+    skull_center = Vector((0.0, 0.008, 1.590))
+
+    # 9 smooth radial rings from crown top out to flush-tucked hairline / temple / occiput equator
+    s_rings = [0.12, 0.24, 0.37, 0.50, 0.63, 0.75, 0.85, 0.93, 1.00]
     dome_rings = []
 
     for r_i, s in enumerate(s_rings):
         ring = []
         for k in range(n_u):
             th = 2.0 * math.pi * k / n_u
-            ang_front = abs(((th + math.pi) % (2.0 * math.pi)) - math.pi)
-            d_part = abs(((th - part_th + math.pi) % (2.0 * math.pi)) - math.pi)
+            z_edge, front_w, side_w, d_part, ang_front = _hairline_z_at_theta(th, part_th)
 
-            front_w = smoothstep(math.radians(78.0), math.radians(18.0), ang_front)
-            side_w = smoothstep(math.radians(135.0), math.radians(70.0), ang_front) * (1.0 - front_w)
-            z_edge = 1.548 + 0.038 * side_w + 0.074 * front_w
-            z_edge += 0.006 * gauss(d_part, 0.0, 0.28) * front_w
-
-            z_skull = skull_top - (skull_top - z_edge) * (s ** 1.95)
-            z_skull_clamped = min(skull_top - 0.0025, max(1.48, z_skull))
+            z_skull = skull_top - (skull_top - z_edge) * (s ** 1.88)
+            z_skull_clamped = min(skull_top - 0.0020, max(1.48, z_skull))
             p_head = head_surface_point(z_skull_clamped, th, include_nose=False)
 
             rad_3d = p_head - skull_center
             rad_3d = rad_3d.normalized() if rad_3d.length > 1e-5 else Vector((0.0, 0.0, 1.0))
 
-            vol_base = 0.0135 + 0.0024 * math.sin(math.pi * s) - 0.0028 * smoothstep(0.60, 1.0, s) * (1.0 - front_w)
-            part_dip = -0.0036 * gauss(d_part, 0.0, 0.20) * smoothstep(0.08, 0.72, s) * (1.0 - 0.5 * smoothstep(0.75, 1.0, s))
-            hairline_tuck = 1.0 - 0.90 * front_w * smoothstep(0.74, 1.0, s)
-            offset = (vol_base + part_dip) * hairline_tuck
+            vol_base = (0.0052 + 0.0026 * (1.0 - front_w)) + 0.0012 * math.sin(math.pi * s)
+            part_dip = -0.0032 * gauss(d_part, 0.0, 0.13) * smoothstep(0.06, 0.72, s) * (1.0 - 0.65 * smoothstep(0.78, 1.0, s))
+            part_flank_lift = +0.0016 * gauss(abs(d_part - 0.28), 0.0, 0.16) * smoothstep(0.18, 0.72, s) * (1.0 - smoothstep(0.82, 1.0, s))
+            temple_drape = +0.0032 * gauss(ang_front, math.radians(78.0), 0.36) * smoothstep(0.50, 1.0, s)
 
-            wave_u = 0.0022 * math.sin(th * 5.0 + 0.4) * smoothstep(0.65, 1.0, s) * (1.0 - front_w)
+            tuck_zone = front_w * (1.0 - 0.55 * gauss(ang_front, math.radians(64.0), 0.22))
+            tuck_curve = smoothstep(0.66, 1.0, s)
+            offset = (vol_base + part_dip + part_flank_lift) * (1.0 - 0.98 * tuck_zone * tuck_curve) - 0.0011 * front_w * smoothstep(0.88, 1.0, s) + temple_drape
+
+            wave_u = (0.0018 * math.sin(th * 7.0 + 0.4) + 0.0010 * math.cos(th * 13.0 - 0.6)) * smoothstep(0.55, 1.0, s) * (1.0 - front_w)
             p = p_head + rad_3d * (offset + wave_u)
             ring.append(bm.verts.new(p))
         dome_rings.append(ring)
@@ -171,7 +178,7 @@ def _add_continuous_crown_and_cascade(bm, uv_layer, bvh_coll):
         p_b = r0[n_u - 1 - k].co
         p_m = p_a.lerp(p_b, 0.5)
         t_c = math.sin(math.pi * (k / float(half_u - 1)))
-        p_m.z = max(p_a.z, p_b.z) + 0.0018 * t_c
+        p_m.z = max(p_a.z, p_b.z) + 0.0012 * t_c
         mid_cap.append(bm.verts.new(p_m))
     for k in range(half_u - 1):
         f1 = safe_face(bm, (r0[k], r0[k + 1], mid_cap[k + 1], mid_cap[k]))
@@ -181,11 +188,10 @@ def _add_continuous_crown_and_cascade(bm, uv_layer, bvh_coll):
                 for lp in f.loops:
                     lp[uv_layer].uv = (0.5, 0.01)
 
-    # === SEAMLESS FLOWING BACK & SHOULDER CASCADE (CONTINUES DIRECTLY FROM DOME EQUATOR BEHIND EARS!) ===
-    # Columns k = 8..32 (25 cols starting cleanly behind L/R ears -> ZERO deltoid/armpit corner snag!)
-    casc_cols = list(range(8, 33))
+    # === SEAMLESS SCULPTED WAVY BACK CASCADE (CONTINUES DIRECTLY FROM TEMPLES/EARS AROUND BACK!) ===
+    casc_cols = list(range(7, 34))
     n_c = len(casc_cols)
-    n_drop = 14
+    n_drop = 15
 
     eq_ring = [dome_rings[-1][k] for k in casc_cols]
     casc_rings = [eq_ring]
@@ -194,38 +200,39 @@ def _add_continuous_crown_and_cascade(bm, uv_layer, bvh_coll):
         t = d_i / float(n_drop)
         ring_d = []
         for idx_c, k in enumerate(casc_cols):
-            u_arc = idx_c / float(n_c - 1)  # 0 behind left ear -> 0.5 back center -> 1 behind right ear
+            u_arc = idx_c / float(n_c - 1)
             th = 2.0 * math.pi * k / n_u
             p_eq = eq_ring[idx_c].co
 
-            # Lush layered V-cut hemline: longest at center back (z=1.225), layered higher behind shoulders (z=1.345)!
-            center_w = math.sin(math.pi * u_arc) ** 0.76
-            scallop = 0.020 * (math.sin(u_arc * math.pi * 5.0) ** 2) * center_w
-            z_bottom = 1.348 - 0.120 * center_w - scallop
+            center_w = math.sin(math.pi * u_arc) ** 0.78
+            scallop = 0.020 * (math.sin(u_arc * math.pi * 6.0) ** 2) * center_w
+            z_bottom = 1.352 - 0.128 * center_w - scallop
             z = p_eq.z + (z_bottom - p_eq.z) * (t ** 1.04)
 
-            # Soft organic shoulder drape & flowing S-wave over rear trapezius & scapulae
-            shoulder_flare = 0.026 * math.sin(math.pi * min(1.0, t * 0.90)) * (0.45 + 0.55 * center_w)
-            s_wave = 0.0095 * math.sin(t * math.pi * 1.90 - 0.35 + u_arc * 2.0) * smoothstep(0.10, 0.88, t)
-            lobe_wave = 0.0062 * math.sin(th * 5.0 + 0.4 + t * 1.0) * (0.35 + 0.65 * math.sin(math.pi * t))
+            shoulder_flare = 0.022 * math.sin(math.pi * min(1.0, t * 0.90)) * (0.45 + 0.55 * center_w)
+            s_wave = 0.0090 * math.sin(t * math.pi * 1.90 - 0.35 + u_arc * 2.4) * smoothstep(0.08, 0.88, t)
+            lobe_wave = (
+                0.0064 * math.sin(th * 7.0 + 0.4 + t * 1.1)
+                + 0.0030 * math.cos(th * 13.0 - 0.6 - t * 0.9)
+            ) * (0.30 + 0.70 * math.sin(math.pi * t))
 
-            # Sweep side cascade borders smoothly BEHIND shoulders (y >= +0.068) so they never poke forward over deltoids!
-            temple_pull_back = (1.0 - center_w) * 0.064 * smoothstep(0.0, 0.60, t)
-            tip_taper = 1.0 - 0.22 * smoothstep(0.50, 1.0, t)
+            # Smooth gentle behind-ear drape sweep (eliminates sharp diagonal crease behind ear in Side view!)
+            temple_pull_back = (1.0 - center_w) * 0.072 * smoothstep(0.05, 0.72, t)
+            tip_taper = 1.0 - 0.24 * smoothstep(0.46, 1.0, t)
 
-            x_base = p_eq.x * (1.0 + 0.10 * math.sin(math.pi * t)) * tip_taper
+            x_base = p_eq.x * (1.0 + 0.05 * math.sin(math.pi * t)) * tip_taper
             y_base = p_eq.y + temple_pull_back + shoulder_flare + s_wave + lobe_wave
-            if z < 1.46:
-                y_base = max(y_base, 0.068)
+            if z < 1.52:
+                y_base = max(y_base, 0.022 + 0.044 * smoothstep(1.52, 1.43, z))
 
             cand = Vector((x_base, y_base, z))
             loc, nor, _, _ = bvh_coll.find_nearest(cand)
             if loc is not None:
                 nn = nor.normalized()
-                min_clear = 0.011 + 0.004 * (1.0 - t)
+                min_clear = 0.0095 + 0.0035 * (1.0 - t)
                 if (cand - loc).dot(nn) < min_clear:
                     cand = loc + nn * min_clear
-                    if cand.y < 0.065 and z < 1.45:
+                    if cand.y < 0.064 and z < 1.45:
                         cand.y = max(cand.y, loc.y + min_clear)
 
             ring_d.append(bm.verts.new(cand))
@@ -244,11 +251,11 @@ def _add_continuous_crown_and_cascade(bm, uv_layer, bvh_coll):
                 for lp, uv in zip(f.loops, [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]):
                     lp[uv_layer].uv = uv
 
-    # Clean inner lining shell tucked behind cascade (0 non-manifold edges, zero shoulder clipping!)
+    # Clean inner lining shell tucked behind cascade
     inner_rings = []
     for d_i in range(0, n_drop):
         t = d_i / float(n_drop)
-        thick = 0.0072 * (1.0 - 0.55 * (t ** 1.4))
+        thick = 0.0064 * (1.0 - 0.55 * (t ** 1.4))
         in_r = []
         for j in range(n_c):
             p_out = casc_rings[d_i][j].co
@@ -260,8 +267,8 @@ def _add_continuous_crown_and_cascade(bm, uv_layer, bvh_coll):
                 loc, nor, _, _ = bvh_coll.find_nearest(p_in)
                 if loc is not None:
                     nn = nor.normalized()
-                    if (p_in - loc).dot(nn) < 0.0045:
-                        p_in = loc + nn * 0.0045
+                    if (p_in - loc).dot(nn) < 0.0040:
+                        p_in = loc + nn * 0.0040
             in_r.append(bm.verts.new(p_in))
         inner_rings.append(in_r)
     inner_rings.append(casc_rings[-1])
@@ -288,23 +295,23 @@ def _add_continuous_crown_and_cascade(bm, uv_layer, bvh_coll):
 def _add_sculpted_framing_lock(bm, uv_layer, ctrl_pts, w_base, t_base, bvh_coll,
                                n_steps=18, twist_deg=0.0, u_offset=0.0,
                                drape=True, front_shoulder_bias=False):
-    """Add a silky, kink-free almond-cross-section sculpted hair lock draped smoothly over Body + Bralette!"""
+    """Add a sleek, thin, silky almond-ribbon framing lock emerging smoothly from inside the part/crown."""
     pts = _eval_spline_pts(ctrl_pts, n_steps)
     if drape and bvh_coll is not None:
         pts = _drape_spline_over_surface(
             pts, bvh_coll,
-            radius_clear=max(0.0100, t_base + 0.0068),
+            radius_clear=max(0.0072, t_base + 0.0044),
             start_frac=0.22,
             front_shoulder_bias=front_shoulder_bias,
         )
 
     prof_uv = [
         ( 0.00, +1.00),  # 0: outer crest ridge
-        (+0.62, +0.58),  # 1: outer right bevel
-        (+1.00, -0.10),  # 2: right tapered edge
-        ( 0.00, -0.65),  # 3: tucked inner back face
-        (-1.00, -0.10),  # 4: left tapered edge
-        (-0.62, +0.58),  # 5: outer left bevel
+        (+0.64, +0.52),  # 1: outer right bevel
+        (+1.00, -0.15),  # 2: right thin tapered edge
+        ( 0.00, -0.55),  # 3: tucked inner face
+        (-1.00, -0.15),  # 4: left thin tapered edge
+        (-0.64, +0.52),  # 5: outer left bevel
     ]
 
     rings = []
@@ -318,14 +325,12 @@ def _add_sculpted_framing_lock(bm, uv_layer, ctrl_pts, w_base, t_base, bvh_coll,
         else:
             tan = (pts[i + 1] - pts[i - 1]).normalized()
 
-        # Smooth continuous radial outward reference (NEVER switches discontinuously at z=1.46 -> ZERO bowtie kinks!)
         axis_y = 0.005 if p.z > 1.48 else 0.014
         out_rad = Vector((p.x, p.y - axis_y, (p.z - 1.58) * 0.25))
         if out_rad.length < 1e-5:
             out_rad = Vector((0.0, -1.0, 0.0))
         out_rad.normalize()
 
-        # Gently blend toward nearest chest/shoulder surface normal ONLY smoothly over z=1.48..1.34!
         w_surf = smoothstep(1.48, 1.34, p.z) if (bvh_coll is not None and t >= 0.35) else 0.0
         if w_surf > 0.01:
             loc, nor, _, dist = bvh_coll.find_nearest(p)
@@ -334,7 +339,6 @@ def _add_sculpted_framing_lock(bm, uv_layer, ctrl_pts, w_base, t_base, bvh_coll,
                 if nn.dot(out_rad) > -0.2:
                     out_rad = out_rad.lerp(nn, w_surf * 0.65).normalized()
 
-        # Gram-Schmidt parallel transport from previous ring -> guarantees ZERO sudden ribbon twist or pinch!
         if prev_out is not None:
             out_raw = prev_out.lerp(out_rad, 0.35)
         else:
@@ -351,17 +355,16 @@ def _add_sculpted_framing_lock(bm, uv_layer, ctrl_pts, w_base, t_base, bvh_coll,
         bn = binorm * ct + out_n * st
         on = -binorm * st + out_n * ct
 
-        root_ramp = smoothstep(0.0, 0.44, t)
+        root_ramp = smoothstep(0.0, 0.54, t)
         tip_taper = (1.0 - smoothstep(0.46, 1.0, t)) ** 1.25
         w_cur = w_base * (0.04 + 0.96 * root_ramp) * (0.03 + 0.97 * tip_taper)
         th_cur = t_base * (0.06 + 0.94 * root_ramp) * (0.06 + 0.94 * tip_taper)
-        in_tuck = -0.0150 * (1.0 - root_ramp)
+        in_tuck = -0.0030 * (1.0 - root_ramp)
 
-        # Ring-level uniform collision clearance (shifts whole ring intact -> ZERO crumpled/zig-zag edges!)
         ring_pts = [p + bn * (su * w_cur) + on * (sv * th_cur + in_tuck) for su, sv in prof_uv]
-        if drape and bvh_coll is not None and t >= 0.30:
+        if drape and bvh_coll is not None and t >= 0.18:
             max_push = Vector((0.0, 0.0, 0.0))
-            min_v = 0.0040 if p.z < 1.46 else 0.0022
+            min_v = 0.0036 if p.z < 1.46 else 0.0022
             for rp in ring_pts:
                 loc, nor, _, _ = bvh_coll.find_nearest(rp)
                 if loc is not None:
@@ -397,145 +400,101 @@ def _add_sculpted_framing_lock(bm, uv_layer, ctrl_pts, w_base, t_base, bvh_coll,
 
 
 def build_hair_mesh(body_obj, name="Hair", extra_colliders=None):
-    """Build lush silky shoulder-flowing stylized hair (~4,600 tris, 100% pure quads, ZERO root bumps or shoulder kinks!)."""
+    """Build sleek, natural scalp-blended shoulder-flowing stylized hair (~4,100 tris, ZERO hat look!)."""
     bvh_coll = _build_collider_bvh(body_obj, extra_colliders=extra_colliders)
 
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
 
-    # 1. Seamless Continuous 40-Col Sculpted Crown-to-Back Cascade
+    # 1. Seamless Low-Profile 40-Col Crown-to-Back Wavy Cascade (hugs skull, covers behind ears, zero hat rim!)
     _add_continuous_crown_and_cascade(bm, uv_layer, bvh_coll)
 
-    # 2. Twelve Silky Sculpted Framing, Shoulder-Draping & Layered Back Wave Locks
-    # (ctrl_pts, half_width, half_thick, twist_deg, u_offset, front_shoulder_bias)
+    # 2. Eight Sleek, Scalp-Hugging Layered Curtain & Shoulder-Draping Locks
     locks = [
-        # --- A. SOFT FLATTERING FACE-FRAMING BANGS (roots deeply inside part -> arches ABOVE brows, zero blunt caps!) ---
-        # 1. Hero Side-Swept Bang (emerges seamlessly inside side-part, arches gracefully above right brow -> right collarbone!)
+        # 1. Right Side-Part Curtain Sweep (feathers smoothly out of part crown -> hugs temple -> R collarbone!)
         ([
-            (+0.020, -0.018, 1.650),
-            (-0.008, -0.082, 1.630),
-            (-0.048, -0.076, 1.610),
-            (-0.074, -0.050, 1.568),
-            (-0.085, -0.038, 1.510),
-            (-0.086, -0.056, 1.444),
-            (-0.078, -0.082, 1.388),
-            (-0.068, -0.104, 1.335),
-        ], 0.025, 0.0044, -5.0, 0.10, True),
+            (+0.018, -0.032, 1.656),
+            (-0.014, -0.068, 1.630),
+            (-0.056, -0.062, 1.602),
+            (-0.075, -0.040, 1.556),
+            (-0.080, -0.036, 1.500),
+            (-0.080, -0.056, 1.438),
+            (-0.074, -0.086, 1.382),
+            (-0.064, -0.108, 1.330),
+        ], 0.020, 0.0028, -3.0, 0.10, True),
 
-        # 2. Delicate Forehead Feather Wisp (softly frames upper right temple without covering eye/brow!)
+        # 2. Left Side-Part Curtain Sweep (feathers smoothly out of part crown -> hugs temple -> L collarbone!)
         ([
-            (+0.014, -0.022, 1.646),
-            (-0.018, -0.084, 1.622),
-            (-0.054, -0.072, 1.600),
-            (-0.072, -0.048, 1.560),
-            (-0.078, -0.042, 1.518),
-        ], 0.014, 0.0030, -3.0, 0.45, False),
+            (+0.024, -0.032, 1.656),
+            (+0.048, -0.062, 1.624),
+            (+0.068, -0.044, 1.584),
+            (+0.075, -0.030, 1.530),
+            (+0.080, -0.052, 1.456),
+            (+0.074, -0.086, 1.388),
+            (+0.064, -0.108, 1.332),
+        ], 0.020, 0.0028, +3.0, 0.72, True),
 
-        # 3. Left Side-Part Framing Sweep (emerges seamlessly inside part -> glides gracefully beside left cheek & collarbone!)
+        # 3. Left Temple-to-Chest Layered Over-Shoulder Lock (bridges temple smoothly over collarbone!)
         ([
-            (+0.022, -0.018, 1.650),
-            (+0.048, -0.078, 1.628),
-            (+0.072, -0.054, 1.588),
-            (+0.084, -0.036, 1.530),
-            (+0.086, -0.054, 1.458),
-            (+0.080, -0.082, 1.394),
-            (+0.070, -0.106, 1.334),
-        ], 0.024, 0.0044, +5.0, 0.72, True),
+            (+0.036, -0.014, 1.634),
+            (+0.068, -0.018, 1.572),
+            (+0.080, -0.020, 1.498),
+            (+0.084, -0.046, 1.430),
+            (+0.080, -0.082, 1.370),
+            (+0.072, -0.114, 1.318),
+            (+0.062, -0.130, 1.276),
+        ], 0.017, 0.0032, +4.0, 0.24, True),
 
-        # --- B. SILKY OVER-SHOULDER FRONT CHEST LOCKS (Sweep smoothly OVER clavicles onto upper chest with tapered ends!) ---
-        # 4. Left Hero Shoulder-Draping Lock
+        # 4. Right Temple-to-Chest Layered Over-Shoulder Lock
         ([
-            (+0.042, -0.018, 1.630),
-            (+0.080, -0.020, 1.568),
-            (+0.092, -0.022, 1.498),
-            (+0.094, -0.044, 1.430),
-            (+0.088, -0.078, 1.374),
-            (+0.076, -0.112, 1.322),
-            (+0.066, -0.132, 1.275),
-        ], 0.018, 0.0044, +5.0, 0.24, True),
+            (-0.036, -0.014, 1.634),
+            (-0.068, -0.018, 1.572),
+            (-0.080, -0.020, 1.498),
+            (-0.084, -0.046, 1.430),
+            (-0.080, -0.082, 1.370),
+            (-0.072, -0.114, 1.318),
+            (-0.062, -0.130, 1.276),
+        ], 0.017, 0.0032, -4.0, 0.58, True),
 
-        # 5. Right Hero Shoulder-Draping Lock
+        # 5. Left Soft Inner Cheekbone / Collarbone Layered Strand
         ([
-            (-0.042, -0.018, 1.630),
-            (-0.080, -0.020, 1.568),
-            (-0.092, -0.022, 1.498),
-            (-0.094, -0.044, 1.430),
-            (-0.088, -0.078, 1.374),
-            (-0.076, -0.112, 1.322),
-            (-0.066, -0.132, 1.275),
-        ], 0.018, 0.0044, -5.0, 0.58, True),
+            (+0.034, -0.026, 1.628),
+            (+0.066, -0.032, 1.564),
+            (+0.074, -0.034, 1.494),
+            (+0.072, -0.060, 1.428),
+            (+0.066, -0.092, 1.370),
+            (+0.056, -0.112, 1.320),
+        ], 0.012, 0.0024, +3.0, 0.35, True),
 
-        # 6. Left Collarbone Inner Wisp
+        # 6. Right Soft Inner Cheekbone / Collarbone Layered Strand
         ([
-            (+0.038, -0.024, 1.624),
-            (+0.076, -0.032, 1.562),
-            (+0.084, -0.034, 1.494),
-            (+0.080, -0.058, 1.428),
-            (+0.070, -0.090, 1.372),
-            (+0.060, -0.112, 1.322),
-        ], 0.012, 0.0034, +4.0, 0.35, True),
+            (-0.034, -0.026, 1.628),
+            (-0.066, -0.032, 1.564),
+            (-0.074, -0.034, 1.494),
+            (-0.072, -0.060, 1.428),
+            (-0.066, -0.092, 1.370),
+            (-0.056, -0.112, 1.320),
+        ], 0.012, 0.0024, -3.0, 0.68, True),
 
-        # 7. Right Collarbone Inner Wisp
+        # 7. Left Side-to-Back Flush Shoulder Blend Wave (tucked snugly along back cascade -> ZERO back antenna!)
         ([
-            (-0.038, -0.024, 1.624),
-            (-0.076, -0.032, 1.562),
-            (-0.084, -0.034, 1.494),
-            (-0.080, -0.058, 1.428),
-            (-0.070, -0.090, 1.372),
-            (-0.060, -0.112, 1.322),
-        ], 0.012, 0.0034, -4.0, 0.68, True),
+            (+0.036, +0.018, 1.622),
+            (+0.072, +0.034, 1.552),
+            (+0.078, +0.052, 1.476),
+            (+0.080, +0.072, 1.406),
+            (+0.076, +0.090, 1.335),
+            (+0.066, +0.102, 1.268),
+        ], 0.016, 0.0032, +2.0, 0.16, False),
 
-        # --- C. SIDE-TO-BACK OVER-SHOULDER TRANSITION WAVES (deep crown roots -> silky side profile!) ---
-        # 8. Left Rear-Shoulder Wave Lock
+        # 8. Right Side-to-Back Flush Shoulder Blend Wave (tucked snugly along back cascade -> ZERO back antenna!)
         ([
-            (+0.040, +0.012, 1.622),
-            (+0.084, +0.030, 1.554),
-            (+0.096, +0.046, 1.478),
-            (+0.104, +0.064, 1.406),
-            (+0.098, +0.080, 1.335),
-            (+0.086, +0.092, 1.268),
-        ], 0.018, 0.0046, +4.0, 0.16, False),
-
-        # 9. Right Rear-Shoulder Wave Lock
-        ([
-            (-0.040, +0.012, 1.622),
-            (-0.084, +0.030, 1.554),
-            (-0.096, +0.046, 1.478),
-            (-0.104, +0.064, 1.406),
-            (-0.098, +0.080, 1.335),
-            (-0.086, +0.092, 1.268),
-        ], 0.018, 0.0046, -4.0, 0.82, False),
-
-        # --- D. SEAMLESS LAYERED BACK CASCADE WAVE LOCKS (Roots deeply buried inside crown -> ZERO protruding caps!) ---
-        # 10. Back-Left Flowing Layered Wave
-        ([
-            (+0.020, +0.022, 1.630),
-            (+0.044, +0.088, 1.578),
-            (+0.058, +0.118, 1.490),
-            (+0.064, +0.130, 1.395),
-            (+0.054, +0.130, 1.300),
-            (+0.044, +0.122, 1.222),
-        ], 0.023, 0.0048, +3.0, 0.22, False),
-
-        # 11. Back-Center Hero V-Wave Lock
-        ([
-            ( 0.000, +0.024, 1.632),
-            (+0.004, +0.094, 1.578),
-            (-0.003, +0.124, 1.488),
-            (-0.004, +0.136, 1.390),
-            (+0.003, +0.134, 1.295),
-            ( 0.000, +0.120, 1.202),
-        ], 0.025, 0.0050, 0.0, 0.50, False),
-
-        # 12. Back-Right Flowing Layered Wave
-        ([
-            (-0.020, +0.022, 1.630),
-            (-0.044, +0.088, 1.578),
-            (-0.058, +0.118, 1.490),
-            (-0.064, +0.130, 1.395),
-            (-0.054, +0.130, 1.300),
-            (-0.044, +0.122, 1.222),
-        ], 0.023, 0.0048, -3.0, 0.78, False),
+            (-0.036, +0.018, 1.622),
+            (-0.072, +0.034, 1.552),
+            (-0.078, +0.052, 1.476),
+            (-0.080, +0.072, 1.406),
+            (-0.076, +0.090, 1.335),
+            (-0.066, +0.102, 1.268),
+        ], 0.016, 0.0032, -2.0, 0.82, False),
     ]
 
     for ctrl, w_b, t_b, tw, u_off, sh_bias in locks:
@@ -545,10 +504,105 @@ def build_hair_mesh(body_obj, name="Hair", extra_colliders=None):
             drape=True, front_shoulder_bias=sh_bias,
         )
 
-    # Gentle volume-preserving fairing for silky stylized highlights!
     taubin_smooth_bm(bm, iterations=2, lam=0.25, mu=-0.26, pin_boundary=True)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+    me.update()
+
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    print(f"[hair_mesh] {name}: {mesh_stats(obj)}")
+    return obj
+
+
+def build_hair_wisps(body_obj, name="Hair_Wisps"):
+    """Build whisper-soft (~168 tris) feathered forehead & temple baby-hair hairline blend!
+
+    Hugs the organic curved hairline 0.6-1.4 mm off skin with delicate diagonal swept strands
+    (ZERO vertical comb stripes, ZERO floating forehead patches!) so sculpted hair melts
+    organically into bare forehead & temple skin.
+    """
+    bvh = _build_collider_bvh(body_obj)
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    part_th = math.radians(18.0)
+
+    def snap_head(th, z, offset):
+        ray_d = Vector((math.sin(th), -math.cos(th), 0.0)).normalized()
+        origin = Vector((0.0, 0.005, z))
+        loc, nor, _, _ = bvh.ray_cast(origin + ray_d * 0.20, -ray_d, 0.25)
+        if loc is not None:
+            if nor.dot(ray_d) < 0.0:
+                nor = -nor
+            return loc + nor.normalized() * offset
+        p = head_surface_point(z, th, include_nose=False)
+        return p + ray_d * offset
+
+    # Continuous delicate hairline feather band (-76 deg R temple -> 0 deg forehead -> +76 deg L temple)
+    # Row 0 tucked softly INSIDE crown rim; Row 1 sits flush over hairline seam; Row 2 feathers gently 7-11 mm onto forehead!
+    n_fr = 28
+    th_vals = [math.radians(-76.0 + 152.0 * i / float(n_fr - 1)) for i in range(n_fr)]
+    rows_fr = [[], [], []]
+    for i, th in enumerate(th_vals):
+        th_pos = th if th >= 0 else th + 2.0 * math.pi
+        z_hl, front_w, side_w, d_part, ang_front = _hairline_z_at_theta(th_pos, part_th)
+        # Compact organic baby-hair feather reach (7 mm center forehead, 11 mm delicate temple/sideburn wisps!)
+        drop_len = 0.0072 + 0.0042 * smoothstep(math.radians(32.0), math.radians(74.0), ang_front)
+        # Sweep gently away from side-part (+18 deg) so baby hairs follow natural hair growth direction!
+        sweep = math.radians(-8.0 if th < part_th else +8.0) * smoothstep(0.0, 0.30, d_part)
+        rows_fr[0].append(bm.verts.new(snap_head(th, z_hl + 0.0085, 0.0004)))
+        rows_fr[1].append(bm.verts.new(snap_head(th + sweep * 0.45, z_hl - drop_len * 0.35, 0.0010)))
+        rows_fr[2].append(bm.verts.new(snap_head(th + sweep, z_hl - drop_len, 0.0006)))
+
+    for r_s, (v0, v1) in enumerate(((0.0, 0.5), (0.5, 1.0))):
+        ra, rb = rows_fr[r_s], rows_fr[r_s + 1]
+        for i in range(n_fr - 1):
+            # Single clean 1.8x UV span (fine delicate organic wisps, ZERO repeating barcode comb!)
+            u0 = (i / float(n_fr - 1)) * 1.8
+            u1 = ((i + 1) / float(n_fr - 1)) * 1.8
+            f = safe_face(bm, (ra[i], ra[i + 1], rb[i + 1], rb[i]))
+            if f:
+                for lp, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+                    lp[uv_layer].uv = uv
+
+    # Two whisper-fine temple/sideburn wispy tendrils hugging skin cleanly beside L/R framing locks
+    wisp_cards = [
+        ([(+0.056, -0.054, 1.594), (+0.068, -0.036, 1.558), (+0.068, -0.028, 1.522)], 0.0065),
+        ([(-0.056, -0.054, 1.594), (-0.068, -0.036, 1.558), (-0.068, -0.028, 1.522)], 0.0065),
+    ]
+    for ctrl, hw in wisp_cards:
+        n_s = 6
+        pts = _eval_spline_pts(ctrl, n_s)
+        for idx_p in range(n_s):
+            loc, nor, _, _ = bvh.find_nearest(pts[idx_p])
+            if loc is not None:
+                nn = nor.normalized()
+                target_off = 0.0010 + 0.0006 * math.sin(math.pi * idx_p / float(n_s - 1))
+                if (pts[idx_p] - loc).dot(nn) < target_off:
+                    pts[idx_p] = loc + nn * target_off
+        r_l, r_m, r_r = [], [], []
+        for idx_p, p in enumerate(pts):
+            t = idx_p / float(n_s - 1)
+            tan = (pts[min(n_s - 1, idx_p + 1)] - pts[max(0, idx_p - 1)]).normalized()
+            out_n = Vector((p.x, p.y - 0.005, (p.z - 1.58) * 0.2)).normalized()
+            bn = tan.cross(out_n).normalized()
+            w_t = hw * (0.40 + 0.60 * math.sin(math.pi * (0.15 + 0.70 * t)))
+            r_l.append(bm.verts.new(p - bn * w_t))
+            r_m.append(bm.verts.new(p + out_n * 0.0005))
+            r_r.append(bm.verts.new(p + bn * w_t))
+        for idx_p in range(n_s - 1):
+            v0, v1 = idx_p / float(n_s - 1), (idx_p + 1) / float(n_s - 1)
+            for (a, b, u0, u1) in ((r_l, r_m, 0.0, 0.5), (r_m, r_r, 0.5, 1.0)):
+                f = safe_face(bm, (a[idx_p], b[idx_p], b[idx_p + 1], a[idx_p + 1]))
+                if f:
+                    for lp, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+                        lp[uv_layer].uv = uv
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()

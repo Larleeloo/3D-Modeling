@@ -210,9 +210,9 @@ def almond_eye_point(side, u_angle, ring_id, eye_center):
     sv = math.sin(u_angle)    # +1 top, -1 bottom
     t_01 = 0.5 * (cu + 1.0)   # 0 at inner corner -> 1 at outer corner
 
-    # Expressive, soulful pretty almond opening (24.6 mm wide inside 25.6 mm eyeball -> 100% snug wrap, ZERO outer sliver!)
-    half_in = 0.0122
-    half_out = 0.0124
+    # Crisp pretty almond opening (24.2 mm wide inside 24.8 mm eyeball -> bright white sclera frames realistic 10.7 mm iris!)
+    half_in = 0.0119
+    half_out = 0.0123
 
     if sv >= 0.0:
         arch = math.sin(math.pi * (t_01 ** 0.86)) ** 0.76
@@ -584,6 +584,7 @@ def attach_head_to_body(body_obj, neck_ring_indices):
         -1.0: Vector((-H["eye_x"], H["eye_y"], H["eye_z"])),
     }
     lash_loops = {}
+    eye_ring_bm = {+1.0: {}, -1.0: {}}
     protected_verts = set()
 
     for side in (+1.0, -1.0):
@@ -597,6 +598,7 @@ def attach_head_to_body(body_obj, neck_ring_indices):
             head_rings[11][c4], head_rings[11][c3], head_rings[11][c2], head_rings[11][c1], head_rings[11][c0],
             head_rings[12][c0],
         ]
+        eye_ring_bm[side]["eye_outer20"] = list(eye_outer20)
         ring_ids = ("outer_blend", "orbital_crease", "tarsal_dome", "lash_outer", "waterline_inner", "socket_tuck")
         prev_e = eye_outer20
         lash_outer_pts = None
@@ -613,6 +615,7 @@ def attach_head_to_body(body_obj, neck_ring_indices):
                     rid == "orbital_crease" and math.sin(u_ang) > 0.08
                 ):
                     protected_verts.add(v_new)
+            eye_ring_bm[side][rid] = list(new_e)
             if side > 0:
                 bridge_rings(bm, new_e, prev_e, closed=True)
             else:
@@ -635,6 +638,7 @@ def attach_head_to_body(body_obj, neck_ring_indices):
             )))
             for v in prev_e
         ]
+        eye_ring_bm[side]["back_ring"] = list(back_ring)
         protected_verts.update(back_ring)
         if side > 0:
             bridge_rings(bm, back_ring, prev_e, closed=True)
@@ -653,6 +657,7 @@ def attach_head_to_body(body_obj, neck_ring_indices):
         head_rings[5][28], head_rings[6][28], head_rings[7][28], head_rings[8][28],
         head_rings[8][29], head_rings[8][30], head_rings[8][31],
     ]
+    mouth_ring_bm = {"mouth_outer24": list(mouth_outer24)}
     prev_m = mouth_outer24
     for r_id in ("outer", "vermilion", "midlip", "slit", "in1", "in2", "in3", "in4"):
         new_m = []
@@ -665,6 +670,7 @@ def attach_head_to_body(body_obj, neck_ring_indices):
             # Allow outer corner vermilion (idx 6, 18) to blend gently into soft cheek pads (zero corner pinch!)
             if r_id != "outer" and not (r_id == "vermilion" and idx in (6, 18)):
                 protected_verts.add(v_new)
+        mouth_ring_bm[r_id] = list(new_m)
         bridge_rings(bm, new_m, prev_m, closed=True)
         prev_m = new_m
 
@@ -707,6 +713,21 @@ def attach_head_to_body(body_obj, neck_ring_indices):
     taubin_smooth_bm(bm, iterations=8, lam=0.38, mu=-0.39, mask_fn=head_smooth_weight, pin_boundary=True)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.verts.index_update()
+
+    # Export exact vertex-index maps for surgical facial variant morph targets!
+    eye_ring_indices = {
+        s: {rid: [v.index for v in vlist] for rid, vlist in rmap.items()}
+        for s, rmap in eye_ring_bm.items()
+    }
+    mouth_ring_indices = {
+        rid: [v.index for v in vlist] for rid, vlist in mouth_ring_bm.items()
+    }
+    ear_l_indices = sorted(v.index for v in ear_l_verts)
+    ear_r_indices = sorted(v.index for v in ear_r_verts)
+    ear_l_socket_indices = [v.index for v in left_ear12]
+    ear_r_socket_indices = [v.index for v in right_ear12]
+
     bm.to_mesh(me)
     bm.free()
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
@@ -714,7 +735,16 @@ def attach_head_to_body(body_obj, neck_ring_indices):
 
     stats = mesh_stats(body_obj)
     print(f"[head_mesh] Combined Body+Head: {stats}")
-    return dict(eye_centers=eye_centers, lash_loops=lash_loops)
+    return dict(
+        eye_centers=eye_centers,
+        lash_loops=lash_loops,
+        eye_ring_indices=eye_ring_indices,
+        mouth_ring_indices=mouth_ring_indices,
+        ear_l_indices=ear_l_indices,
+        ear_r_indices=ear_r_indices,
+        ear_l_socket_indices=ear_l_socket_indices,
+        ear_r_socket_indices=ear_r_socket_indices,
+    )
 
 
 # =====================================================================
@@ -726,12 +756,12 @@ def build_eyeball(name, center, radius=None):
         radius = H["eye_r"]
     bm = bmesh.new()
     n_seg = 20
-    ring_thetas = [0.0, 0.14, 0.28, 0.43, 0.62, 0.90, 1.35, 1.95, 2.55, math.pi]
+    ring_thetas = [0.0, 0.14, 0.28, 0.435, 0.58, 0.88, 1.35, 1.95, 2.55, math.pi]
     rings = []
-    cornea_bulge = 0.048 * radius
+    cornea_bulge = 0.042 * radius
     v_front = bm.verts.new(Vector((0.0, -(radius + cornea_bulge), 0.0)))
     for th in ring_thetas[1:-1]:
-        bulge = cornea_bulge * (max(0.0, math.cos(th * (math.pi / 1.12))) ** 2.0) if th < 0.56 else 0.0
+        bulge = cornea_bulge * (max(0.0, math.cos(th * (math.pi / 0.92))) ** 2.0) if th < 0.46 else 0.0
         r_eff = radius + bulge
         ring = []
         for k in range(n_seg):
@@ -754,17 +784,17 @@ def build_eyeball(name, center, radius=None):
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
-    # Planar front-projected UV map matching generate_eye_iris_texture (soulful ~13.0 mm warm hazel iris!)
+    # Planar front-projected UV map: realistic ~10.6 mm iris (~44% of 24.2 mm eye slot -> clean bright sclera!)
     uv_layer = bm.loops.layers.uv.new("UVMap")
     for f in bm.faces:
         for lp in f.loops:
             co = lp.vert.co
             th = math.acos(max(-1.0, min(1.0, -co.y / max(co.length, 1e-6))))
             phi = math.atan2(co.z, co.x)
-            if th <= 0.53:
-                r_uv = (th / 0.53) * 0.37
+            if th <= 0.435:
+                r_uv = (th / 0.435) * 0.365
             else:
-                r_uv = 0.37 + ((th - 0.53) / (math.pi - 0.53)) * 0.12
+                r_uv = 0.365 + ((th - 0.435) / (math.pi - 0.435)) * 0.125
             lp[uv_layer].uv = (0.5 + r_uv * math.cos(phi), 0.5 + r_uv * math.sin(phi))
 
     me = bpy.data.meshes.new(name)

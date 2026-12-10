@@ -392,7 +392,8 @@ def _generate_skin_pbr_maps(wx, wy, wz, ao_g, tex_dir, size):
     base = base * (1.0 - lid_nat[:, :, None] * 0.24) + lid_col * (lid_nat[:, :, None] * 0.24)
 
     # Very subtle 1 mm natural lash-root ambient occlusion right along upper eyelid margin (ZERO dark eyeliner!)
-    t_ey = np.clip((ax - (H["eye_x"] - 0.0122)) / 0.0246, 0.0, 1.0)
+    eye_w = max(1e-4, H["eye_out_x"] - H["eye_in_x"])
+    t_ey = np.clip((ax - H["eye_in_x"]) / eye_w, 0.0, 1.0)
     up_arch_z = H["eye_z"] + H["eye_top_h"] * (np.maximum(0.0, np.sin(np.pi * (t_ey ** 0.86))) ** 0.76) + H["eye_tilt"] * (t_ey - 0.42)
     lash_ao = (
         np.exp(-0.5 * ((wz - (up_arch_z + 0.0003)) / 0.0010) ** 2)
@@ -437,6 +438,24 @@ def _generate_skin_pbr_maps(wx, wy, wz, ao_g, tex_dir, size):
     oral_col = np.array([0.44, 0.17, 0.19], dtype=np.float32)
     base = base * (1.0 - oral_m[:, :, None]) + oral_col * oral_m[:, :, None]
 
+    # Subtle organic scalp hairline & temple root shadow matching hair_mesh._hairline_z_at_theta!
+    th_h = np.arctan2(wx, np.maximum(0.005, -(wy - 0.005)))
+    ang_f_h = np.abs(th_h)
+    part_th = math.radians(18.0)
+    d_part_h = np.abs(((th_h - part_th + np.pi) % (2.0 * np.pi)) - np.pi)
+    front_wh = smoothstep(math.radians(72.0), math.radians(14.0), ang_f_h)
+    side_wh  = smoothstep(math.radians(125.0), math.radians(62.0), ang_f_h) * (1.0 - front_wh)
+    arch_oval_h = 0.006 * np.cos(np.minimum(np.pi * 0.5, ang_f_h * 1.6)) * front_wh
+    z_hl = (
+        1.536 + 0.036 * side_wh + 0.079 * front_wh + arch_oval_h
+        + 0.005 * np.exp(-0.5 * (d_part_h / 0.20) ** 2) * front_wh
+        - 0.010 * np.exp(-0.5 * ((ang_f_h - math.radians(48.0)) / 0.28) ** 2) * smoothstep(math.radians(82.0), math.radians(24.0), ang_f_h)
+    )
+    hl_wave = 0.0016 * np.sin(th_h * 29.0) + 0.0009 * np.cos(th_h * 63.0)
+    scalp_root = smoothstep(z_hl - 0.004 + hl_wave, z_hl + 0.006 + hl_wave, wz) * smoothstep(1.52, 1.56, wz)
+    scalp_col = np.array([0.28, 0.17, 0.12], dtype=np.float32)
+    base = base * (1.0 - scalp_root[:, :, None] * 0.34) + scalp_col * (scalp_root[:, :, None] * 0.34)
+
     # === 2. BODY ANATOMICAL COLOR ZONES (joints, hands, feet, nails, areolae) ===
     knee_w = gauss(wz, 0.488, 0.032) * smoothstep(0.01, -0.04, wy)
     elbow_w = gauss(ax, 0.352, 0.030) * gauss(wz, 1.355, 0.035)
@@ -445,11 +464,11 @@ def _generate_skin_pbr_maps(wx, wy, wz, ao_g, tex_dir, size):
     joint_w = np.clip(knee_w * 0.22 + elbow_w * 0.18 + hand_tip * 0.22 + foot_warm * 0.18, 0.0, 0.40)
     base = base * (1.0 - joint_w[:, :, None]) + np.array([0.79, 0.54, 0.48], dtype=np.float32) * joint_w[:, :, None]
 
-    # Natural delicate areola & nipple tint on bare anatomical body (aligned to fuller v2.1 bust!)
-    r_areola = np.hypot((ax - (P.BREAST_X + 0.006)) / 0.020, (wz - (P.BREAST_Z - 0.018)) / 0.020)
-    areola_m = smoothstep(1.05, 0.72, r_areola) * smoothstep(-0.105, -0.135, wy)
-    areola_col = np.array([0.68, 0.44, 0.41], dtype=np.float32)
-    base = base * (1.0 - areola_m[:, :, None] * 0.62) + areola_col * (areola_m[:, :, None] * 0.62)
+    # Natural delicate areola & nipple tint aligned to natural teardrop v2.2 bust
+    r_areola = np.hypot((ax - (P.BREAST_X + 0.005)) / 0.019, (wz - (P.BREAST_Z - 0.011)) / 0.019)
+    areola_m = smoothstep(1.05, 0.72, r_areola) * smoothstep(-0.095, -0.125, wy)
+    areola_col = np.array([0.68, 0.45, 0.42], dtype=np.float32)
+    base = base * (1.0 - areola_m[:, :, None] * 0.58) + areola_col * (areola_m[:, :, None] * 0.58)
 
     # Natural clean fingernails & toenails
     fnail_m = smoothstep(0.674, 0.684, ax) * smoothstep(1.345, 1.354, wz)
@@ -459,11 +478,11 @@ def _generate_skin_pbr_maps(wx, wy, wz, ao_g, tex_dir, size):
     base = base * (1.0 - nail_m[:, :, None] * 0.48) + nail_col * (nail_m[:, :, None] * 0.48)
 
     # Multiply subtle warm-tinted Ambient Occlusion (never muddy grey — soft warm terracotta shadow!)
-    ao_soft = np.clip(ao_g, 0.22, 1.0)
+    ao_soft = np.clip(ao_g, 0.24, 1.0)
     ao_tint = np.stack([
-        0.86 + 0.14 * ao_soft,
-        0.78 + 0.22 * ao_soft,
-        0.74 + 0.26 * ao_soft,
+        0.87 + 0.13 * ao_soft,
+        0.80 + 0.20 * ao_soft,
+        0.76 + 0.24 * ao_soft,
     ], axis=-1)
     base = np.clip(base * ao_tint, 0.0, 1.0)
 
@@ -489,11 +508,28 @@ def _generate_skin_pbr_maps(wx, wy, wz, ao_g, tex_dir, size):
 
 
 # =====================================================================
-# 3. HIGH-DETAIL EYE IRIS, STYLIZED HAIR & ATHLETIC FABRIC PBR MAPS
+# 3. HIGH-DETAIL EYE IRIS (6 NATURAL COLORS), HAIR, WISPS & FABRIC MAPS
 # =====================================================================
-def generate_eye_iris_texture(tex_dir, size=1024):
-    """Generate a soulful, luminous natural warm chestnut-hazel iris texture (1024x1024)."""
-    os.makedirs(tex_dir, exist_ok=True)
+# Default + 5 toggleable realistic natural eye colors (exported via glTF KHR_materials_variants!)
+EYE_COLOR_SPECS = [
+    # (variant_name, filename, inner_rgb, mid_rgb, outer_rgb, limbal_rgb, glow_rgb)
+    ("EyeColor_00_ChestnutHazel", "eye_iris.png",
+     (0.42, 0.26, 0.11), (0.25, 0.16, 0.085), (0.125, 0.090, 0.058), (0.045, 0.032, 0.024), (0.14, 0.10, 0.04)),
+    ("EyeColor_01_SapphireBlue", "eye_iris_01_sapphire_blue.png",
+     (0.32, 0.54, 0.72), (0.14, 0.34, 0.58), (0.075, 0.18, 0.36), (0.032, 0.068, 0.145), (0.08, 0.16, 0.24)),
+    ("EyeColor_02_EmeraldGreen", "eye_iris_02_emerald_green.png",
+     (0.44, 0.38, 0.14), (0.14, 0.38, 0.22), (0.070, 0.21, 0.13), (0.028, 0.082, 0.055), (0.09, 0.18, 0.08)),
+    ("EyeColor_03_HoneyAmber", "eye_iris_03_honey_amber.png",
+     (0.62, 0.42, 0.12), (0.44, 0.27, 0.075), (0.24, 0.14, 0.045), (0.078, 0.046, 0.024), (0.22, 0.14, 0.04)),
+    ("EyeColor_04_DeepEspresso", "eye_iris_04_deep_espresso.png",
+     (0.22, 0.12, 0.065), (0.125, 0.072, 0.044), (0.068, 0.042, 0.030), (0.028, 0.020, 0.018), (0.08, 0.045, 0.025)),
+    ("EyeColor_05_SilverGrey", "eye_iris_05_silver_grey.png",
+     (0.50, 0.54, 0.58), (0.31, 0.36, 0.42), (0.18, 0.22, 0.27), (0.068, 0.082, 0.105), (0.13, 0.15, 0.18)),
+]
+
+
+def _render_single_iris_texture(out_path, inner_rgb, mid_rgb, outer_rgb, limbal_rgb, glow_rgb, size=1024):
+    """Synthesize a crisp, lifelike 1024x1024 iris texture (bright sclera + realistic r=0.365 iris!)."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
     dx = (xx / size) - 0.5
     dy = (0.5 - (yy / size))  # +Y is UP in UV!
@@ -503,60 +539,78 @@ def generate_eye_iris_texture(tex_dir, size=1024):
     # Organic multi-frequency radial iris stroma fibers & delicate crypts
     fibers = (
         0.48 * np.sin(ang * 42.0 + 1.6 * np.sin(ang * 7.0))
-        + 0.32 * np.sin(ang * 92.0 - 2.2 * np.cos(ang * 13.0) + r * 32.0)
-        + 0.20 * np.cos(ang * 156.0 + r * 55.0)
+        + 0.32 * np.sin(ang * 92.0 - 2.2 * np.cos(ang * 13.0) + r * 34.0)
+        + 0.20 * np.cos(ang * 156.0 + r * 58.0)
     )
     fibers = 0.5 + 0.5 * fibers
 
     img = np.zeros((size, size, 3), dtype=np.float32)
 
-    # Soft natural warm off-white sclera with delicate peripheral warmth & upper-lid shadow
-    sclera = np.array([0.925, 0.912, 0.898], dtype=np.float32)
-    edge_pink = smoothstep(0.39, 0.49, r)
-    sclera_px = sclera * (1.0 - edge_pink[:, :, None] * 0.16) + np.array([0.88, 0.68, 0.66]) * (edge_pink[:, :, None] * 0.16)
-    top_shadow = smoothstep(0.06, 0.34, dy) * 0.28
+    # Bright, clean, luminous natural off-white sclera (crisp contrast around realistic 10.6 mm iris!)
+    sclera = np.array([0.955, 0.944, 0.932], dtype=np.float32)
+    edge_pink = smoothstep(0.41, 0.495, r)
+    sclera_px = sclera * (1.0 - edge_pink[:, :, None] * 0.14) + np.array([0.90, 0.72, 0.70]) * (edge_pink[:, :, None] * 0.14)
+    top_shadow = smoothstep(0.08, 0.36, dy) * 0.18
     sclera_px *= (1.0 - top_shadow[:, :, None])
     img[:] = sclera_px
 
-    # Full, soulful, appealing iris radius (r_iris = 0.382 -> ~12.8 mm natural-pretty proportion!)
-    t_iris = np.clip((r - 0.138) / (0.378 - 0.138), 0.0, 1.0)
-    inner_col  = np.array([0.40, 0.25, 0.11], dtype=np.float32)   # warm honey-amber ring
-    mid_col    = np.array([0.24, 0.155, 0.085], dtype=np.float32) # rich soulful chestnut-hazel
-    outer_col  = np.array([0.12, 0.088, 0.058], dtype=np.float32) # deep warm espresso-olive outer
-    limbal_col = np.array([0.042, 0.030, 0.024], dtype=np.float32)
+    # Realistic natural iris boundary at r = 0.365 (matches build_eyeball th <= 0.435 -> 10.6 mm iris!)
+    t_iris = np.clip((r - 0.125) / (0.362 - 0.125), 0.0, 1.0)
+    inner_col  = np.array(inner_rgb, dtype=np.float32)
+    mid_col    = np.array(mid_rgb, dtype=np.float32)
+    outer_col  = np.array(outer_rgb, dtype=np.float32)
+    limbal_col = np.array(limbal_rgb, dtype=np.float32)
 
     c_ir = (inner_col * (1.0 - smoothstep(0.05, 0.42, t_iris))[:, :, None]
-            + mid_col * (smoothstep(0.05, 0.42, t_iris) * (1.0 - smoothstep(0.45, 0.84, t_iris)))[:, :, None]
-            + outer_col * smoothstep(0.45, 0.84, t_iris)[:, :, None])
+            + mid_col * (smoothstep(0.05, 0.42, t_iris) * (1.0 - smoothstep(0.46, 0.85, t_iris)))[:, :, None]
+            + outer_col * smoothstep(0.46, 0.85, t_iris)[:, :, None])
 
-    c_ir *= (0.76 + 0.48 * fibers[:, :, None])
-    lower_glow = smoothstep(0.00, -0.24, dy) * (1.0 - smoothstep(0.30, 0.37, r)) * smoothstep(0.13, 0.19, r)
-    c_ir += np.array([0.14, 0.10, 0.04], dtype=np.float32) * lower_glow[:, :, None]
-    # Natural upper-lid shadow darkening upper 35% of iris for depth & warmth!
-    c_ir *= (1.0 - smoothstep(0.02, 0.26, dy)[:, :, None] * 0.45)
+    fiber_env = 1.0 - 0.80 * smoothstep(0.28, 0.355, r)
+    c_ir *= (1.0 + (0.48 * fibers - 0.24)[:, :, None] * fiber_env[:, :, None])
+    lower_glow = smoothstep(0.00, -0.22, dy) * (1.0 - smoothstep(0.28, 0.350, r)) * smoothstep(0.12, 0.18, r)
+    c_ir += np.array(glow_rgb, dtype=np.float32) * lower_glow[:, :, None]
+    # Natural upper-lid shadow darkening upper 30% of iris for depth & warmth
+    c_ir *= (1.0 - smoothstep(0.03, 0.25, dy)[:, :, None] * 0.36)
 
-    limbal_w = smoothstep(0.315, 0.360, r) * (1.0 - smoothstep(0.376, 0.394, r))
-    c_ir = c_ir * (1.0 - limbal_w[:, :, None] * 0.82) + limbal_col * (limbal_w[:, :, None] * 0.82)
+    limbal_w = smoothstep(0.312, 0.348, r) * (1.0 - smoothstep(0.362, 0.372, r))
+    c_ir = c_ir * (1.0 - limbal_w[:, :, None] * 0.85) + limbal_col * (limbal_w[:, :, None] * 0.85)
 
-    iris_mask = 1.0 - smoothstep(0.374, 0.396, r)
+    iris_mask = 1.0 - smoothstep(0.360, 0.370, r)
     img = img * (1.0 - iris_mask[:, :, None]) + c_ir * iris_mask[:, :, None]
 
-    # Soft, expressive natural pupil
-    pupil_mask = 1.0 - smoothstep(0.134, 0.148, r)
+    # Crisp proportionate natural pupil (r = 0.125 -> ~3.6 mm natural daylight pupil!)
+    pupil_mask = 1.0 - smoothstep(0.118, 0.132, r)
     img = img * (1.0 - pupil_mask[:, :, None]) + np.array([0.014, 0.013, 0.017], dtype=np.float32) * pupil_mask[:, :, None]
 
-    out_path = os.path.join(tex_dir, "eye_iris.png")
     Image.fromarray((np.clip(img, 0.0, 1.0) * 255.0).astype(np.uint8), "RGB").save(out_path)
     print(f"[tex] Saved {out_path}")
     return out_path
+
+
+def generate_eye_iris_texture(tex_dir, size=1024):
+    """Generate the default Chestnut-Hazel iris texture (kept for backward compatibility)."""
+    os.makedirs(tex_dir, exist_ok=True)
+    _, fname, c_in, c_mid, c_out, c_lim, c_glw = EYE_COLOR_SPECS[0]
+    return _render_single_iris_texture(os.path.join(tex_dir, fname), c_in, c_mid, c_out, c_lim, c_glw, size=size)
+
+
+def generate_all_eye_color_textures(tex_dir, size=1024):
+    """Generate all 6 realistic Eye Color 1K iris textures (default + 5 in-game toggleable colors)."""
+    os.makedirs(tex_dir, exist_ok=True)
+    out = {}
+    for vname, fname, c_in, c_mid, c_out, c_lim, c_glw in EYE_COLOR_SPECS:
+        out[vname] = _render_single_iris_texture(
+            os.path.join(tex_dir, fname), c_in, c_mid, c_out, c_lim, c_glw, size=size
+        )
+    return out
 
 
 def generate_hair_textures(tex_dir, size=1024):
     """Generate velvety painterly stylized chestnut-auburn hair PBR maps (1024x1024, zero zebra stripes!)."""
     os.makedirs(tex_dir, exist_ok=True)
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
-    u = xx / size  # across strand width
-    v = yy / size  # 0 = root -> 1 = tip!
+    u = xx / float(size)          # across strand width
+    v = 1.0 - (yy / float(size))  # Blender UV v=0 at bottom of PNG = crown root -> v=1 at top = tips!
 
     # Ultra-smooth directional silk hair flow (low-contrast painterly ribbons, zero high-contrast zebra lines!)
     wiggle = 0.012 * np.sin(v * 7.0 + u * 4.0)
@@ -568,7 +622,7 @@ def generate_hair_textures(tex_dir, size=1024):
     h01 = np.clip(0.5 + 0.35 * height, 0.0, 1.0)
 
     # Lush painterly deep espresso roots -> warm chocolate-chestnut mid-lengths -> sunlit auburn-honey tips!
-    root_dark = 0.62 + 0.38 * smoothstep(0.0, 0.38, v)
+    root_dark = 0.68 + 0.32 * smoothstep(0.0, 0.36, v)
     tip_warm = smoothstep(0.42, 1.0, v)
     c_dark = np.array([0.095, 0.046, 0.028], dtype=np.float32)
     c_mid  = np.array([0.165, 0.082, 0.048], dtype=np.float32)
@@ -712,6 +766,48 @@ def generate_eyelash_texture(tex_dir, size=512):
     return p_lash
 
 
+def generate_hair_wisps_texture(tex_dir, width=1024, height=512):
+    """Generate whisper-soft, ultra-fine feathered baby-hair hairline blend RGBA texture (ZERO barcode stripes!)."""
+    os.makedirs(tex_dir, exist_ok=True)
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    u = xx / float(width)           # across hairline width
+    v = 1.0 - (yy / float(height))  # Blender UV v=0 at bottom of PNG = crown root -> v=1 at top = wispy forehead tips!
+
+    # Organic high-frequency micro-hair feathering with gentle side-swept curvature (NO coarse vertical comb bars!)
+    uu = u + 0.055 * (v ** 1.3) + 0.009 * np.sin(v * 6.0 + u * 18.0)
+    f1 = 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 68.0 + 0.7 * np.sin(u * 2.0 * np.pi * 7.0))
+    f2 = 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 145.0 - 1.2 * np.cos(u * 2.0 * np.pi * 13.0))
+    f3 = 0.5 + 0.5 * np.cos(uu * 2.0 * np.pi * 240.0 + v * 5.0)
+    micro = 0.42 * f1 + 0.36 * f2 + 0.22 * f3
+
+    # Organic soft scalloped baby-hair edge variation (breaks hairline into natural feathery micro-clumps)
+    clump = (
+        0.50
+        + 0.22 * np.sin(u * 2.0 * np.pi * 5.0 + 0.4)
+        + 0.16 * np.sin(u * 2.0 * np.pi * 11.0 - 1.1)
+        + 0.12 * np.cos(u * 2.0 * np.pi * 23.0 + 0.8)
+    )
+    tip_reach = np.clip(0.45 + 0.46 * clump + 0.10 * f1, 0.35, 0.96)
+
+    # Silky smooth fade-in from tucked crown root (v=0..0.18) -> whisper-soft feathered dissolve to 0 by tip_reach!
+    root_fade = smoothstep(0.00, 0.18, v)
+    tip_fade  = (1.0 - smoothstep(0.24, tip_reach, v)) ** 1.35
+    soft_base = (1.0 - smoothstep(0.18, 0.52, v)) * 0.42
+    strand_w  = smoothstep(0.36, 0.78, micro) * 0.58
+    alpha = np.clip(root_fade * tip_fade * (soft_base + strand_w), 0.0, 0.74)
+
+    # Match warm dark espresso-chestnut hair root color seamlessly
+    c_dark = np.array([0.078, 0.040, 0.025], dtype=np.float32)
+    c_mid  = np.array([0.145, 0.076, 0.046], dtype=np.float32)
+    rgb = c_dark * (1.0 - micro)[:, :, None] + c_mid * micro[:, :, None]
+
+    rgba = np.concatenate([np.clip(rgb, 0.0, 1.0), alpha[:, :, None]], axis=-1)
+    p_wisp = os.path.join(tex_dir, "hair_wisps_albedo.png")
+    Image.fromarray((rgba * 255.0).astype(np.uint8), "RGBA").save(p_wisp)
+    print(f"[tex] Saved {p_wisp}")
+    return p_wisp
+
+
 # =====================================================================
 # 4. BUILD GAME-READY PBR MATERIALS (glTF 2.0 + CYCLES COMPATIBLE!)
 # =====================================================================
@@ -721,14 +817,65 @@ def _load_img(path, colorspace="sRGB"):
     return img
 
 
-def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir):
+def _make_eye_material(mat_name, img_path):
+    m = bpy.data.materials.new(mat_name)
+    m.use_nodes = True
+    m.use_fake_user = True
+    nt = m.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    n_e = nt.nodes.new("ShaderNodeTexImage"); n_e.image = _load_img(img_path, "sRGB")
+    nt.links.new(n_e.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.055
+    if "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = 0.74
+        bsdf.inputs["Coat Roughness"].default_value = 0.048
+    return m
+
+
+def _register_eye_color_variants(eye_objs, eye_mats):
+    """Register all 6 Eye Color PBR materials via official glTF 2.0 KHR_materials_variants!"""
+    addon = bpy.context.preferences.addons.get("io_scene_gltf2")
+    if addon and hasattr(addon.preferences, "KHR_materials_variants_ui"):
+        addon.preferences.KHR_materials_variants_ui = True
+
+    scene = bpy.context.scene
+    if not hasattr(scene, "gltf2_KHR_materials_variants_variants"):
+        print("[pbr] Warning: KHR_materials_variants extension not available on scene")
+        return
+
+    sc_vars = scene.gltf2_KHR_materials_variants_variants
+    sc_vars.clear()
+    var_names = list(eye_mats.keys())
+    for idx, vname in enumerate(var_names):
+        v = sc_vars.add()
+        v.name = vname
+        v.variant_idx = idx
+
+    for obj in eye_objs:
+        me = obj.data
+        me.materials.clear()
+        me.materials.append(eye_mats[var_names[0]])  # Default Chestnut-Hazel in slot 0
+        if hasattr(me, "gltf2_variant_mesh_data"):
+            me.gltf2_variant_mesh_data.clear()
+            for idx, vname in enumerate(var_names):
+                vd = me.gltf2_variant_mesh_data.add()
+                vd.material_slot_index = 0
+                vd.material = eye_mats[vname]
+                vp = vd.variants.add()
+                vp.variant.variant_idx = idx
+                vp.variant.name = vname
+    print(f"[pbr] Registered {len(var_names)} glTF KHR_materials_variants Eye Colors on Eye_L & Eye_R!")
+
+
+def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_obj=None):
     """Unwrap Body, bake HighPoly Normal & AO, generate PBR maps, and wire all Principled BSDF materials."""
     unwrap_body_clean(body_obj)
     body_tex = bake_body_normal_and_ao(body_obj, tex_dir, size=2048)
-    eye_tex = generate_eye_iris_texture(tex_dir, size=1024)
+    eye_tex_map = generate_all_eye_color_textures(tex_dir, size=1024)
     brow_tex = generate_eyebrow_texture(tex_dir, size=512)
     lash_tex = generate_eyelash_texture(tex_dir, size=512)
     hair_tex = generate_hair_textures(tex_dir, size=1024)
+    hair_wisp_tex = generate_hair_wisps_texture(tex_dir, width=1024, height=512)
     ward_tex = generate_wardrobe_textures(tex_dir, size=1024)
 
     # --- 1. Skin PBR Material (Principled BSDF with Subsurface + Normal + Roughness) ---
@@ -757,19 +904,12 @@ def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir):
     body_obj.data.materials.clear()
     body_obj.data.materials.append(m_skin)
 
-    # --- 2. Eye PBR Material (luminous wet cornea + detailed 1K warm hazel iris map!) ---
-    m_eye = bpy.data.materials.new("Eye_PBR")
-    m_eye.use_nodes = True
-    nt = m_eye.node_tree
-    bsdf = nt.nodes["Principled BSDF"]
-    n_e = nt.nodes.new("ShaderNodeTexImage"); n_e.image = _load_img(eye_tex, "sRGB")
-    nt.links.new(n_e.outputs["Color"], bsdf.inputs["Base Color"])
-    bsdf.inputs["Roughness"].default_value = 0.06
-    if "Coat Weight" in bsdf.inputs:
-        bsdf.inputs["Coat Weight"].default_value = 0.72
-        bsdf.inputs["Coat Roughness"].default_value = 0.055
-    feat["eye_l"].data.materials.clear(); feat["eye_l"].data.materials.append(m_eye)
-    feat["eye_r"].data.materials.clear(); feat["eye_r"].data.materials.append(m_eye)
+    # --- 2. Eye PBR Materials (Default + 5 Toggleable Eye Colors via KHR_materials_variants!) ---
+    eye_mats = {}
+    for idx, (vname, _fname, *_rest) in enumerate(EYE_COLOR_SPECS):
+        m_name = "Eye_PBR" if idx == 0 else f"Eye_PBR_{vname}"
+        eye_mats[vname] = _make_eye_material(m_name, eye_tex_map[vname])
+    _register_eye_color_variants([feat["eye_l"], feat["eye_r"]], eye_mats)
 
     # --- 3. Feathered Natural Eyelashes & Eyebrows (soft espresso/chestnut brown, zero stark black slab!) ---
     m_lash = bpy.data.materials.new("Eyelashes_PBR")
@@ -810,7 +950,7 @@ def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir):
     b.inputs["Roughness"].default_value = 0.25
     feat["tongue"].data.materials.clear(); feat["tongue"].data.materials.append(m_tongue)
 
-    # --- 5. Stylized Hair PBR Material (Velvety Rich Chestnut-Auburn + Subtle Silk Normal) ---
+    # --- 5. Stylized Hair & Feathered Hairline Wisps PBR Materials ---
     m_hair = bpy.data.materials.new("Hair_PBR")
     m_hair.use_nodes = True
     nt = m_hair.node_tree
@@ -830,6 +970,21 @@ def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir):
     hair_obj.data.materials.clear()
     hair_obj.data.materials.append(m_hair)
 
+    if hair_wisps_obj is not None:
+        m_hw = bpy.data.materials.new("Hair_Wisps_PBR")
+        m_hw.use_nodes = True
+        m_hw.blend_method = "BLEND"
+        nt_w = m_hw.node_tree
+        bw = nt_w.nodes["Principled BSDF"]
+        n_hwa = nt_w.nodes.new("ShaderNodeTexImage"); n_hwa.image = _load_img(hair_wisp_tex, "sRGB")
+        nt_w.links.new(n_hwa.outputs["Color"], bw.inputs["Base Color"])
+        nt_w.links.new(n_hwa.outputs["Alpha"], bw.inputs["Alpha"])
+        bw.inputs["Roughness"].default_value = 0.56
+        if "Specular IOR Level" in bw.inputs:
+            bw.inputs["Specular IOR Level"].default_value = 0.14
+        hair_wisps_obj.data.materials.clear()
+        hair_wisps_obj.data.materials.append(m_hw)
+
     # --- 6. Base Athletic Wardrobe PBR Material (Ultra-Fine Matte Performance Knit) ---
     m_ward = bpy.data.materials.new("Wardrobe_Base_PBR")
     m_ward.use_nodes = True
@@ -848,5 +1003,5 @@ def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir):
     ward["bralette"].data.materials.clear(); ward["bralette"].data.materials.append(m_ward)
     ward["briefs"].data.materials.clear(); ward["briefs"].data.materials.append(m_ward)
 
-    print("[pbr] Wired all game-ready PBR materials!")
-    return dict(body=body_tex, eye=eye_tex, hair=hair_tex, wardrobe=ward_tex)
+    print("[pbr] Wired all game-ready PBR materials (including 6 Eye Color variants & Hair_Wisps)!")
+    return dict(body=body_tex, eye=eye_tex_map, eye_mats=eye_mats, hair=hair_tex, hair_wisps=hair_wisp_tex, wardrobe=ward_tex)

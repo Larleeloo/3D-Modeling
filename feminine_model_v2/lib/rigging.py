@@ -429,8 +429,8 @@ def _weight_body_mesh(body_obj, arm_obj):
                 s_scale *= (1.0 - sh_blend * 0.72)
 
             # Subtle breast secondary bone influence on forward breast mounds (cleanly split from Spine2!)
-            if y < -0.072 and 1.188 < z < 1.335 and 0.015 < ax < 0.132:
-                d_br = math.hypot((ax - P.BREAST_X) / 0.064, (z - P.BREAST_Z) / 0.064)
+            if y < -0.072 and 1.175 < z < 1.342 and 0.012 < ax < 0.144:
+                d_br = math.hypot((ax - P.BREAST_X) / 0.068, (z - P.BREAST_Z) / 0.068)
                 if d_br < 1.0:
                     wb = 0.52 * ((1.0 - d_br * d_br) ** 1.4) * smoothstep(-0.072, -0.115, y)
                     w[f"jig_breast{sfx}"] = wb * s_spine2 * s_scale
@@ -529,8 +529,8 @@ def _weight_rigid_part(obj, bone_name, arm_obj):
     _bind_object(obj, arm_obj)
 
 
-def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward):
-    """Skin Body, Face Features, Hair, and Toggleable Base Wardrobe to the Armature."""
+def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward, hair_wisps_obj=None):
+    """Skin Body, Face Features, Hair, Hair_Wisps, and Toggleable Base Wardrobe to the Armature."""
     _weight_body_mesh(body_obj, arm_obj)
     _weight_rigid_part(feat["eye_l"], "eye.L", arm_obj)
     _weight_rigid_part(feat["eye_r"], "eye.R", arm_obj)
@@ -540,12 +540,15 @@ def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward):
     # Eyelashes and Eyebrows inherit exact lid & brow weights from Body without cross-bleed!
     _transfer_weights_from_body(feat["lashes"], body_obj, arm_obj, exclude_prefixes=("brow_",))
     _transfer_weights_from_body(feat["brows"], body_obj, arm_obj, exclude_prefixes=("lid_",))
-    # Hair gets Head + smooth flowing hair-chain + Spine2 shoulder-drape weights
+    # Hair & Hair_Wisps get Head + smooth flowing hair-chain + Spine2 shoulder-drape weights
     _weight_hair(hair_obj, arm_obj)
+    if hair_wisps_obj is not None:
+        _weight_rigid_part(hair_wisps_obj, "mixamorig:Head", arm_obj)
     # Toggleable Base Wardrobe inherits exact body skin weights -> 100% locked deformation!
     _transfer_weights_from_body(ward["bralette"], body_obj, arm_obj)
     _transfer_weights_from_body(ward["briefs"], body_obj, arm_obj)
-    print("[rig] Skinned all 11 character meshes (strict <= 4 bones/vert normalized)!")
+    n_parts = 12 if hair_wisps_obj is not None else 11
+    print(f"[rig] Skinned all {n_parts} character meshes (strict <= 4 bones/vert normalized)!")
 
 
 # =====================================================================
