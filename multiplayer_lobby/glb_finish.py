@@ -86,15 +86,24 @@ class Glb:
         dt = np.dtype(COMPONENT[a["componentType"]])
         n, w = a["count"], WIDTH[a["type"]]
         if "bufferView" not in a:
-            return np.zeros((n, w), dt)
-        bv = self.js["bufferViews"][a["bufferView"]]
-        raw = self.view(a["bufferView"])
-        off = a.get("byteOffset", 0)
-        stride = bv.get("byteStride", dt.itemsize * w)
-        if stride == dt.itemsize * w:
-            arr = np.frombuffer(raw, dt, n * w, off).reshape(n, w)
+            arr = np.zeros((n, w), dt)
         else:
-            arr = np.stack([np.frombuffer(raw, dt, w, off + k * stride) for k in range(n)])
+            bv = self.js["bufferViews"][a["bufferView"]]
+            raw = self.view(a["bufferView"])
+            off = a.get("byteOffset", 0)
+            stride = bv.get("byteStride", dt.itemsize * w)
+            if stride == dt.itemsize * w:
+                arr = np.frombuffer(raw, dt, n * w, off).reshape(n, w)
+            else:
+                arr = np.stack([np.frombuffer(raw, dt, w, off + k * stride) for k in range(n)])
+        sparse = a.get("sparse")
+        if sparse:
+            # only some elements stored (Blender writes morph targets so): those, over the rest (or zeros)
+            arr = arr.copy()
+            si, sv, cnt = sparse["indices"], sparse["values"], sparse["count"]
+            at = np.frombuffer(self.view(si["bufferView"]), COMPONENT[si["componentType"]], cnt,
+                               si.get("byteOffset", 0)).astype(np.int64)
+            arr[at] = np.frombuffer(self.view(sv["bufferView"]), dt, cnt * w, sv.get("byteOffset", 0)).reshape(cnt, w)
         if a.get("normalized"):
             arr = arr.astype(np.float64) / np.iinfo(dt).max
         return arr
