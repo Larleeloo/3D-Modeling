@@ -7,9 +7,9 @@ Usage (from repository root):
 
 Outputs in masculine_model_v2/:
     textures/                   2K skin (albedo, normal, roughness, AO) + 6x1K eye colors, hair, wisps, boxers PBR
-    masculine_model_v2.blend    Packed Blender scene with organized collections, 35 facial variants & 7 pose actions
-    masculine_model_v2.glb      Game-engine-ready glTF 2.0 binary (< 25,000 tris, Mixamo + Face Rig, Morphs + KHR variants)
-    renders/                    8 multi-angle studio showcase & verification sheets (including all 35 facial variants)
+    masculine_model_v2.blend    Packed Blender scene with organized collections, 40 facial variants, 25 lobby animations & 7 pose actions
+    masculine_model_v2.glb      Game-engine-ready glTF 2.0 binary (< 25,000 tris, Mixamo + Face Rig, Morphs + KHR variants + 25 lobby clips)
+    renders/                    11 multi-angle studio showcase & verification sheets (40 facial variants + all 25 lobby animations)
 """
 
 import argparse
@@ -37,6 +37,7 @@ from masculine_model_v2.lib.rigging import (
     create_pose_actions,
     reset_pose,
 )
+from masculine_model_v2.lib.lobby_animations import build_all_lobby_animations
 from masculine_model_v2.lib.render_preview import (
     setup_studio_scene,
     render_all_showcase_sheets,
@@ -90,7 +91,11 @@ def _audit_topology_and_weights(mesh_objs):
 
 
 def export_glb(char_objs, arm_obj, glb_path):
-    """Export character + armature + 40 facial variants (Morphs + KHR Eye Colors + 5 Facial Hair meshes) as .glb."""
+    """Export character + armature + 40 facial variants + all 25 multiplayer lobby animations as .glb."""
+    bpy.context.scene.render.fps = 30
+    bpy.context.scene.render.fps_base = 1.0
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
     reset_pose(arm_obj)
     addon = bpy.context.preferences.addons.get("io_scene_gltf2")
     if addon and hasattr(addon.preferences, "KHR_materials_variants_ui"):
@@ -123,6 +128,10 @@ def export_glb(char_objs, arm_obj, glb_path):
         export_morph_normal=True,
         export_morph_reset_sk_data=True,
         export_animations=True,
+        export_animation_mode="ACTIONS",
+        export_force_sampling=True,
+        export_optimize_animation_size=True,
+        export_anim_slide_to_zero=True,
         export_lights=False,
         export_cameras=False,
     )
@@ -173,13 +182,14 @@ def main():
     # 4. Build All 40 In-Game Toggleable Facial Variations (Shape Keys + KHR Eye Colors + 5 Facial Hair Styles!)
     build_all_facial_variants(body_obj, feat, facial_hair=facial_hair)
 
-    # 5. Build Mixamo + Expressive Face Rig, Compute Strict <=4-Bone Weights & Pose Actions
+    # 5. Build Mixamo + Expressive Face Rig, Compute Strict <=4-Bone Weights, Pose Actions & 25 Lobby Animations
     arm_obj = build_armature("Armature")
     skin_all_character_parts(
         arm_obj, body_obj, feat, hair_obj, ward,
         hair_wisps_obj=hair_wisps_obj, facial_hair=facial_hair,
     )
     create_pose_actions(arm_obj)
+    build_all_lobby_animations(arm_obj, body_obj, gender="masculine")
 
     # 6. Organize clean Outliner Collections (Facial_Hair & Wardrobe_Base toggleable!)
     _move_to_collection(arm_obj, "Rig")
@@ -196,6 +206,8 @@ def main():
     _audit_topology_and_weights(all_meshes)
 
     # 8. Setup Studio Lighting/Camera for the .blend viewport & Pack all PBR textures (Facial_Hair hidden by default)
+    bpy.context.scene.render.fps = 30
+    bpy.context.scene.render.fps_base = 1.0
     reset_facial_variants(body_obj, feat, eye_mats=pbr_info["eye_mats"], facial_hair=facial_hair)
     setup_studio_scene(samples=args.samples, exposure=0.02)
     bpy.ops.file.pack_all()
@@ -206,7 +218,7 @@ def main():
     # 9. Export Game-Engine-Ready glTF 2.0 Binary (.glb)
     export_glb(all_meshes, arm_obj, glb_path)
 
-    # 10. Render Studio Showcase & Verification Sheets
+    # 10. Render Studio Showcase & Verification Sheets (40 Facial Variants + Facial Hair + 25 Lobby Animations!)
     if not args.skip_renders:
         render_all_showcase_sheets(
             arm_obj, body_obj, feat, hair_obj, ward,

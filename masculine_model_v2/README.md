@@ -19,7 +19,42 @@ A detailed **stylized (non-Pixar) game-ready masculine 3D character model** buil
 | **GPU Skinning** | Strict **≤ 4 bone influences per vertex**, normalized to `1.0`, zero inner-thigh / inter-finger / lid-to-brow cross-bleed, crisp upper/lower lip slit split (including on all 5 facial hair variants) |
 | **PBR Textures** | 2048×2048 Bare Skin (Albedo, Baked ~143k-tri High-Poly Tangent Normal, Roughness, Baked AO) with 2.15× head/face UV texel priority; 6× 1024×1024 Natural Eye Color Iris textures; 1024×1024 Hair PBR & Fine Matte Athletic Knit PBR; 1024×1024 Feathered RGBA `FacialHair_Stubble_PBR`; 1024×512 Feathered RGBA `Hair_Wisps` & 512×512 Feathered RGBA Eyebrow/Eyelash maps (**21 textures embedded in `.glb`**) |
 | **Wardrobe Layer** | Toggleable `Wardrobe_Base` collection (`Base_Boxers` fitted athletic boxer-briefs in matte charcoal-navy knit matching `feminine_model_v2`, leaving upper-body musculature visible), skin-weight-matched to `Body` with per-side thigh BVH & weight isolation |
+| **Multiplayer Lobby Animations** | **All 25 game-ready clips at 30 fps** (9 core locomotion/crouch/air/casino-sit, 8 standard emotes & lip-synced talk, **6 unlockable prize-counter & voice-line emotes**, 2 pet interactions) with sole-rocking leg IK, 55/45 twist-distributed arm IK/FK, 5-finger articulated hand poses, expressive face/visemes & damped hair/chest springs |
 | **Included Pose Actions** | `Pose_Neutral`, `Pose_Smile`, `Pose_Surprise`, `Pose_Angry`, `Pose_Blink`, `Pose_Idle_Natural`, `Pose_Walk_Stride` |
+
+---
+
+## 25 Multiplayer Lobby Animations Reference (30 FPS, `t0 = 0.0 s`)
+
+Exported as individual named glTF 2.0 `animations` (exact names matching `Larsons-Multiplayer-Game`'s `Emote.java`, `Unlockables.java`, and `Avatar.java`) alongside the 7 `Pose_*` test actions. Authored natively in `lib/lobby_animations.py` with athletic masculine weight/stance styling, ground-locked sole-rocking leg IK, 55/45 twist-distributed arm IK/FK, 10 articulated 5-finger hand presets, expressive facial animations/visemes/blinks/gaze darts, and damped secondary fringe/chest springs. All 4 gait loops (`walk`, `run`, `sprint`, `crouch_walk`) are phase-locked (`phi=0` right strike, `phi=0.5` left strike) for artifact-free speed blending.
+
+| Category | Clip Name | Frames (30 fps) | Playback | Highlights |
+|---|---|---:|---|---|
+| **Core Locomotion** | `idle` | 90 (3.00 s) | Loop | Grounded athletic contrapposto breathing, subtle weight shift, blinks & gaze darts |
+| **Core Locomotion** | `walk` | 28 (0.93 s) | Loop | 1.7 m/s heel-to-toe roll, athletic stride & natural arm counter-swing |
+| **Core Locomotion** | `run` | 20 (0.67 s) | Loop | 4.2 m/s athletic run with forward lean, knee drive & flight phase |
+| **Core Locomotion** | `sprint` | 16 (0.53 s) | Loop | 7.0 m/s explosive full-drive sprint with deep lean & rear toe push-off |
+| **Crouch & Air** | `crouch_idle` | 48 (1.60 s) | Loop | Grounded tactical crouch with subtle breathing & alert head scan |
+| **Crouch & Air** | `crouch_walk` | 32 (1.07 s) | Loop | 0.9 m/s low-COG creeping stride with knees tracking cleanly over toes |
+| **Crouch & Air** | `jump` | 27 (0.90 s) | One-shot | Anticipation dip, explosive takeoff stretch, athletic mid-air tuck & soft absorb landing |
+| **Crouch & Air** | `fall` | 20 (0.67 s) | Loop | Counter-balancing flailing arms & cycling legs in freefall |
+| **Casino Seating** | `sit` | 120 (4.00 s) | Loop | Seated on 0.52 m poker chair, forearms poised at 0.83 m rail, subtle table glances |
+| **Conversation** | `talk` | 120 (4.00 s) | Loop | Expressive speech visemes (`AA/EE/IH/OH/OO/MBP/FV/L`), natural hand gestures & head nods |
+| **Standard Emotes** | `emote_wave` | 66 (2.20 s) | One-shot | Warm friendly right-hand shoulder-height wave with smile |
+| **Standard Emotes** | `emote_laugh` | 48 (1.60 s) | One-shot | Head thrown back into doubled-over belly laugh with chuckling shoulders |
+| **Standard Emotes** | `emote_cheer` | 60 (2.00 s) | One-shot | Celebratory leap with V-victory arms & energetic fist pumps |
+| **Standard Emotes** | `emote_surprise` | 36 (1.20 s) | One-shot | Startled flinch back, raised open hands clearing wide-eyed gasping face |
+| **Standard Emotes** | `emote_cry` | 60 (2.00 s) | One-shot | Hunched sobbing posture with cupped hands over eyes & gentle eye-wipe |
+| **Standard Emotes** | `emote_angry` | 48 (1.60 s) | One-shot | Heavy foot stomp, aggressive clenched stance & raised fist shake |
+| **Standard Emotes** | `emote_dance` | 120 (4.00 s) | Loop | 120 BPM bouncy rhythm groove with hip sway, step-touch & expressive arms |
+| **Unlockable (Prize)** | `emote_fingergun` | 66 (2.20 s) | One-shot | Cheeky articulated finger-gun point + wink, then blowing smoke off fingertip |
+| **Unlockable (Prize)** | `emote_ballet` | 120 (4.00 s) | One-shot | 4th plié -> relevé en pointe double pirouette (IK 1st->5th halo, passé) -> reverence bow |
+| **Unlockable (Prize)** | `emote_dap` | 72 (2.40 s) | One-shot | Friendly dap wind-up, slap-and-clasp pull, fist bump & explosion pull-back |
+| **Unlockable (Voice)** | `emote_bruh` | 60 (2.00 s) | One-shot | Deadpan palm-to-forehead facepalm with slow exasperated head shake |
+| **Unlockable (Voice)** | `emote_tacobell` | 60 (2.00 s) | One-shot | Overhead invisible bell-ringing pull into joyful forward double thumbs-up |
+| **Unlockable (Voice)** | `emote_sixseven` | 66 (2.20 s) | One-shot | Alternating palm-up weighing hands ("6-7") with quizzical smirk & shoulder shrug |
+| **Pet Interaction** | `emote_pet` | 78 (2.60 s) | One-shot | Balanced crouch-squat, left hand braced on thigh, right palm-down gentle petting strokes |
+| **Pet Interaction** | `emote_feed` | 72 (2.40 s) | One-shot | Balanced crouch-squat offering treats in cupped palm-up right hand |
 
 ---
 
@@ -98,10 +133,10 @@ function setFacialHair(root, activeName = null) {
 
 ```text
 masculine_model_v2/
-├── build_all.py             # Master reproducible Blender CLI build, bake, variants, rig, export & render script
-├── verify_glb.py            # Standalone glTF 2.0 (.glb) round-trip integrity & 40-variant verifier
-├── masculine_model_v2.blend # Packed Blender scene (organized collections, 40 facial variants, 7 pose actions)
-├── masculine_model_v2.glb   # Game-engine-ready glTF 2.0 binary (Y-up, 21 embedded PBR textures, Morphs + KHR + Facial Hair)
+├── build_all.py             # Master reproducible Blender CLI build, bake, variants, rig, animations, export & render script
+├── verify_glb.py            # Standalone glTF 2.0 (.glb) round-trip integrity, 40-variant & 25-animation verifier
+├── masculine_model_v2.blend # Packed Blender scene (organized collections, 40 facial variants, 25 lobby clips + 7 pose actions)
+├── masculine_model_v2.glb   # Game-engine-ready glTF 2.0 binary (Y-up, 21 PBR textures, Morphs + KHR + Facial Hair + 25 lobby clips)
 ├── lib/
 │   ├── proportions.py       # ~1.80 m athletic V-taper cross-sections, pectoral & masculine head landmark tables
 │   ├── math_utils.py        # PCHIP splines (auto-ascending), superellipses, quad transitions, Taubin fairing
@@ -113,16 +148,17 @@ masculine_model_v2/
 │   ├── wardrobe_base.py     # Toggleable fitted athletic boxer-briefs (per-side thigh BVH isolation & seamless gusset)
 │   ├── uv_and_sculpt.py     # Anatomical UVs, ~143k-tri high-poly bake, 6 KHR Eye Color PBR maps & feathered RGBA/stubble maps
 │   ├── rigging.py           # 95-bone Mixamo + Face Rig Armature, <=4-bone GPU skin weights (incl. mouth-split facial hair)
-│   └── render_preview.py    # Cycles studio turnaround, portrait, expressions, 40-variant matrix & facial hair showcase renderer
+│   ├── lobby_animations.py  # Organic 30 fps animation engine authoring all 25 multiplayer lobby clips (IK/FK, hands, face, springs)
+│   └── render_preview.py    # Cycles studio turnaround, portrait, expressions, 40-variant matrix, facial hair & 25-clip showcases
 ├── textures/                # Exported PNG PBR maps (2K skin + 6x1K eye colors + hair/wisps/stubble/wardrobe + brow/lash RGBA)
-└── renders/                 # 9 studio verification & showcase render sheets
+└── renders/                 # 11 studio verification & showcase render sheets
 ```
 
 ---
 
 ## Outliner Collections (`.blend`)
 
-- **`Rig`** — `Armature` (Mixamo `mixamorig:*` + full facial & secondary bone rig)
+- **`Rig`** — `Armature` (Mixamo `mixamorig:*` + full facial & secondary bone rig, carrying all 25 lobby clips + 7 `Pose_*` actions)
 - **`Character_Body`** — `Body` (watertight seamless body + head + hands + feet + 25 facial morph targets)
 - **`Face_Features`** — `Eye_L`, `Eye_R`, `Eyelashes`, `Eyebrows`, `Teeth_Upper`, `Teeth_Lower`, `Tongue`
 - **`Hair`** — `Hair`, `Hair_Wisps` (BVH-snapped textured short side-part + feathered hairline wisps)
@@ -137,13 +173,13 @@ masculine_model_v2/
 Requires Blender 4.0+ with `numpy` and `Pillow` available to Blender's Python runtime.
 
 ```bash
-# Full reproducible build (geometry -> ~143k bake -> 40 facial variants -> rig -> .blend -> .glb -> 9 showcase renders)
+# Full reproducible build (geometry -> ~143k bake -> 40 facial variants -> rig -> 25 lobby clips -> .blend -> .glb -> 11 renders)
 blender --background --factory-startup --python masculine_model_v2/build_all.py -- --samples 20
 
 # Fast build without rendering showcase sheets
 blender --background --factory-startup --python masculine_model_v2/build_all.py -- --skip-renders
 
-# Verify exported glTF 2.0 binary (< 25k tris, 16 meshes, 95 bones, <=4 bones/vert, all 40 facial variants)
+# Verify exported glTF 2.0 binary (< 25k tris, 16 meshes, 95 bones, <=4 bones/vert, 40 facial variants & 25 lobby clips)
 blender --background --factory-startup --python masculine_model_v2/verify_glb.py
 ```
 
@@ -160,3 +196,5 @@ blender --background --factory-startup --python masculine_model_v2/verify_glb.py
 7. `07_facial_variants.png` — Complete 8×5 labeled visual matrix of all **40 toggleable facial feature alternatives** (including all 5 Facial Hair variants)
 8. `08_variants_animated.png` — 5 mixed custom-face combinations covering all 40 variants (including all 5 Facial Hair styles) actively performing `Smile`, `Surprise`, `Angry`, and `Blink`
 9. `09_facial_hair_showcase.png` — Dedicated 3×5 Facial Hair verification sheet: 3/4 Portrait (Neutral), Side Profile (jawline, sideburn & chest fit), and Open-Mouth `Surprise` jaw/lip rig deformation across all 5 styles
+10. `10_lobby_animations_locomotion.png` — 2×5 showcase of all 10 core locomotion, crouch, air, casino sit & lip-synced talk clips (`idle`, `walk`, `run`, `sprint`, `crouch_idle`, `crouch_walk`, `jump`, `fall`, `sit`, `talk`)
+11. `11_lobby_animations_emotes.png` — 3×5 showcase of all 15 lobby emotes: standard (`wave`, `laugh`, `cheer`, `surprise`, `cry`, `angry`, `dance`), unlockable prize-counter & voice-line (`fingergun`, `ballet`, `dap`, `bruh`, `tacobell`, `sixseven`), and pet interactions (`pet`, `feed`)

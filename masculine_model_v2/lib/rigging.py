@@ -650,7 +650,8 @@ def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward, hair_wisps
 def reset_pose(arm_obj):
     for pb in arm_obj.pose.bones:
         pb.location = (0.0, 0.0, 0.0)
-        pb.rotation_mode = "XYZ"
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
         pb.rotation_euler = (0.0, 0.0, 0.0)
         pb.scale = (1.0, 1.0, 1.0)
     bpy.context.view_layer.update()
@@ -667,8 +668,8 @@ def apply_pose(arm_obj, pose_name):
             m_rest = b.bone.matrix_local.to_3x3()
             r_w = Euler((math.radians(wx), math.radians(wy), math.radians(wz)), "YXZ").to_matrix()
             r_loc = m_rest.transposed() @ r_w @ m_rest
-            b.rotation_mode = "XYZ"
-            b.rotation_euler = r_loc.to_euler("XYZ")
+            b.rotation_mode = "QUATERNION"
+            b.rotation_quaternion = r_loc.to_quaternion()
 
     def loc_w(bn, dx=0.0, dy=0.0, dz=0.0):
         if bn in pb:
@@ -785,6 +786,8 @@ def create_pose_actions(arm_obj):
         "Pose_Neutral", "Pose_Smile", "Pose_Surprise",
         "Pose_Angry", "Pose_Blink", "Pose_Idle_Natural", "Pose_Walk_Stride",
     ]
+    bpy.context.scene.render.fps = 30
+    bpy.context.scene.render.fps_base = 1.0
     arm_obj.animation_data_create()
     for pname in pose_names:
         act = bpy.data.actions.new(pname)
@@ -793,7 +796,7 @@ def create_pose_actions(arm_obj):
         apply_pose(arm_obj, pname)
         for pb in arm_obj.pose.bones:
             pb.keyframe_insert(data_path="location", frame=1)
-            pb.keyframe_insert(data_path="rotation_euler", frame=1)
+            pb.keyframe_insert(data_path="rotation_quaternion", frame=1)
     arm_obj.animation_data.action = None
     reset_pose(arm_obj)
     print(f"[rig] Saved {len(pose_names)} pose actions in .blend!")

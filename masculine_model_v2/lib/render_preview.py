@@ -1,14 +1,17 @@
 """Studio Cycles showcase and verification sheet renderer for masculine_model_v2.
 
-Produces 8 clean, consistently lit multi-panel PNG showcase sheets matching feminine_model_v2:
-  01_turnaround_clothed.png    - Front, 3/4, Side, Back with Short Side-Part Hair + Base_Boxers
-  02_turnaround_bare.png       - Front, 3/4, Side, Back bare anatomy (sculpted pecs/abs/back + normal map)
-  03_face_closeup.png          - Front, 3/4, Side, Back Hair portraits
-  04_expressions.png           - Neutral, Smile, Surprise, Angry, Blink facial rig showcase
-  05_poses_and_wireframe.png   - Idle, Walk Stride, Full-Body & Face All-Quad Wireframe overlay
-  06_proportion_compare.png    - Side-by-side silhouette comparison vs. current repo lobby_masculine.glb
-  07_facial_variants.png       - Complete 7x5 matrix of all 35 toggleable facial variations
-  08_variants_animated.png     - 5 mixed custom combos actively performing Smile/Surprise/Angry/Blink
+Produces 11 clean, consistently lit multi-panel PNG showcase sheets matching feminine_model_v2:
+  01_turnaround_clothed.png          - Front, 3/4, Side, Back with Short Side-Part Hair + Base_Boxers
+  02_turnaround_bare.png             - Front, 3/4, Side, Back bare anatomy (sculpted pecs/abs/back + normal map)
+  03_face_closeup.png                - Front, 3/4, Side, Back Hair portraits
+  04_expressions.png                 - Neutral, Smile, Surprise, Angry, Blink facial rig showcase
+  05_poses_and_wireframe.png         - Idle, Walk Stride, Full-Body & Face All-Quad Wireframe overlay
+  06_proportion_compare.png          - Side-by-side silhouette comparison vs. current repo lobby_masculine.glb
+  07_facial_variants.png             - Complete 8x5 matrix of all 40 toggleable facial variations
+  08_variants_animated.png           - 5 mixed custom combos actively performing Smile/Surprise/Angry/Blink
+  09_facial_hair_showcase.png        - 3x5 Facial Hair portrait, side profile & jaw/lip deformation showcase
+  10_lobby_animations_locomotion.png - 10 core locomotion, crouch, air, casino sit & talk animation previews
+  11_lobby_animations_emotes.png     - All 15 standard, unlockable & pet interaction lobby emotes
 """
 
 import math
@@ -502,4 +505,97 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
         reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
         _stitch_grid(fh_grid, os.path.join(out_dir, "09_facial_hair_showcase.png"))
 
+    # 10 & 11. All 25 Multiplayer Lobby Animations Showcase (Locomotion/Air/Sit/Talk + All 15 Emotes!)
+    render_lobby_animation_sheets(arm_obj, out_dir, samples=min(samples, 12))
+    scene.cycles.samples = prev_samples
+
+
+def render_lobby_animation_sheets(arm_obj, out_dir, samples=12):
+    """Render sheets 10 (locomotion/air/sit/talk) and 11 (all 15 standard/unlockable/pet emotes)."""
+    if "idle" not in bpy.data.actions:
+        return
+    scene = bpy.context.scene
+    cam = scene.camera
+    if cam is None:
+        cam, _ = setup_studio_scene(samples=samples, exposure=0.02)
+    prev_samples = scene.cycles.samples
+    scene.cycles.samples = samples
+    scene.render.resolution_x, scene.render.resolution_y = (300, 400)
+    scene.render.fps = 30
+    scene.render.fps_base = 1.0
+
+    def _render_anim_grid(row_defs, out_name):
+        grid = []
+        for r_i, (r_title, specs) in enumerate(row_defs):
+            cells = []
+            for c_i, (aname, fr, lbl, cpos, ctgt, lens) in enumerate(specs):
+                act = bpy.data.actions.get(aname)
+                if act is None:
+                    continue
+                arm_obj.animation_data_create()
+                arm_obj.animation_data.action = act
+                scene.frame_set(fr)
+                bpy.context.view_layer.update()
+                _aim_camera(cam, cpos, ctgt, lens=lens)
+                p = os.path.join(out_dir, f"_tmp_lob_{out_name}_{r_i}_{c_i}.png")
+                scene.render.filepath = p
+                bpy.ops.render.render(write_still=True)
+                cells.append((p, lbl))
+            if cells:
+                grid.append((r_title, cells))
+        if grid:
+            _stitch_grid(grid, os.path.join(out_dir, out_name))
+
+    cam_front = ((0.44, -3.45, 1.12), (0.00, 0.00, 0.92), 55.0)
+    cam_tall  = ((0.48, -3.85, 1.22), (0.00, 0.00, 1.02), 52.0)
+    cam_side  = ((2.70, -2.05, 1.08), (0.00, 0.00, 0.92), 55.0)
+    cam_low   = ((1.42, -2.60, 0.94), (0.00, -0.05, 0.66), 55.0)
+    cam_mid   = ((0.38, -1.95, 1.32), (0.00, 0.00, 1.24), 60.0)
+
+    loco_rows = [
+        ("CORE LOCOMOTION & GAITS (30 FPS SEAMLESS LOOPS)", [
+            ("idle",        24, "idle (90f loop)",       *cam_front),
+            ("walk",         1, "walk (28f loop)",       *cam_side),
+            ("run",          6, "run (20f loop)",        *cam_side),
+            ("sprint",       5, "sprint (16f loop)",     *cam_side),
+            ("crouch_idle", 16, "crouch_idle (48f)",     *cam_low),
+        ]),
+        ("CROUCH, AIR, CASINO SIT & CONVERSATION", [
+            ("crouch_walk",  9, "crouch_walk (32f)",     *cam_side),
+            ("jump",        14, "jump (27f)",            *cam_side),
+            ("fall",        11, "fall (20f loop)",       *cam_front),
+            ("sit",         35, "sit (120f casino)",     *cam_low),
+            ("talk",        52, "talk (120f visemes)",   *cam_mid),
+        ]),
+    ]
+    emote_rows = [
+        ("STANDARD LOBBY EMOTES (1/2)", [
+            ("emote_wave",     18, "emote_wave (66f)",     *cam_front),
+            ("emote_laugh",    26, "emote_laugh (48f)",    *cam_front),
+            ("emote_cheer",    12, "emote_cheer (60f)",    *cam_tall),
+            ("emote_surprise", 16, "emote_surprise (36f)", *cam_front),
+            ("emote_cry",      24, "emote_cry (60f)",      *cam_front),
+        ]),
+        ("STANDARD & UNLOCKABLE PRIZE-COUNTER EMOTES", [
+            ("emote_angry",     24, "emote_angry (48f)",     *cam_front),
+            ("emote_dance",     22, "emote_dance (120f)",    *cam_front),
+            ("emote_fingergun", 15, "emote_fingergun (66f)", *cam_front),
+            ("emote_ballet",    50, "emote_ballet (120f)",   *cam_tall),
+            ("emote_dap",       31, "emote_dap (72f)",       *cam_front),
+        ]),
+        ("VOICE-LINE UNLOCKABLES & PET INTERACTIONS", [
+            ("emote_bruh",     18, "emote_bruh (60f)",     *cam_front),
+            ("emote_tacobell", 40, "emote_tacobell (60f)", *cam_front),
+            ("emote_sixseven", 24, "emote_sixseven (66f)", *cam_front),
+            ("emote_pet",      32, "emote_pet (78f)",      *cam_low),
+            ("emote_feed",     34, "emote_feed (72f)",     *cam_low),
+        ]),
+    ]
+    _render_anim_grid(loco_rows, "10_lobby_animations_locomotion.png")
+    _render_anim_grid(emote_rows, "11_lobby_animations_emotes.png")
+
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
+    scene.frame_set(1)
+    reset_pose(arm_obj)
     scene.cycles.samples = prev_samples

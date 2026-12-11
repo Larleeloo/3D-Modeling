@@ -1,13 +1,11 @@
 """Standalone glTF 2.0 (.glb) round-trip integrity verifier for feminine_model_v2.
 
 Verifies:
-  - All 12 expected meshes (< 25,000 tris total, <= 4 bone influences/vert, UVs & PBR mats)
+  - All 17 expected meshes (< 25,000 tris total, <= 4 bone influences/vert, UVs & PBR mats)
   - All Mixamo + Face Rig + Secondary bones
-  - All 35 in-game toggleable facial feature variations:
-      * 25 Morph Targets on Body (5 Eye Shapes, 5 Mouth Shapes, 5 Noses, 5 Jawlines, 5 Ears)
-      * 5 Synchronized Eye Shape Morph Targets on Eye_L, Eye_R, and Eyelashes
-      * 10 Morph Targets on Eyebrows (5 Eye Shape sync + 5 Eyebrow Styles)
-      * 6 Eye Colors (Default + 5 Alternatives) via glTF KHR_materials_variants on Eye_L & Eye_R
+  - All 40 in-game toggleable facial feature variations (Morph Targets + KHR Eye Colors + 5 Facial Hair meshes)
+  - All 25 multiplayer lobby animations (core locomotion, crouch, air, sit, talk, standard/unlockable/pet emotes)
+    at 30 fps starting at t=0.0 with exact durations and seamless loop closure, plus all 7 Pose_* test actions
 
 Usage:
     blender --background --factory-startup --python feminine_model_v2/verify_glb.py
@@ -32,8 +30,18 @@ from feminine_model_v2.lib.face_variants import (
     EYE_COLOR_NAMES,
     FACIAL_HAIR_NAMES,
 )
+from feminine_model_v2.lib.lobby_animations import (
+    ANIM_SPECS,
+    ALL_LOBBY_ANIMS,
+    FPS,
+)
 
 GLB_PATH = os.path.join(SCRIPT_DIR, "feminine_model_v2.glb")
+
+REQUIRED_POSE_ACTIONS = [
+    "Pose_Neutral", "Pose_Smile", "Pose_Surprise",
+    "Pose_Angry", "Pose_Blink", "Pose_Idle_Natural", "Pose_Walk_Stride",
+]
 
 REQUIRED_MESHES = {
     "Body", "Eye_L", "Eye_R", "Eyelashes", "Eyebrows",
@@ -65,10 +73,78 @@ def _read_glb_json(glb_path):
         return json.loads(f.read(chunk_len).decode("utf-8"))
 
 
+def _verify_gltf_animations(gltf):
+    """Verify raw glTF 2.0 JSON contains all 25 multiplayer lobby clips + 7 Pose actions with exact 30fps timings."""
+    anims = {a.get("name", ""): a for a in gltf.get("animations", [])}
+    missing_lobby = [n for n in ALL_LOBBY_ANIMS if n not in anims]
+    assert not missing_lobby, f"Missing lobby animations in glTF JSON: {missing_lobby}"
+    missing_poses = [n for n in REQUIRED_POSE_ACTIONS if n not in anims]
+    assert not missing_poses, f"Missing Pose_* actions in glTF JSON: {missing_poses}"
+
+    accessors = gltf.get("accessors", [])
+    anim_summary = {}
+    for name in ALL_LOBBY_ANIMS:
+        a = anims[name]
+        channels = a.get("channels", [])
+        samplers = a.get("samplers", [])
+        assert len(channels) >= 20, f"Animation {name!r} has too few channels: {len(channels)}"
+        t_mins, t_maxs = [], []
+        for s in samplers:
+            acc = accessors[s["input"]]
+            if "min" in acc and "max" in acc:
+                t_mins.append(acc["min"][0])
+                t_maxs.append(acc["max"][0])
+        assert t_mins and t_maxs, f"Animation {name!r} missing time bounds"
+        t0, t1 = min(t_mins), max(t_maxs)
+        exp_frames, _ = ANIM_SPECS[name]
+        exp_dur = exp_frames / float(FPS)
+        assert abs(t0) <= 1e-4, f"Animation {name!r} does not start at t=0.0 (got {t0:.5f}s)"
+        assert abs(t1 - exp_dur) <= 0.04, (
+            f"Animation {name!r} duration mismatch: got {t1:.4f}s, expected {exp_dur:.4f}s"
+        )
+        anim_summary[name] = (t1, len(channels))
+    return anim_summary
+
+
+def _find_imported_action(name, arm_name):
+    return bpy.data.actions.get(name) or bpy.data.actions.get(f"{name}_{arm_name}")
+
+
+def _verify_imported_loop_closure(arm):
+    """Verify all 10 looping lobby animations close smoothly after Blender GLB round-trip import."""
+    max_err_global = 0.0
+    for name in ALL_LOBBY_ANIMS:
+        act = _find_imported_action(name, arm.name)
+        assert act is not None, f"Missing imported action {name!r} in Blender!"
+        _, is_loop = ANIM_SPECS[name]
+        if not is_loop:
+            continue
+        f0, f1 = act.frame_range
+        quats = {}
+        for fc in act.fcurves:
+            v0 = fc.evaluate(f0)
+            v1 = fc.evaluate(f1)
+            if fc.data_path.endswith("rotation_quaternion"):
+                quats.setdefault(fc.data_path, ([0.0] * 4, [0.0] * 4))
+                quats[fc.data_path][0][fc.array_index] = v0
+                quats[fc.data_path][1][fc.array_index] = v1
+            else:
+                err = abs(v0 - v1)
+                max_err_global = max(max_err_global, err)
+                assert err <= 1e-3, f"Loop closure error in {name}.{fc.data_path}[{fc.array_index}]: {err:.6f}"
+        for dp, (q0, q1) in quats.items():
+            d_pos = sum((a - b) ** 2 for a, b in zip(q0, q1)) ** 0.5
+            d_neg = sum((a + b) ** 2 for a, b in zip(q0, q1)) ** 0.5
+            err = min(d_pos, d_neg)
+            max_err_global = max(max_err_global, err)
+            assert err <= 1e-3, f"Loop quaternion seam in {name}.{dp}: {err:.6f}"
+    return max_err_global
+
+
 def main():
     assert os.path.exists(GLB_PATH), f"Missing GLB: {GLB_PATH}"
 
-    # 1. Verify raw glTF 2.0 JSON chunk for KHR_materials_variants (6 Eye Colors!)
+    # 1. Verify raw glTF 2.0 JSON chunk for KHR_materials_variants (6 Eye Colors!) and all 25 Lobby Animations
     gltf = _read_glb_json(GLB_PATH)
     ext_used = gltf.get("extensionsUsed", [])
     assert "KHR_materials_variants" in ext_used, f"Missing KHR_materials_variants in glTF extensionsUsed: {ext_used}"
@@ -89,9 +165,13 @@ def main():
                 f"{m_name} only maps {len(mapped_vids)}/{len(EYE_COLOR_NAMES)} KHR eye color variants!"
             )
 
+    anim_summary = _verify_gltf_animations(gltf)
+
     # 2. Full Blender Round-Trip Import Verification
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
+    bpy.context.scene.render.fps = FPS
+    bpy.context.scene.render.fps_base = 1.0
 
     addon = bpy.context.preferences.addons.get("io_scene_gltf2")
     if addon and hasattr(addon.preferences, "KHR_materials_variants_ui"):
@@ -116,6 +196,11 @@ def main():
     bone_names = set(arm.data.bones.keys())
     missing_b = [b for b in REQUIRED_BONES if b not in bone_names]
     assert not missing_b, f"Missing expected bones in GLB: {missing_b}"
+
+    # Verify all 25 lobby animations + 7 Pose_* actions survived round-trip import with smooth loop closure
+    for pname in REQUIRED_POSE_ACTIONS:
+        assert _find_imported_action(pname, arm.name) is not None, f"Missing imported Pose action {pname!r} in GLB!"
+    max_loop_err = _verify_imported_loop_closure(arm)
 
     # 3. Verify all geometric Facial Variant Morph Targets survived GLB round-trip!
     expected_morphs = {
@@ -174,7 +259,8 @@ def main():
     print(f"  BROW MORPHS     : {len(ALL_BROW_MORPHS)} verified (5 EyeShape sync + 5 Eyebrow Styles)")
     print(f"  FACIAL HAIR     : {len(FACIAL_HAIR_NAMES)} styles ({FACIAL_HAIR_NAMES}) + {len(ALL_FACIAL_HAIR_MORPHS)} Jaw/Mouth sync morphs each")
     print(f"  KHR EYE COLORS  : {len(khr_names)} verified ({khr_names}) mapped={eye_khr_counts}")
-    print(f"  ACTIONS IN GLB  : {len(bpy.data.actions)} ({[a.name for a in bpy.data.actions]})")
+    print(f"  LOBBY ANIMS     : {len(anim_summary)}/25 verified (30 fps, t0=0.0, max loop seam={max_loop_err:.2e})")
+    print(f"  TOTAL ACTIONS   : {len(bpy.data.actions)} ({len(anim_summary)} lobby clips + {len(REQUIRED_POSE_ACTIONS)} Pose_* actions)")
     print(f"  TEXTURES IN GLB : {len(bpy.data.images)}")
     print(f"  WORLD HEIGHT    : {height:.4f} m (z: {z_min:.4f} -> {z_max:.4f})")
     print(f"  T-POSE WINGSPAN : {wingspan:.4f} m (x: {x_min:.4f} -> {x_max:.4f})")
@@ -182,7 +268,7 @@ def main():
 
     assert total_tris < 25000, f"GLB total triangles {total_tris} >= 25,000!"
     assert 1.65 <= height <= 1.75, f"Unexpected character height: {height:.4f} m"
-    print("[verify_glb] ALL CHECKS (INCLUDING ALL 40 TOGGLEABLE FACIAL VARIANTS) PASSED 100%!")
+    print("[verify_glb] ALL CHECKS (40 FACIAL VARIANTS + ALL 25 LOBBY ANIMATIONS) PASSED 100%!")
 
 
 if __name__ == "__main__":
