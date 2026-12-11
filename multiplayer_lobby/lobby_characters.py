@@ -1,8 +1,11 @@
 """
-The multiplayer lobby's two people: mid-poly versions of the generic feminine
-and masculine models, with the lobby's animations and a wardrobe of new
-optional cosmetics, exported as one glTF binary each for the game
-(Larsons-Multiplayer-Game's assets/models/lobby_<body>.glb).
+The multiplayer lobby's EARLIER two people (v1): mid-poly versions of the
+generic feminine and masculine models, with the lobby's animations and a
+wardrobe of new optional cosmetics, exported as one glTF binary each, into
+export/v1/. Since the v2 models (Dec 2026) the game's characters are built by
+lobby_characters_v2.py, which takes the v2 models as they are and carries this
+wardrobe over onto them from export/v1/lobby_<body>.glb: run this script (and
+then lobby_characters_v2.py) to change the earlier wardrobe.
 
 What is built, for each body:
 
@@ -63,7 +66,7 @@ ARM = "Armature.001"
 BODY_MESH = {"feminine": "tripo_node_bae24199", "masculine": "tripo_node_f83c536a"}
 BODY_RATIO = 0.5            # the body's triangles kept
 TEXTURES = os.path.join(HERE, "textures")
-EXPORT = os.path.join(HERE, "export")
+EXPORT = os.path.join(HERE, "export", "v1")     # (lobby_characters_v2.py reads it there)
 
 REGIONS = ("head", "chest", "belly", "hips", "groin", "shoulders", "upperarms", "forearms", "hands",
            "thighs_top", "thighs", "shins", "calves", "feet")

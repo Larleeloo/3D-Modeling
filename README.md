@@ -11,7 +11,7 @@ Blender characters for a video game.
 | [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy) - and the **enemies that are creatures of their own**: the wild boar, the buffalo, the Vérnees (a flying serpent) and ten Bortzal, see [Enemy creatures](#enemy-creatures-creaturesenemiespy). |
 | [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), and [the city's fifty-three](#the-city-buildingscitypy) (terraces, a bank, a cathedral, a station, bridges, gas lamps), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part; and twelve pieces of furniture for their insides - see [Buildings](#buildings-buildings). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
-| [`multiplayer_lobby/`](multiplayer_lobby/) | **The multiplayer lobby** for [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game) (Larson's Arcade): two mid-poly characters, feminine and masculine, made from the generic models with the same rig and proportions (so their animations carry over), 16 animations, and a wardrobe of 43 optional cosmetics (hair, hats, glasses, jewellery, tops, undershirts, bottoms, underwear, socks, shoes); and a large retro arcade room, decorated, with one arcade cabinet model to texture later - all made by scripts, exported as .glb for the game and saved as .blend - see [The multiplayer lobby](#the-multiplayer-lobby-multiplayer_lobby). |
+| [`multiplayer_lobby/`](multiplayer_lobby/) | **The multiplayer lobby** for [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game) (Larson's Arcade): the two characters, feminine and masculine, made from Larson's v2 models (`feminine_model_v2/`, `masculine_model_v2/`) with their faces' shapes, facial hair and animations, and the earlier characters' wardrobe of optional cosmetics (hair, hats, glasses, jewellery, tops, undershirts, bottoms, underwear, socks, shoes) carried over onto them; and a large retro arcade room, decorated, with one arcade cabinet model to texture later - all made by scripts, exported as .glb for the game and saved as .blend - see [The multiplayer lobby](#the-multiplayer-lobby-multiplayer_lobby). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
@@ -1829,10 +1829,11 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 
 | Script | What it makes |
 |---|---|
-| `lobby_characters.py` | `lobby_feminine.glb` / `.blend` and `lobby_masculine.glb` / `.blend`: the characters, their animations and the wardrobe |
-| `lobby_animations.py` | the 16 animations, on either generic model's rig (`lobby_characters.py` runs it) |
+| `lobby_characters_v2.py` | `lobby_feminine.glb` / `.blend` and `lobby_masculine.glb` / `.blend`: the characters, from the v2 models, with the earlier wardrobe carried over onto them |
+| `lobby_characters.py` | the earlier characters (v1), in `export/v1/`: mid-poly versions of the generic models, their animations and the wardrobe that `lobby_characters_v2.py` carries over |
+| `lobby_animations.py` | the earlier characters' 16 animations, on either generic model's rig (`lobby_characters.py` runs it) |
 | `lobby_textures.py` | the cloth textures in `textures/`: denim, jersey, fleece, rib, leather, canvas, rubber, knit, hair, the T-shirts' prints |
-| `glb_finish.py` | the pass over every character export: the lips baked into the face, the skin and brows made neutral so the game can tint them, what the game does not read left out, the images made smaller |
+| `glb_finish.py` | the pass over every earlier character export: the lips baked into the face, the skin and brows made neutral so the game can tint them, what the game does not read left out, the images made smaller (and the .glb reader `lobby_characters_v2.py` uses, sparse morph targets too) |
 | `arcade_room.py` | `arcade_room.glb` / `.blend` and `arcade_cabinet.glb` / `.blend`, and the rooms the prize counter unlocks, `arcade_theme_office.glb`, `arcade_theme_medieval.glb` and `arcade_theme_beach.glb` |
 | `arcade_art.py` | the arcade's textures in `textures/` (`arcade_room.py` runs it) |
 | `arcade_theme_art.py` | the prize counter's rooms' textures in `textures/` (`arcade_room.py` runs it) |
@@ -1846,7 +1847,8 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 | `pets_alien_coats.py` | the space alien's 20 patterns, painted onto one shape |
 
 ```bash
-python multiplayer_lobby/lobby_characters.py [feminine|masculine|both] [out_dir] [--fast]   # about 1.5 minutes a body
+python multiplayer_lobby/lobby_characters_v2.py [feminine|masculine|both] [out_dir] [--no-blend]   # about 20 seconds a body
+python multiplayer_lobby/lobby_characters.py [feminine|masculine|both] [out_dir] [--fast]   # the earlier ones, into export/v1/: 8-10 minutes a body
 python multiplayer_lobby/arcade_room.py [out_dir] [--new-art]                               # a few seconds
 python multiplayer_lobby/casino_room.py [out_dir]                                           # about a minute
 python multiplayer_lobby/casino_props.py [out_dir]                                          # a few seconds
@@ -1857,9 +1859,50 @@ cp multiplayer_lobby/export/pets/*.glb /path/to/Larsons-Multiplayer-Game/assets/
 
 ### The characters
 
-Mid-poly versions of the generic feminine and masculine models, on the same
-Mixamo rig with the same proportions and UVs, so the generic models'
-animations carry straight over:
+Since December 2026 the characters are Larson's v2 models,
+`feminine_model_v2/feminine_model_v2.glb` and
+`masculine_model_v2/masculine_model_v2.glb`, which `lobby_characters_v2.py`
+takes as they are:
+
+* **the body** and its textures (the skin made neutral so the game can tint
+  it, its shading kept; the natural colour kept in the file's extras), cut
+  into regions by what the clothes cover so the game leaves out what is
+  hidden, and the head (`body_head`) whole, with **the face's shapes**: the
+  v2 morph targets, five each for the eyes (`EyeShape_01..05_*`), the nose
+  (`Nose_*`), the mouth (`Mouth_*`), the jaw (`Jaw_*`, the game's chin) and
+  the ears (`Ear_*`). The brows carry their own five (`Brow_*`), and the eyes,
+  lashes, brows and facial hair the eye, mouth and jaw shapes too, so they
+  follow the face. The game picks a shape by its name's prefix
+  (`EyeShape_03_`), so the names after the number are the body's own;
+* **the face's parts**: the eyes, one part per eye colour (`eyes_<colour>`:
+  19 iris textures painted the way the v2 scripts paint theirs, the amber
+  slit with a slit pupil), the brows, lashes, teeth and tongue;
+* **the facial hair**: `facialhair_stubble`, `facialhair_shortbeard`,
+  `facialhair_longbeard`, `facialhair_mustache` and `facialhair_goatee`, the
+  v2 `FacialHair_01..05` objects;
+* **each body's own hair and underwear**: `hair_longpart` (feminine) and
+  `hair_shortpart` (masculine), each with its wisps; `underwear_fittedbriefs`
+  and `undertop_bralette` (feminine), `underwear_boxerbriefs` (masculine);
+* **the rig and its 25 animations**, the v2 files' own (their `Pose_*`
+  actions left out);
+* **the earlier wardrobe, carried over** from `export/v1/lobby_<body>.glb`:
+  every other item, moved onto the v2 rig - each bone's space mapped to the
+  v2 bone's (the head by its extent), each garment's points kept to the skin
+  they lay on (as far off it, turned as it turns, smoothed so the earlier
+  body's shape does not come along, pushed out where the v2 body is fuller,
+  any folds eased out), hats, glasses, earrings, watches and shoes moved
+  whole, each side on its own - and given the v2 rig's joints. It is not made
+  again for v2 yet, so some of it fits loosely.
+
+About 275,000 triangles a file with the whole wardrobe in it, built in about
+20 seconds a body.
+
+### The earlier characters (v1)
+
+`lobby_characters.py` makes them into `export/v1/`, where
+`lobby_characters_v2.py` reads their wardrobe: mid-poly versions of the
+generic feminine and masculine models, on the same Mixamo rig with the same
+proportions and UVs, so the generic models' animations carry straight over:
 
 * **the body**: the generic model's skin with its nose, mouth and caps welded
   in, brought down to about half its triangles, then cut into regions
