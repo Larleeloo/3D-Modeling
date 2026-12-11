@@ -1,0 +1,679 @@
+"""Mixamo-compatible skeleton (mixamorig:*), full repo-compatible face rig,
+secondary chest & short-hair bones, strict <=4-bone GPU skin weights (with
+per-side leg isolation for Base_Boxers), and built-in expression & pose actions.
+"""
+
+import math
+import bpy
+from mathutils import Vector, Euler
+from mathutils.bvhtree import BVHTree
+
+from . import proportions as P
+from .math_utils import smoothstep, gauss
+
+H = P.HEAD
+
+
+# =====================================================================
+# 1. BUILD ARMATURE (MIXAMO + FULL FACE RIG + SECONDARY BONES)
+# =====================================================================
+def build_armature(name="Armature"):
+    """Create Mixamo-compatible + Face Rig + Secondary motion Armature in upright T-pose."""
+    arm_data = bpy.data.armatures.new(name)
+    arm_obj = bpy.data.objects.new(name, arm_data)
+    bpy.context.scene.collection.objects.link(arm_obj)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm_data.edit_bones
+
+    def add_bone(bname, head, tail, parent=None, connect=False, roll=0.0):
+        b = eb.new(bname)
+        b.head = Vector(head)
+        b.tail = Vector(tail)
+        if (b.tail - b.head).length < 1e-4:
+            b.tail = b.head + Vector((0.0, 0.0, 0.02))
+        b.roll = roll
+        if parent is not None:
+            b.parent = eb[parent] if isinstance(parent, str) else parent
+            b.use_connect = connect
+        return b
+
+    J = P.BONE_JOINTS
+
+    # --- Spine & Head ---
+    add_bone("mixamorig:Hips",   J["Hips"],   J["Spine"],  None)
+    add_bone("mixamorig:Spine",  J["Spine"],  J["Spine1"], "mixamorig:Hips", connect=True)
+    add_bone("mixamorig:Spine1", J["Spine1"], J["Spine2"], "mixamorig:Spine", connect=True)
+    add_bone("mixamorig:Spine2", J["Spine2"], J["Neck"],   "mixamorig:Spine1", connect=True)
+    add_bone("mixamorig:Neck",   J["Neck"],   J["Head"],   "mixamorig:Spine2", connect=True)
+    add_bone("mixamorig:Head",   J["Head"],   (0.0, 0.002, 1.725), "mixamorig:Neck", connect=True)
+    add_bone("mixamorig:HeadTop_End", (0.0, 0.002, 1.725), J["HeadTop_End"], "mixamorig:Head", connect=True)
+
+    # --- Left & Right Arms + Full 5-Finger Mixamo Hands ---
+    for side, pref in ((+1.0, "Left"), (-1.0, "Right")):
+        def sx(pt):
+            return (side * pt[0], pt[1], pt[2])
+
+        sh = sx(J["LeftShoulder"])
+        ar = sx(J["LeftArm"])
+        fa = sx(J["LeftForeArm"])
+        ha = sx(J["LeftHand"])
+        ht = (side * 0.712, 0.006, 1.402)
+
+        add_bone(f"mixamorig:{pref}Shoulder", sh, ar, "mixamorig:Spine2", connect=False)
+        add_bone(f"mixamorig:{pref}Arm",      ar, fa, f"mixamorig:{pref}Shoulder", connect=True)
+        add_bone(f"mixamorig:{pref}ForeArm",  fa, ha, f"mixamorig:{pref}Arm", connect=True)
+        add_bone(f"mixamorig:{pref}Hand",     ha, ht, f"mixamorig:{pref}ForeArm", connect=True)
+
+        # Thumb (4 Mixamo bones along sculpted masculine thumb)
+        th_pts = [
+            (side * 0.648, -0.025, 1.399),
+            (side * 0.675, -0.052, 1.390),
+            (side * 0.698, -0.076, 1.382),
+            (side * 0.716, -0.094, 1.374),
+            (side * 0.728, -0.105, 1.370),
+        ]
+        par = f"mixamorig:{pref}Hand"
+        for k in range(4):
+            bn = f"mixamorig:{pref}HandThumb{k + 1}"
+            add_bone(bn, th_pts[k], th_pts[k + 1], par, connect=(k > 0))
+            par = bn
+
+        # 4 Fingers (Index, Middle, Ring, Pinky — 4 Mixamo bones each)
+        f_defs = [
+            ("Index",  -0.034, 0.712, 0.075, -0.006, 0.010),
+            ("Middle", -0.008, 0.716, 0.083, -0.001, 0.012),
+            ("Ring",   +0.016, 0.712, 0.076, +0.003, 0.013),
+            ("Pinky",  +0.037, 0.705, 0.061, +0.008, 0.012),
+        ]
+        for fname, y0, x0, flen, splay, drop in f_defs:
+            fracs = [0.0, 0.44, 0.74, 0.96, 1.08]
+            fpts = [
+                (side * (x0 + flen * fr), 0.006 + y0 + splay * fr, 1.403 - drop * (fr ** 1.6))
+                for fr in fracs
+            ]
+            par = f"mixamorig:{pref}Hand"
+            for k in range(4):
+                bn = f"mixamorig:{pref}Hand{fname}{k + 1}"
+                add_bone(bn, fpts[k], fpts[k + 1], par, connect=(k > 0))
+                par = bn
+
+    # --- Left & Right Legs + Feet ---
+    for side, pref in ((+1.0, "Left"), (-1.0, "Right")):
+        def sx(pt):
+            return (side * pt[0], pt[1], pt[2])
+
+        ul = sx(J["LeftUpLeg"])
+        lg = sx(J["LeftLeg"])
+        ft = sx(J["LeftFoot"])
+        tb = sx(J["LeftToeBase"])
+        te = sx(J["LeftToe_End"])
+        t_tip = (side * J["LeftToe_End"][0], J["LeftToe_End"][1] - 0.020, 0.011)
+
+        add_bone(f"mixamorig:{pref}UpLeg",   ul, lg, "mixamorig:Hips", connect=False)
+        add_bone(f"mixamorig:{pref}Leg",     lg, ft, f"mixamorig:{pref}UpLeg", connect=True)
+        add_bone(f"mixamorig:{pref}Foot",    ft, tb, f"mixamorig:{pref}Leg", connect=True)
+        add_bone(f"mixamorig:{pref}ToeBase", tb, te, f"mixamorig:{pref}Foot", connect=True)
+        add_bone(f"mixamorig:{pref}Toe_End", te, t_tip, f"mixamorig:{pref}ToeBase", connect=True)
+
+    # --- Secondary Chest & Short-Hair Top Sway Bones (repo-compatible naming!) ---
+    for side, sfx in ((+1.0, ".L"), (-1.0, ".R")):
+        add_bone(f"jig_breast{sfx}",
+                 (side * P.PEC_X, -0.095, P.PEC_Z),
+                 (side * P.PEC_X, -0.145, P.PEC_Z),
+                 "mixamorig:Spine2")
+
+    # Subtle short-hair front-quiff secondary sway chain under mixamorig:Head
+    add_bone("hair_top_1", (+0.020, -0.068, 1.756), (-0.022, -0.088, 1.748), "mixamorig:Head")
+    add_bone("hair_top_2", (-0.022, -0.088, 1.748), (-0.064, -0.062, 1.720), "hair_top_1", connect=True)
+
+    # --- Repo-Compatible Full Face Rig (under mixamorig:Head / jaw) ---
+    mz, my = H["mouth_z"], H["mouth_y"]
+    add_bone("jaw", (0.0, -0.006, mz + 0.022), (0.0, H["chin_y"], H["chin_z"]), "mixamorig:Head")
+    add_bone("tongue", (0.0, my + 0.032, mz - 0.004), (0.0, my + 0.010, mz - 0.004), "jaw")
+
+    def add_face_bone(bname, pos, parent="mixamorig:Head", length=0.019):
+        p = Vector(pos)
+        return add_bone(bname, p, p + Vector((0.0, -length, 0.0)), parent, connect=False)
+
+    add_face_bone("lip_up", (0.0, my - 0.005, mz + 0.005), "mixamorig:Head")
+    add_face_bone("lip_lo", (0.0, my - 0.004, mz - 0.006), "jaw")
+
+    bz = H["brow_z"]
+    for side, sfx in ((+1.0, ".L"), (-1.0, ".R")):
+        ec = Vector((side * H["eye_x"], H["eye_y"], H["eye_z"]))
+        add_face_bone(f"eye{sfx}", ec, "mixamorig:Head", length=0.024)
+        add_face_bone(f"lid_up{sfx}", ec, "mixamorig:Head", length=0.021)
+        add_face_bone(f"lid_lo{sfx}", ec, "mixamorig:Head", length=0.021)
+
+        add_face_bone(f"lip_up{sfx}", (side * 0.011, my - 0.003, mz + 0.004), "mixamorig:Head")
+        add_face_bone(f"lip_lo{sfx}", (side * 0.011, my - 0.003, mz - 0.005), "jaw")
+        add_face_bone(f"lip_corner{sfx}", (side * H["mouth_hw"], my + 0.013, mz + 0.001), "mixamorig:Head")
+        add_face_bone(f"cheek{sfx}", (side * 0.047, -0.072, H["eye_z"] - 0.025), "mixamorig:Head")
+        add_face_bone(f"nostril{sfx}", (side * 0.012, -0.094, H["nose_base_z"] + 0.004), "mixamorig:Head")
+
+        add_face_bone(f"brow_in{sfx}",  (side * 0.016, -0.088, bz - 0.001), "mixamorig:Head")
+        add_face_bone(f"brow_mid{sfx}", (side * 0.033, -0.084, bz + 0.002), "mixamorig:Head")
+        add_face_bone(f"brow_out{sfx}", (side * 0.050, -0.072, bz - 0.001), "mixamorig:Head")
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+    arm_obj.show_in_front = True
+    print(f"[rig] Built Masculine Mixamo + Face Rig Armature: {len(arm_data.bones)} bones")
+    return arm_obj
+
+
+# =====================================================================
+# 2. CLEAN ANALYTICAL + DIFFUSED SKIN WEIGHTS (MAX 4 BONES / VERTEX!)
+# =====================================================================
+def _bind_object(obj, arm_obj):
+    obj.parent = arm_obj
+    mod = obj.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm_obj
+    mod.use_vertex_groups = True
+
+
+def _assign_weights_dict(obj, vert_weights, max_bones=4):
+    obj.vertex_groups.clear()
+    vg_cache = {}
+
+    def get_vg(bname):
+        vg = vg_cache.get(bname)
+        if vg is None:
+            vg = obj.vertex_groups.new(name=bname)
+            vg_cache[bname] = vg
+        return vg
+
+    for v_idx, wdict in enumerate(vert_weights):
+        items = [(bn, float(w)) for bn, w in wdict.items() if w > 1e-4]
+        if not items:
+            items = [("mixamorig:Hips", 1.0)]
+        items.sort(key=lambda kv: -kv[1])
+        items = items[:max_bones]
+        s = sum(w for _, w in items)
+        for bn, w in items:
+            get_vg(bn).add([v_idx], w / s, "REPLACE")
+
+
+def _weight_body_mesh(body_obj, arm_obj):
+    """Compute silky-smooth, zero-cross-bleed anatomical weights for the seamless Body+Head mesh."""
+    me = body_obj.data
+    n = len(me.vertices)
+    all_w = [None] * n
+
+    eb = arm_obj.data.bones
+    finger_segs = {}
+    for pref in ("Left", "Right"):
+        segs = []
+        for fn in ("Thumb", "Index", "Middle", "Ring", "Pinky"):
+            for k in range(1, 4):
+                bn = f"mixamorig:{pref}Hand{fn}{k}"
+                b = eb[bn]
+                segs.append((bn, b.head_local.copy(), b.tail_local.copy()))
+        finger_segs[pref] = segs
+
+    mz = H["mouth_z"]
+    mw = H["mouth_hw"]
+
+    for idx, v in enumerate(me.vertices):
+        co = v.co
+        x, y, z = co.x, co.y, co.z
+        ax = abs(x)
+        side = 1.0 if x >= 0.0 else -1.0
+        pref = "Left" if x >= 0.0 else "Right"
+        sfx = ".L" if x >= 0.0 else ".R"
+        w = {}
+
+        # ---------------------------------------------------------
+        # REGION A: HEAD & FACE (z > 1.515 and ax < 0.14)
+        # ---------------------------------------------------------
+        if z > 1.515 and ax < 0.14:
+            w_neck = 1.0 - smoothstep(1.515, 1.558, z)
+            w_head = 1.0 - w_neck
+
+            t_lip = min(1.0, ax / max(mw, 1e-4))
+            slit_z = mz - 0.0003 * gauss(t_lip, 0.0, 0.24) + 0.0006 * (t_lip ** 2.2)
+            if y < -0.014 and z < slit_z + 0.00004 and ax < 0.064:
+                jaw_z = smoothstep(slit_z + 0.00002, slit_z - 0.00006, z)
+                jaw_x = 1.0 - smoothstep(0.036, 0.064, ax)
+                jaw_y = smoothstep(-0.006, -0.040, y)
+                jaw_bot = smoothstep(1.536, 1.552, z)
+                w_jaw = 0.92 * jaw_z * jaw_x * jaw_y * jaw_bot * w_head
+            else:
+                w_jaw = 0.0
+
+            w_head_rem = max(0.0, w_head - w_jaw)
+
+            if y < -0.045 and z > 1.552:
+                # 1. Eyelids (strictly below eyebrows so Blink never tugs brows!)
+                ex = side * H["eye_x"]
+                ez = H["eye_z"]
+                d_eye = math.hypot((x - ex) / 0.020, (z - ez) / 0.0102)
+                if d_eye < 1.15 and y < -0.058:
+                    t_e = (side * (x - ex) + 0.0155) / 0.031
+                    mid_ez = ez + H["eye_tilt"] * (max(0.0, min(1.0, t_e)) - 0.40)
+                    lid_env = (1.0 - smoothstep(0.68, 1.15, d_eye)) * smoothstep(-0.058, -0.068, y)
+                    if z >= mid_ez:
+                        lu = 0.97 * lid_env * smoothstep(mid_ez - 0.0005, mid_ez + 0.0010, z)
+                        w[f"lid_up{sfx}"] = lu * w_head_rem
+                        w_head_rem *= (1.0 - lu)
+                    else:
+                        ll = 0.82 * lid_env * smoothstep(mid_ez + 0.0005, mid_ez - 0.0010, z)
+                        w[f"lid_lo{sfx}"] = ll * w_head_rem
+                        w_head_rem *= (1.0 - ll)
+
+                # 2. Eyebrows (strictly above upper eyelid crease)
+                bz_w = H["brow_z"]
+                if (bz_w - 0.009) < z < (bz_w + 0.022) and ax < 0.064 and y < -0.054:
+                    bz = gauss(z, bz_w, 0.0085) * smoothstep(bz_w - 0.009, bz_w - 0.003, z)
+                    b_in = 0.65 * bz * gauss(ax, 0.016, 0.011)
+                    b_mid = 0.65 * bz * gauss(ax, 0.033, 0.012)
+                    b_out = 0.65 * bz * gauss(ax, 0.050, 0.012)
+                    bsum = min(0.85, b_in + b_mid + b_out)
+                    if bsum > 0.02:
+                        sc = bsum / (b_in + b_mid + b_out)
+                        w[f"brow_in{sfx}"] = b_in * sc * w_head_rem
+                        w[f"brow_mid{sfx}"] = b_mid * sc * w_head_rem
+                        w[f"brow_out{sfx}"] = b_out * sc * w_head_rem
+                        w_head_rem *= (1.0 - bsum)
+
+                # 3. Mouth corners
+                d_cor = math.hypot((ax - mw) / 0.015, (z - (mz + 0.001)) / 0.013)
+                if d_cor < 1.0:
+                    wc = 0.72 * ((1.0 - d_cor * d_cor) ** 1.5)
+                    w[f"lip_corner{sfx}"] = wc * (w_head_rem + w_jaw)
+                    w_head_rem *= (1.0 - wc)
+                    w_jaw *= (1.0 - wc)
+
+                # 4. Upper & Lower Lips
+                if z >= slit_z and abs(z - (mz + 0.005)) < 0.013 and ax < mw * 1.05:
+                    wu = 0.55 * gauss(z, mz + 0.005, 0.006) * (1.0 - smoothstep(mw * 0.6, mw * 1.05, ax))
+                    if ax < 0.009:
+                        w["lip_up"] = wu * w_head_rem
+                    else:
+                        w[f"lip_up{sfx}"] = wu * w_head_rem
+                    w_head_rem *= (1.0 - wu)
+                elif z < slit_z and abs(z - (mz - 0.006)) < 0.013 and ax < mw * 1.05 and w_jaw > 0.05:
+                    wl = 0.55 * gauss(z, mz - 0.006, 0.006) * (1.0 - smoothstep(mw * 0.6, mw * 1.05, ax))
+                    if ax < 0.009:
+                        w["lip_lo"] = wl * w_jaw
+                    else:
+                        w[f"lip_lo{sfx}"] = wl * w_jaw
+                    w_jaw *= (1.0 - wl)
+
+                # 5. Cheeks
+                d_chk = math.hypot((ax - 0.048) / 0.024, (z - (H["eye_z"] - 0.025)) / 0.022)
+                if d_chk < 1.0:
+                    wch = 0.58 * ((1.0 - d_chk * d_chk) ** 1.6)
+                    w[f"cheek{sfx}"] = wch * w_head_rem
+                    w_head_rem *= (1.0 - wch)
+
+                # 6. Nostrils
+                d_nos = math.hypot((ax - 0.012) / 0.010, (z - (H["nose_base_z"] + 0.004)) / 0.010)
+                if d_nos < 1.0:
+                    wn = 0.55 * ((1.0 - d_nos * d_nos) ** 1.6)
+                    w[f"nostril{sfx}"] = wn * w_head_rem
+                    w_head_rem *= (1.0 - wn)
+
+            w["mixamorig:Neck"] = w_neck
+            w["mixamorig:Head"] = w_head_rem
+            if w_jaw > 1e-4:
+                w["jaw"] = w_jaw
+
+        # ---------------------------------------------------------
+        # REGION B: MUSCULAR ARMS & 5-FINGER HANDS (ax > 0.168 and z > 1.28)
+        # ---------------------------------------------------------
+        elif ax > 0.168 and z > 1.28:
+            if ax > 0.690 or (ax > 0.632 and y < -0.026):
+                scores = []
+                for bn, h_pt, t_pt in finger_segs[pref]:
+                    ab = t_pt - h_pt
+                    t_proj = max(0.0, min(1.0, (co - h_pt).dot(ab) / max(ab.length_squared, 1e-8)))
+                    closest = h_pt + ab * t_proj
+                    scores.append(((co - closest).length, bn))
+                scores.sort(key=lambda s: s[0])
+                d0, bn0 = scores[0]
+                if d0 < 0.028:
+                    f_prefix = bn0[:-1]
+                    same_f = [(d, bn) for d, bn in scores if bn.startswith(f_prefix)][:2]
+                    w_palm = 1.0 - smoothstep(0.690, 0.720, ax) if "Thumb" not in bn0 else (1.0 - smoothstep(-0.025, -0.048, y))
+                    if len(same_f) == 2 and same_f[1][0] < 0.036:
+                        s0 = math.exp(-same_f[0][0] / 0.009)
+                        s1 = math.exp(-same_f[1][0] / 0.009)
+                        w[same_f[0][1]] = (1.0 - w_palm) * s0 / (s0 + s1)
+                        w[same_f[1][1]] = (1.0 - w_palm) * s1 / (s0 + s1)
+                    else:
+                        w[bn0] = 1.0 - w_palm
+                    if w_palm > 1e-4:
+                        w[f"mixamorig:{pref}Hand"] = w_palm
+                else:
+                    w[f"mixamorig:{pref}Hand"] = 1.0
+            else:
+                t_arm = smoothstep(0.162, 0.222, ax)
+                t_elb = smoothstep(0.390, 0.446, ax)
+                t_wri = smoothstep(0.606, 0.642, ax)
+                w[f"mixamorig:{pref}Shoulder"] = 1.0 - t_arm
+                w[f"mixamorig:{pref}Arm"] = t_arm * (1.0 - t_elb)
+                w[f"mixamorig:{pref}ForeArm"] = t_elb * (1.0 - t_wri)
+                w[f"mixamorig:{pref}Hand"] = t_wri
+
+        # ---------------------------------------------------------
+        # REGION C: LEGS & FEET (z < 0.870)
+        # ---------------------------------------------------------
+        elif z < 0.870:
+            t_hip = smoothstep(0.824, 0.876, z)
+            t_knee = 1.0 - smoothstep(0.482, 0.548, z)
+            t_ank = 1.0 - smoothstep(0.074, 0.128, z)
+            t_toe = smoothstep(-0.080, -0.118, y) * t_ank
+
+            w["mixamorig:Hips"] = t_hip * (1.0 - smoothstep(0.025, 0.085, ax))
+            rem = 1.0 - w["mixamorig:Hips"]
+            w[f"mixamorig:{pref}UpLeg"] = rem * (1.0 - t_knee)
+            w[f"mixamorig:{pref}Leg"] = rem * t_knee * (1.0 - t_ank)
+            w[f"mixamorig:{pref}Foot"] = rem * t_ank * (1.0 - t_toe)
+            w[f"mixamorig:{pref}ToeBase"] = rem * t_toe
+
+        # ---------------------------------------------------------
+        # REGION D: TORSO, PELVIS, PECS, SHOULDERS, NECK
+        # ---------------------------------------------------------
+        else:
+            s_hips   = 1.0 - smoothstep(0.995, 1.095, z)
+            s_spine  = smoothstep(0.995, 1.095, z) * (1.0 - smoothstep(1.105, 1.205, z))
+            s_spine1 = smoothstep(1.105, 1.205, z) * (1.0 - smoothstep(1.220, 1.320, z))
+            s_spine2 = smoothstep(1.220, 1.320, z) * (1.0 - smoothstep(1.438, 1.495, z))
+            s_neck   = smoothstep(1.438, 1.495, z)
+
+            leg_blend = (1.0 - smoothstep(0.870, 0.968, z)) * smoothstep(0.020, 0.090, ax)
+            if leg_blend > 0.01:
+                w[f"mixamorig:{pref}UpLeg"] = leg_blend * 0.65
+                s_scale = 1.0 - leg_blend * 0.65
+            else:
+                s_scale = 1.0
+
+            sh_blend = smoothstep(0.080, 0.168, ax) * smoothstep(1.335, 1.395, z) * (1.0 - smoothstep(1.462, 1.495, z))
+            if sh_blend > 0.01:
+                w[f"mixamorig:{pref}Shoulder"] = sh_blend * 0.72 * s_scale
+                s_scale *= (1.0 - sh_blend * 0.72)
+
+            # Subtle firm athletic chest weight on jig_breast.L/.R for repo bone parity
+            if y < -0.085 and 1.268 < z < 1.398 and 0.016 < ax < 0.175:
+                d_pec = math.hypot((ax - P.PEC_X) / 0.075, (z - P.PEC_Z) / 0.058)
+                if d_pec < 1.0:
+                    wp = 0.18 * ((1.0 - d_pec * d_pec) ** 1.4) * smoothstep(-0.085, -0.115, y)
+                    w[f"jig_breast{sfx}"] = wp * s_spine2 * s_scale
+                    s_spine2 *= (1.0 - wp)
+
+            w["mixamorig:Hips"] = s_hips * s_scale
+            w["mixamorig:Spine"] = s_spine * s_scale
+            w["mixamorig:Spine1"] = s_spine1 * s_scale
+            w["mixamorig:Spine2"] = s_spine2 * s_scale
+            w["mixamorig:Neck"] = s_neck * s_scale
+
+        all_w[idx] = w
+
+    _assign_weights_dict(body_obj, all_w, max_bones=4)
+    _bind_object(body_obj, arm_obj)
+
+
+def _transfer_weights_from_body(target_obj, body_obj, arm_obj, exclude_prefixes=(), isolate_legs_below_z=None):
+    """Transfer smooth barycentric skin weights from nearest Body triangle onto Wardrobe/Lashes/Brows."""
+    bme = body_obj.data
+    bme.calc_loop_triangles()
+    b_verts = [v.co.copy() for v in bme.vertices]
+    b_tris = [tuple(t.vertices) for t in bme.loop_triangles]
+    bvh_all = BVHTree.FromPolygons(b_verts, b_tris, all_triangles=True)
+
+    bvh_left = None
+    bvh_right = None
+    b_tris_l, b_tris_r = [], []
+    if isolate_legs_below_z is not None:
+        for tri in b_tris:
+            cx = (b_verts[tri[0]].x + b_verts[tri[1]].x + b_verts[tri[2]].x) / 3.0
+            if cx >= 0.0:
+                b_tris_l.append(tri)
+            if cx <= 0.0:
+                b_tris_r.append(tri)
+        bvh_left = BVHTree.FromPolygons(b_verts, b_tris_l, all_triangles=True)
+        bvh_right = BVHTree.FromPolygons(b_verts, b_tris_r, all_triangles=True)
+
+    vg_names = [vg.name for vg in body_obj.vertex_groups]
+    body_w = []
+    for v in bme.vertices:
+        d = {}
+        for g in v.groups:
+            if g.weight > 1e-4:
+                d[vg_names[g.group]] = g.weight
+        body_w.append(d)
+
+    tme = target_obj.data
+    out_w = []
+    for v in tme.vertices:
+        if isolate_legs_below_z is not None and v.co.z < isolate_legs_below_z:
+            if v.co.x >= 0.0:
+                bvh_use, tris_use = bvh_left, b_tris_l
+            else:
+                bvh_use, tris_use = bvh_right, b_tris_r
+        else:
+            bvh_use, tris_use = bvh_all, b_tris
+
+        loc, nor, tri_idx, dist = bvh_use.find_nearest(v.co)
+        if tri_idx is not None:
+            i0, i1, i2 = tris_use[tri_idx]
+            d0 = 1.0 / ((v.co - b_verts[i0]).length + 1e-5)
+            d1 = 1.0 / ((v.co - b_verts[i1]).length + 1e-5)
+            d2 = 1.0 / ((v.co - b_verts[i2]).length + 1e-5)
+            ds = d0 + d1 + d2
+            comb = {}
+            for vi, fac in ((i0, d0 / ds), (i1, d1 / ds), (i2, d2 / ds)):
+                for bn, wv in body_w[vi].items():
+                    if exclude_prefixes and any(bn.startswith(p) for p in exclude_prefixes):
+                        comb["mixamorig:Head"] = comb.get("mixamorig:Head", 0.0) + wv * fac
+                    else:
+                        comb[bn] = comb.get(bn, 0.0) + wv * fac
+            out_w.append(comb)
+        else:
+            out_w.append({"mixamorig:Hips": 1.0})
+
+    _assign_weights_dict(target_obj, out_w, max_bones=4)
+    _bind_object(target_obj, arm_obj)
+
+
+def _weight_short_hair(hair_obj, arm_obj):
+    """Weight short side-part Hair rigidly to Head on scalp/sides/nape with subtle top-fringe sway."""
+    me = hair_obj.data
+    all_w = []
+    for v in me.vertices:
+        x, y, z = v.co.x, v.co.y, v.co.z
+        # Only front-top swept quiff tips get subtle hair_top secondary sway (rest 100% Head-locked!)
+        sway = smoothstep(1.735, 1.770, z) * smoothstep(-0.045, -0.088, y) * smoothstep(+0.025, -0.055, x)
+        if sway < 0.02:
+            all_w.append({"mixamorig:Head": 1.0})
+        else:
+            t_tip = smoothstep(-0.015, -0.068, x)
+            w_sw = 0.28 * sway
+            all_w.append({
+                "mixamorig:Head": 1.0 - w_sw,
+                "hair_top_1": w_sw * (1.0 - 0.65 * t_tip),
+                "hair_top_2": w_sw * (0.65 * t_tip),
+            })
+    _assign_weights_dict(hair_obj, all_w, max_bones=3)
+    _bind_object(hair_obj, arm_obj)
+
+
+def _weight_rigid_part(obj, bone_name, arm_obj):
+    all_w = [{bone_name: 1.0} for _ in range(len(obj.data.vertices))]
+    _assign_weights_dict(obj, all_w, max_bones=1)
+    _bind_object(obj, arm_obj)
+
+
+def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward, hair_wisps_obj=None):
+    """Skin Body, Face Features, Hair, Hair_Wisps, and Toggleable Base_Boxers to the Armature."""
+    _weight_body_mesh(body_obj, arm_obj)
+    _weight_rigid_part(feat["eye_l"], "eye.L", arm_obj)
+    _weight_rigid_part(feat["eye_r"], "eye.R", arm_obj)
+    _weight_rigid_part(feat["teeth_upper"], "mixamorig:Head", arm_obj)
+    _weight_rigid_part(feat["teeth_lower"], "jaw", arm_obj)
+    _weight_rigid_part(feat["tongue"], "tongue", arm_obj)
+    _transfer_weights_from_body(feat["lashes"], body_obj, arm_obj, exclude_prefixes=("brow_",))
+    _transfer_weights_from_body(feat["brows"], body_obj, arm_obj, exclude_prefixes=("lid_",))
+    _weight_short_hair(hair_obj, arm_obj)
+    if hair_wisps_obj is not None:
+        _weight_rigid_part(hair_wisps_obj, "mixamorig:Head", arm_obj)
+    # Per-side leg weight isolation below Z=0.840 so Base_Boxers legs deform cleanly in Walk Stride!
+    _transfer_weights_from_body(ward["boxers"], body_obj, arm_obj, isolate_legs_below_z=0.840)
+    n_parts = 11 if hair_wisps_obj is not None else 10
+    print(f"[rig] Skinned all {n_parts} masculine character meshes (strict <= 4 bones/vert normalized)!")
+
+
+# =====================================================================
+# 3. BUILT-IN EXPRESSIVE POSE LIBRARY & DEFORMATION TEST POSES
+# =====================================================================
+def reset_pose(arm_obj):
+    for pb in arm_obj.pose.bones:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+    bpy.context.view_layer.update()
+
+
+def apply_pose(arm_obj, pose_name):
+    """Apply a named facial expression or full-body pose directly to the Armature."""
+    reset_pose(arm_obj)
+    pb = arm_obj.pose.bones
+
+    def rot_w(bn, wx=0.0, wy=0.0, wz=0.0):
+        if bn in pb:
+            b = pb[bn]
+            m_rest = b.bone.matrix_local.to_3x3()
+            r_w = Euler((math.radians(wx), math.radians(wy), math.radians(wz)), "YXZ").to_matrix()
+            r_loc = m_rest.transposed() @ r_w @ m_rest
+            b.rotation_mode = "XYZ"
+            b.rotation_euler = r_loc.to_euler("XYZ")
+
+    def loc_w(bn, dx=0.0, dy=0.0, dz=0.0):
+        if bn in pb:
+            b = pb[bn]
+            m_rest = b.bone.matrix_local.to_3x3()
+            b.location = m_rest.transposed() @ Vector((dx, dy, dz))
+
+    if pose_name == "Pose_Neutral":
+        pass
+
+    elif pose_name == "Pose_Smile":
+        rot_w("jaw",          wx=+4.0)
+        loc_w("lip_corner.L", dx=+0.0052, dy=+0.0040, dz=+0.0048)
+        loc_w("lip_corner.R", dx=-0.0052, dy=+0.0040, dz=+0.0048)
+        loc_w("lip_up",       dx=0.0,     dy=-0.0008, dz=+0.0014)
+        loc_w("lip_up.L",     dx=+0.0008, dy=-0.0006, dz=+0.0014)
+        loc_w("lip_up.R",     dx=-0.0008, dy=-0.0006, dz=+0.0014)
+        loc_w("cheek.L",      dx=+0.0015, dy=-0.0018, dz=+0.0038)
+        loc_w("cheek.R",      dx=-0.0015, dy=-0.0018, dz=+0.0038)
+        rot_w("lid_lo.L",     wx=-8.5)
+        rot_w("lid_lo.R",     wx=-8.5)
+        loc_w("brow_mid.L",   dz=+0.0014)
+        loc_w("brow_mid.R",   dz=+0.0014)
+
+    elif pose_name == "Pose_Surprise":
+        rot_w("jaw",          wx=+14.5)
+        loc_w("lip_corner.L", dx=-0.0034, dy=-0.0018, dz=-0.0008)
+        loc_w("lip_corner.R", dx=+0.0034, dy=-0.0018, dz=-0.0008)
+        loc_w("lip_up",       dy=-0.0016, dz=+0.0018)
+        loc_w("lip_lo",       dy=-0.0014, dz=-0.0012)
+        loc_w("brow_in.L",    dz=+0.0048)
+        loc_w("brow_in.R",    dz=+0.0048)
+        loc_w("brow_mid.L",   dz=+0.0060)
+        loc_w("brow_mid.R",   dz=+0.0060)
+        loc_w("brow_out.L",   dz=+0.0034)
+        loc_w("brow_out.R",   dz=+0.0034)
+        rot_w("lid_up.L",     wx=-10.0)
+        rot_w("lid_up.R",     wx=-10.0)
+
+    elif pose_name == "Pose_Angry":
+        loc_w("brow_in.L",    dx=-0.0032, dz=-0.0046)
+        loc_w("brow_in.R",    dx=+0.0032, dz=-0.0046)
+        loc_w("brow_mid.L",   dz=-0.0024)
+        loc_w("brow_mid.R",   dz=-0.0024)
+        loc_w("brow_out.L",   dz=+0.0014)
+        loc_w("brow_out.R",   dz=+0.0014)
+        rot_w("lid_up.L",     wx=+14.0)
+        rot_w("lid_up.R",     wx=+14.0)
+        rot_w("lid_lo.L",     wx=-10.5)
+        rot_w("lid_lo.R",     wx=-10.5)
+        loc_w("nostril.L",    dx=+0.0015, dz=+0.0018)
+        loc_w("nostril.R",    dx=-0.0015, dz=+0.0018)
+        loc_w("lip_corner.L", dz=-0.0026)
+        loc_w("lip_corner.R", dz=-0.0026)
+        loc_w("lip_up",       dz=+0.0014)
+
+    elif pose_name == "Pose_Blink":
+        rot_w("lid_up.L",     wx=+44.0)
+        rot_w("lid_up.R",     wx=+44.0)
+        loc_w("lid_up.L",     dy=-0.0028)
+        loc_w("lid_up.R",     dy=-0.0028)
+        rot_w("lid_lo.L",     wx=-11.0)
+        rot_w("lid_lo.R",     wx=-11.0)
+        loc_w("lip_corner.L", dx=+0.0026, dy=+0.0018, dz=+0.0026)
+        loc_w("lip_corner.R", dx=-0.0026, dy=+0.0018, dz=+0.0026)
+
+    elif pose_name == "Pose_Idle_Natural":
+        # Grounded, confident athletic masculine standing pose
+        rot_w("mixamorig:Hips",          wx=0.0,  wy=-2.0, wz=+3.0)
+        rot_w("mixamorig:Spine",         wx=-1.5, wy=+1.5, wz=-1.5)
+        rot_w("mixamorig:Spine1",        wx=-1.5, wy=+1.0, wz=-1.5)
+        rot_w("mixamorig:Head",          wx=+2.0, wy=-2.5, wz=+5.0)
+        rot_w("mixamorig:LeftShoulder",  wy=+5.0)
+        rot_w("mixamorig:RightShoulder", wy=-5.0)
+        rot_w("mixamorig:LeftArm",       wy=+68.0, wx=+3.5)
+        rot_w("mixamorig:RightArm",      wy=-68.0, wx=-3.5)
+        rot_w("mixamorig:LeftForeArm",   wz=-15.0, wy=+4.0)
+        rot_w("mixamorig:RightForeArm",  wz=+17.0, wy=-4.0)
+        rot_w("mixamorig:LeftUpLeg",     wx=-5.0, wy=-4.0)
+        rot_w("mixamorig:LeftLeg",       wx=+8.0)
+        rot_w("mixamorig:LeftFoot",      wx=-3.0)
+        rot_w("mixamorig:RightUpLeg",    wx=+3.0, wy=+4.0)
+        rot_w("mixamorig:RightLeg",      wx=+4.0)
+        rot_w("mixamorig:RightFoot",     wx=-7.0)
+        loc_w("lip_corner.L", dx=+0.0028, dy=+0.0020, dz=+0.0026)
+        loc_w("lip_corner.R", dx=-0.0028, dy=+0.0020, dz=+0.0026)
+        loc_w("cheek.L",      dz=+0.0018)
+        loc_w("cheek.R",      dz=+0.0018)
+
+    elif pose_name == "Pose_Walk_Stride":
+        # Dynamic athletic mid-stride walk pose testing full shoulder, torso, hip & Base_Boxers deformation!
+        rot_w("mixamorig:Hips",          wx=+3.0, wy=+3.0, wz=-7.0)
+        rot_w("mixamorig:Spine1",        wx=-2.0, wy=-2.0, wz=+8.0)
+        rot_w("mixamorig:Head",          wx=-2.0, wz=-3.0)
+        rot_w("mixamorig:LeftShoulder",  wy=+5.0)
+        rot_w("mixamorig:RightShoulder", wy=-5.0)
+        rot_w("mixamorig:LeftArm",       wy=+66.0, wx=+22.0)
+        rot_w("mixamorig:LeftForeArm",   wz=-24.0)
+        rot_w("mixamorig:RightArm",      wy=-66.0, wx=-26.0)
+        rot_w("mixamorig:RightForeArm",  wz=+32.0)
+        rot_w("mixamorig:LeftUpLeg",     wx=-24.0)
+        rot_w("mixamorig:LeftLeg",       wx=+14.0)
+        rot_w("mixamorig:LeftFoot",      wx=+8.0)
+        rot_w("mixamorig:RightUpLeg",    wx=+20.0)
+        rot_w("mixamorig:RightLeg",      wx=+34.0)
+        rot_w("mixamorig:RightFoot",     wx=-12.0)
+
+    bpy.context.view_layer.update()
+
+
+def create_pose_actions(arm_obj):
+    """Store all expression and body test poses as named Actions in the .blend file (reset to T-pose at end)."""
+    pose_names = [
+        "Pose_Neutral", "Pose_Smile", "Pose_Surprise",
+        "Pose_Angry", "Pose_Blink", "Pose_Idle_Natural", "Pose_Walk_Stride",
+    ]
+    arm_obj.animation_data_create()
+    for pname in pose_names:
+        act = bpy.data.actions.new(pname)
+        act.use_fake_user = True
+        arm_obj.animation_data.action = act
+        apply_pose(arm_obj, pname)
+        for pb in arm_obj.pose.bones:
+            pb.keyframe_insert(data_path="location", frame=1)
+            pb.keyframe_insert(data_path="rotation_euler", frame=1)
+    arm_obj.animation_data.action = None
+    reset_pose(arm_obj)
+    print(f"[rig] Saved {len(pose_names)} pose actions in .blend!")
