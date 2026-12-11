@@ -27,6 +27,7 @@ from masculine_model_v2.lib.math_utils import mesh_stats
 from masculine_model_v2.lib.body_mesh import build_body_mesh
 from masculine_model_v2.lib.head_mesh import build_all_head_features
 from masculine_model_v2.lib.hair_mesh import build_hair_mesh, build_hair_wisps
+from masculine_model_v2.lib.facial_hair_mesh import build_all_facial_hair
 from masculine_model_v2.lib.wardrobe_base import build_base_wardrobe
 from masculine_model_v2.lib.uv_and_sculpt import setup_all_pbr_materials
 from masculine_model_v2.lib.face_variants import build_all_facial_variants, reset_facial_variants
@@ -76,12 +77,12 @@ def _audit_topology_and_weights(mesh_objs):
         max_inf_global = max(max_inf_global, max_inf)
         n_sk = (len(obj.data.shape_keys.key_blocks) - 1) if obj.data.shape_keys else 0
         print(
-            f"  {obj.name:16s} | {st['tris']:5d} tris | {st['verts']:4d} verts | "
+            f"  {obj.name:24s} | {st['tris']:5d} tris | {st['verts']:4d} verts | "
             f"tri={st['tri_faces']} ngon={st['ngons']} nm={st['non_manifold']} bnd={st['boundary_edges']} | "
             f"max_inf={max_inf} | morphs={n_sk}"
         )
     print("-" * 72)
-    print(f"  {'GRAND TOTAL':16s} | {grand_tris:5d} tris | {grand_verts:4d} verts | max_bones/vert={max_inf_global}")
+    print(f"  {'GRAND TOTAL':24s} | {grand_tris:5d} tris | {grand_verts:4d} verts | max_bones/vert={max_inf_global}")
     print("=" * 72 + "\n", flush=True)
     assert grand_tris < 25000, f"Triangle budget exceeded: {grand_tris} >= 25000!"
     assert max_inf_global <= 4, f"GPU skinning influence limit exceeded: {max_inf_global} > 4!"
@@ -89,12 +90,13 @@ def _audit_topology_and_weights(mesh_objs):
 
 
 def export_glb(char_objs, arm_obj, glb_path):
-    """Export character + armature + 35 facial variants (Morph Targets + KHR_materials_variants) as .glb."""
+    """Export character + armature + 40 facial variants (Morphs + KHR Eye Colors + 5 Facial Hair meshes) as .glb."""
     reset_pose(arm_obj)
     addon = bpy.context.preferences.addons.get("io_scene_gltf2")
     if addon and hasattr(addon.preferences, "KHR_materials_variants_ui"):
         addon.preferences.KHR_materials_variants_ui = True
 
+    prev_vis = {obj: (obj.hide_viewport, obj.hide_render) for obj in char_objs}
     bpy.ops.object.select_all(action="DESELECT")
     arm_obj.select_set(True)
     for obj in char_objs:
@@ -124,6 +126,9 @@ def export_glb(char_objs, arm_obj, glb_path):
         export_lights=False,
         export_cameras=False,
     )
+    for obj, (hv, hr) in prev_vis.items():
+        obj.hide_viewport = hv
+        obj.hide_render = hr
     mb = os.path.getsize(glb_path) / (1024 * 1024)
     print(f"[export] Exported {glb_path} ({mb:.2f} MB)", flush=True)
 
@@ -148,40 +153,50 @@ def main():
     ward = build_base_wardrobe(body_obj)
     hair_obj = build_hair_mesh(body_obj, "Hair")
     hair_wisps_obj = build_hair_wisps(body_obj, "Hair_Wisps")
+    facial_hair = build_all_facial_hair(body_obj)
 
     all_meshes = [
         body_obj,
         feat["eye_l"], feat["eye_r"], feat["lashes"], feat["brows"],
         feat["teeth_upper"], feat["teeth_lower"], feat["tongue"],
         hair_obj, hair_wisps_obj,
+        *facial_hair["meshes"],
         ward["boxers"],
     ]
 
-    # 3. Clean UV Unwrap, High-Poly Masculine Sculpt (~145k tris), Cycles Normal/AO Bake & PBR Materials
-    pbr_info = setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_obj=hair_wisps_obj)
+    # 3. Clean UV Unwrap, High-Poly Masculine Sculpt (~143k tris), Cycles Normal/AO Bake & PBR Materials
+    pbr_info = setup_all_pbr_materials(
+        body_obj, feat, hair_obj, ward, tex_dir,
+        hair_wisps_obj=hair_wisps_obj, facial_hair=facial_hair,
+    )
 
-    # 4. Build All 35 In-Game Toggleable Seamless Facial Feature Variations (Shape Keys + KHR Eye Colors!)
-    build_all_facial_variants(body_obj, feat)
+    # 4. Build All 40 In-Game Toggleable Facial Variations (Shape Keys + KHR Eye Colors + 5 Facial Hair Styles!)
+    build_all_facial_variants(body_obj, feat, facial_hair=facial_hair)
 
     # 5. Build Mixamo + Expressive Face Rig, Compute Strict <=4-Bone Weights & Pose Actions
     arm_obj = build_armature("Armature")
-    skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward, hair_wisps_obj=hair_wisps_obj)
+    skin_all_character_parts(
+        arm_obj, body_obj, feat, hair_obj, ward,
+        hair_wisps_obj=hair_wisps_obj, facial_hair=facial_hair,
+    )
     create_pose_actions(arm_obj)
 
-    # 6. Organize clean Outliner Collections (Wardrobe_Base toggleable!)
+    # 6. Organize clean Outliner Collections (Facial_Hair & Wardrobe_Base toggleable!)
     _move_to_collection(arm_obj, "Rig")
     _move_to_collection(body_obj, "Character_Body")
     for k in ("eye_l", "eye_r", "lashes", "brows", "teeth_upper", "teeth_lower", "tongue"):
         _move_to_collection(feat[k], "Face_Features")
     _move_to_collection(hair_obj, "Hair")
     _move_to_collection(hair_wisps_obj, "Hair")
+    for fh_obj in facial_hair["meshes"]:
+        _move_to_collection(fh_obj, "Facial_Hair")
     _move_to_collection(ward["boxers"], "Wardrobe_Base")
 
     # 7. Strict Topology & GPU Weight Audit
     _audit_topology_and_weights(all_meshes)
 
-    # 8. Setup Studio Lighting/Camera for the .blend viewport & Pack all PBR textures
-    reset_facial_variants(body_obj, feat, eye_mats=pbr_info["eye_mats"])
+    # 8. Setup Studio Lighting/Camera for the .blend viewport & Pack all PBR textures (Facial_Hair hidden by default)
+    reset_facial_variants(body_obj, feat, eye_mats=pbr_info["eye_mats"], facial_hair=facial_hair)
     setup_studio_scene(samples=args.samples, exposure=0.02)
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
@@ -200,6 +215,7 @@ def main():
             samples=args.samples,
             hair_wisps_obj=hair_wisps_obj,
             eye_mats=pbr_info["eye_mats"],
+            facial_hair=facial_hair,
         )
 
     print(f"\n[DONE] Built masculine_model_v2 completely from scratch in {time.time() - t0:.1f}s!", flush=True)

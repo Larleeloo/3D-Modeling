@@ -808,6 +808,56 @@ def generate_hair_wisps_texture(tex_dir, width=1024, height=512):
     return p_wisp
 
 
+def generate_stubble_texture(tex_dir, size=1024):
+    """Generate 1024x1024 feathered RGBA designer stubble bristle map matching Hair_PBR color."""
+    os.makedirs(tex_dir, exist_ok=True)
+    rng = np.random.default_rng(707)
+
+    u = np.linspace(0.0, 1.0, size, dtype=np.float32)[None, :]
+    v = np.linspace(0.0, 1.0, size, dtype=np.float32)[:, None]
+
+    bristle = np.zeros((size, size), dtype=np.float32)
+    n_hairs = 34000
+    xs = rng.uniform(0.03, 0.97, n_hairs)
+    ys = rng.uniform(0.03, 0.97, n_hairs)
+    lens = rng.integers(3, 7, n_hairs)
+    intens = rng.uniform(0.65, 1.00, n_hairs).astype(np.float32)
+    ix = (xs * (size - 3)).astype(np.int32)
+    iy = (ys * (size - 7)).astype(np.int32)
+    for dy in range(6):
+        mask = dy < lens
+        yy = np.clip(iy[mask] + dy, 0, size - 1)
+        xx = np.clip(ix[mask] + (dy // 3), 0, size - 1)
+        w = intens[mask] * (1.0 - 0.14 * dy)
+        np.maximum.at(bristle, (yy, xx), w)
+        xx2 = np.clip(xx + 1, 0, size - 1)
+        np.maximum.at(bristle, (yy, xx2), w * 0.65)
+
+    fine_noise = (
+        0.5
+        + 0.25 * np.sin(u * 2.0 * np.pi * 83.0 + np.cos(v * 2.0 * np.pi * 61.0) * 1.4)
+        + 0.25 * np.cos(v * 2.0 * np.pi * 97.0 - np.sin(u * 2.0 * np.pi * 71.0) * 1.2)
+    )
+    haze = 0.34 * (0.65 + 0.35 * fine_noise)
+
+    edge_jit = 0.030 * np.sin(u * 2.0 * np.pi * 11.0 + 0.7) + 0.018 * np.cos(v * 2.0 * np.pi * 13.0)
+    fade_u = smoothstep(0.02, 0.14, u + edge_jit * 0.6) * smoothstep(0.02, 0.14, (1.0 - u) - edge_jit * 0.6)
+    fade_v = smoothstep(0.02, 0.15, v + edge_jit) * smoothstep(0.02, 0.20, (1.0 - v) - edge_jit)
+    density = 0.82 + 0.18 * np.sin(np.pi * u) * (0.55 + 0.45 * np.sin(np.pi * v))
+
+    alpha = np.clip(fade_u * fade_v * density * (haze + 0.72 * bristle), 0.0, 0.86)
+
+    c_dark = np.array([0.058, 0.031, 0.019], dtype=np.float32)
+    c_mid  = np.array([0.128, 0.072, 0.045], dtype=np.float32)
+    rgb = c_dark * (1.0 - bristle * 0.60)[:, :, None] + c_mid * (bristle * 0.60)[:, :, None]
+
+    rgba = np.concatenate([np.clip(rgb, 0.0, 1.0), alpha[:, :, None]], axis=-1)
+    p_stub = os.path.join(tex_dir, "facial_hair_stubble_albedo.png")
+    Image.fromarray((rgba * 255.0).astype(np.uint8), "RGBA").save(p_stub)
+    print(f"[tex] Saved {p_stub}")
+    return p_stub
+
+
 # =====================================================================
 # 4. BUILD GAME-READY PBR MATERIALS (glTF 2.0 + CYCLES COMPATIBLE!)
 # =====================================================================
@@ -867,7 +917,7 @@ def _register_eye_color_variants(eye_objs, eye_mats):
     print(f"[pbr] Registered {len(var_names)} glTF KHR_materials_variants Eye Colors on Eye_L & Eye_R!")
 
 
-def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_obj=None):
+def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_obj=None, facial_hair=None):
     """Unwrap Body, bake HighPoly Normal & AO, generate PBR maps, and wire all Principled BSDF materials."""
     unwrap_body_clean(body_obj)
     body_tex = bake_body_normal_and_ao(body_obj, tex_dir, size=2048)
@@ -876,6 +926,7 @@ def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_
     lash_tex = generate_eyelash_texture(tex_dir, size=512)
     hair_tex = generate_hair_textures(tex_dir, size=1024)
     hair_wisp_tex = generate_hair_wisps_texture(tex_dir, width=1024, height=512)
+    stubble_tex = generate_stubble_texture(tex_dir, size=1024) if facial_hair is not None else None
     ward_tex = generate_wardrobe_textures(tex_dir, size=1024)
 
     # --- 1. Skin PBR Material (Principled BSDF with Subsurface + Normal + Roughness) ---
@@ -950,7 +1001,7 @@ def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_
     b.inputs["Roughness"].default_value = 0.25
     feat["tongue"].data.materials.clear(); feat["tongue"].data.materials.append(m_tongue)
 
-    # --- 5. Stylized Hair & Feathered Hairline Wisps PBR Materials ---
+    # --- 5. Stylized Hair, Feathered Hairline Wisps & 5 Facial Hair Variants ---
     m_hair = bpy.data.materials.new("Hair_PBR")
     m_hair.use_nodes = True
     nt = m_hair.node_tree
@@ -985,6 +1036,22 @@ def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_
         hair_wisps_obj.data.materials.clear()
         hair_wisps_obj.data.materials.append(m_hw)
 
+    if facial_hair is not None:
+        m_stub = bpy.data.materials.new("FacialHair_Stubble_PBR")
+        m_stub.use_nodes = True
+        m_stub.blend_method = "BLEND"
+        nt_s = m_stub.node_tree
+        bs = nt_s.nodes["Principled BSDF"]
+        n_sa = nt_s.nodes.new("ShaderNodeTexImage"); n_sa.image = _load_img(stubble_tex, "sRGB")
+        nt_s.links.new(n_sa.outputs["Color"], bs.inputs["Base Color"])
+        nt_s.links.new(n_sa.outputs["Alpha"], bs.inputs["Alpha"])
+        bs.inputs["Roughness"].default_value = 0.62
+        if "Specular IOR Level" in bs.inputs:
+            bs.inputs["Specular IOR Level"].default_value = 0.14
+        for fh_name, fh_obj in facial_hair["by_name"].items():
+            fh_obj.data.materials.clear()
+            fh_obj.data.materials.append(m_stub if fh_name == "FacialHair_01_Stubble" else m_hair)
+
     # --- 6. Base Athletic Wardrobe PBR Material (Ultra-Fine Matte Performance Knit) ---
     m_ward = bpy.data.materials.new("Wardrobe_Base_PBR")
     m_ward.use_nodes = True
@@ -1003,5 +1070,8 @@ def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_
     ward["bralette"].data.materials.clear(); ward["bralette"].data.materials.append(m_ward)
     ward["briefs"].data.materials.clear(); ward["briefs"].data.materials.append(m_ward)
 
-    print("[pbr] Wired all game-ready PBR materials (including 6 Eye Color variants & Hair_Wisps)!")
-    return dict(body=body_tex, eye=eye_tex_map, eye_mats=eye_mats, hair=hair_tex, hair_wisps=hair_wisp_tex, wardrobe=ward_tex)
+    print("[pbr] Wired all game-ready PBR materials (including 6 Eye Colors, Hair_Wisps & 5 Facial Hair styles)!")
+    return dict(
+        body=body_tex, eye=eye_tex_map, eye_mats=eye_mats,
+        hair=hair_tex, hair_wisps=hair_wisp_tex, stubble=stubble_tex, wardrobe=ward_tex,
+    )

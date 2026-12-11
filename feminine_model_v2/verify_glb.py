@@ -28,7 +28,9 @@ from feminine_model_v2.lib.face_variants import (
     ALL_BODY_MORPHS,
     ALL_EYE_MORPHS,
     ALL_BROW_MORPHS,
+    ALL_FACIAL_HAIR_MORPHS,
     EYE_COLOR_NAMES,
+    FACIAL_HAIR_NAMES,
 )
 
 GLB_PATH = os.path.join(SCRIPT_DIR, "feminine_model_v2.glb")
@@ -37,6 +39,7 @@ REQUIRED_MESHES = {
     "Body", "Eye_L", "Eye_R", "Eyelashes", "Eyebrows",
     "Teeth_Upper", "Teeth_Lower", "Tongue",
     "Hair", "Hair_Wisps", "Base_Bralette", "Base_Briefs",
+    *FACIAL_HAIR_NAMES,
 }
 
 REQUIRED_BONES = [
@@ -121,6 +124,7 @@ def main():
         "Eye_R": ALL_EYE_MORPHS,
         "Eyelashes": ALL_EYE_MORPHS,
         "Eyebrows": ALL_BROW_MORPHS,
+        **{fh: ALL_FACIAL_HAIR_MORPHS for fh in FACIAL_HAIR_NAMES},
     }
     for m_name, req_keys in expected_morphs.items():
         obj = by_name[m_name]
@@ -135,7 +139,7 @@ def main():
     z_min, z_max = 1e9, -1e9
     x_min, x_max = 1e9, -1e9
 
-    print("\n=== GLB ROUND-TRIP VERIFICATION ===")
+    print("\n=== FEMININE GLB ROUND-TRIP VERIFICATION ===")
     for m in sorted(meshes, key=lambda o: o.name):
         me = m.data
         me.calc_loop_triangles()
@@ -157,27 +161,28 @@ def main():
             z_max = max(z_max, wp.z)
             x_min = min(x_min, wp.x)
             x_max = max(x_max, wp.x)
-        print(f"  {m.name:16s} | {tris:5d} tris | max_inf={m_inf} | morphs={n_sk:2d} | mat={me.materials[0].name}")
+        print(f"  {m.name:24s} | {tris:5d} tris | max_inf={m_inf} | morphs={n_sk:2d} | mat={me.materials[0].name}")
 
     height = z_max - z_min
     wingspan = x_max - x_min
-    print("-" * 74)
+    print("-" * 82)
     print(f"  TOTAL TRIANGLES : {total_tris}  (Budget: < 25,000 -> {'PASS' if total_tris < 25000 else 'FAIL'})")
     print(f"  TOTAL BONES     : {len(arm.data.bones)}")
     print(f"  MAX BONES/VERT  : {max_inf} (GPU limit <= 4 -> PASS)")
     print(f"  BODY MORPHS     : {len(ALL_BODY_MORPHS)} verified (5 EyeShapes, 5 Mouths, 5 Noses, 5 Jaws, 5 Ears)")
     print(f"  EYE/LASH MORPHS : {len(ALL_EYE_MORPHS)} synchronized EyeShape morphs on Eye_L, Eye_R, Eyelashes")
     print(f"  BROW MORPHS     : {len(ALL_BROW_MORPHS)} verified (5 EyeShape sync + 5 Eyebrow Styles)")
+    print(f"  FACIAL HAIR     : {len(FACIAL_HAIR_NAMES)} styles ({FACIAL_HAIR_NAMES}) + {len(ALL_FACIAL_HAIR_MORPHS)} Jaw/Mouth sync morphs each")
     print(f"  KHR EYE COLORS  : {len(khr_names)} verified ({khr_names}) mapped={eye_khr_counts}")
     print(f"  ACTIONS IN GLB  : {len(bpy.data.actions)} ({[a.name for a in bpy.data.actions]})")
     print(f"  TEXTURES IN GLB : {len(bpy.data.images)}")
     print(f"  WORLD HEIGHT    : {height:.4f} m (z: {z_min:.4f} -> {z_max:.4f})")
     print(f"  T-POSE WINGSPAN : {wingspan:.4f} m (x: {x_min:.4f} -> {x_max:.4f})")
-    print("=" * 74)
+    print("=" * 82)
 
     assert total_tris < 25000, f"GLB total triangles {total_tris} >= 25,000!"
     assert 1.65 <= height <= 1.75, f"Unexpected character height: {height:.4f} m"
-    print("[verify_glb] ALL CHECKS (INCLUDING ALL 35 TOGGLEABLE FACIAL VARIANTS) PASSED 100%!")
+    print("[verify_glb] ALL CHECKS (INCLUDING ALL 40 TOGGLEABLE FACIAL VARIANTS) PASSED 100%!")
 
 
 if __name__ == "__main__":

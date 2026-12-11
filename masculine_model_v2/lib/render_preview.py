@@ -25,6 +25,7 @@ from .face_variants import (
     NOSE_SHAPE_SPECS,
     JAW_SHAPE_SPECS,
     EAR_SHAPE_SPECS,
+    FACIAL_HAIR_SPECS,
     reset_facial_variants,
     apply_facial_variant,
 )
@@ -196,12 +197,12 @@ def _set_hair_visibility(hair_obj, hair_wisps_obj, visible):
 
 def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
                                ref_glb_path=None, samples=32,
-                               hair_wisps_obj=None, eye_mats=None):
-    """Render all 8 studio showcase & verification sheets into out_dir."""
+                               hair_wisps_obj=None, eye_mats=None, facial_hair=None):
+    """Render all 9 studio showcase & verification sheets into out_dir."""
     os.makedirs(out_dir, exist_ok=True)
     cam, _ = setup_studio_scene(samples=samples, exposure=0.02)
     reset_pose(arm_obj)
-    reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
+    reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
 
     full_views = [
         ("Front", (0.00, -4.65, 0.92), (0.00, 0.00, 0.92)),
@@ -372,7 +373,7 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
                 bpy.data.objects.remove(o, do_unlink=True)
         bpy.context.view_layer.update()
 
-    # 7. Complete 7x5 Toggleable Facial Feature Variations Matrix (ALL 35 Alternatives!)
+    # 7. Complete 8x5 Toggleable Facial Feature Variations Matrix (ALL 40 Alternatives!)
     prev_samples = scene.cycles.samples
     scene.cycles.samples = min(samples, 12)
     scene.render.resolution_x, scene.render.resolution_y = (300, 260)
@@ -400,6 +401,11 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
         ("7. EARS (Exact 3D Pinna Morph Targets incl. Elven Ears - Visible With Hair)",
          [(s[0], s[1]) for s in EAR_SHAPE_SPECS], (0.32, -0.34, 1.650), (0.050, 0.018, 1.648), 85.0, True),
     ]
+    if facial_hair is not None:
+        variant_rows_def.append((
+            "8. FACIAL HAIR (5 Toggleable Meshes - Jaw/Mouth Morph & Expression Synced)",
+            [(s[0], s[1]) for s in FACIAL_HAIR_SPECS], (0.24, -0.76, 1.588), (0.00, -0.02, 1.572), 85.0, True,
+        ))
 
     grid_rows = []
     for r_i, (title, items, cpos, ctgt, lens, show_hair) in enumerate(variant_rows_def):
@@ -407,8 +413,8 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
         _aim_camera(cam, cpos, ctgt, lens=lens)
         cells = []
         for c_i, (vname, lbl) in enumerate(items):
-            reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
-            apply_facial_variant(body_obj, feat, vname, 1.0, eye_mats=eye_mats)
+            reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
+            apply_facial_variant(body_obj, feat, vname, 1.0, eye_mats=eye_mats, facial_hair=facial_hair)
             bpy.context.view_layer.update()
             p = os.path.join(out_dir, f"_tmp_var_{r_i}_{c_i}.png")
             scene.render.filepath = p
@@ -416,42 +422,47 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
             cells.append((p, lbl))
         grid_rows.append((title, cells))
 
-    reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
+    reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
     _set_hair_visibility(hair_obj, hair_wisps_obj, True)
     _stitch_grid(grid_rows, os.path.join(out_dir, "07_facial_variants.png"))
 
-    # 8. Mixed Custom Facial Combinations Actively Performing Expression Animations!
+    # 8. Mixed Custom Facial Combinations Actively Performing Expression Animations (covering ALL 40 variants!)
     scene.cycles.samples = samples
     scene.render.resolution_x, scene.render.resolution_y = (420, 500)
     animated_combos = [
-        ("Custom A: Smile", "Pose_Smile", [
+        ("Custom A: Smile + Stubble", "Pose_Smile", [
             "EyeShape_01_HunterSharp", "EyeColor_02_EmeraldGreen", "Mouth_03_WideConfident",
-            "Brow_02_AngledDefined", "Nose_01_ClassicStraight", "Jaw_01_ChiseledSquare", "Ear_01_PetiteTucked",
+            "Brow_02_AngledDefined", "Nose_01_ClassicStraight", "Jaw_01_ChiseledSquare",
+            "Ear_01_PetiteTucked", "FacialHair_01_Stubble",
         ]),
-        ("Custom B: Surprise", "Pose_Surprise", [
+        ("Custom B: Surprise + Goatee", "Pose_Surprise", [
             "EyeShape_02_OpenExpressive", "EyeColor_01_SapphireBlue", "Mouth_01_FullDefined",
-            "Brow_05_SoftArched", "Nose_03_BroadAthletic", "Jaw_02_StrongBroad", "Ear_02_FullSoftLobe",
+            "Brow_05_SoftArched", "Nose_03_BroadAthletic", "Jaw_02_StrongBroad",
+            "Ear_02_FullSoftLobe", "FacialHair_05_Goatee",
         ]),
-        ("Custom C: Angry", "Pose_Angry", [
+        ("Custom C: Angry + Short Beard", "Pose_Angry", [
             "EyeShape_03_DeepHooded", "EyeColor_03_HoneyAmber", "Mouth_04_FirmTrim",
-            "Brow_01_StraightStrong", "Nose_02_StrongAquiline", "Jaw_03_TaperedAthletic", "Ear_03_SlenderHigh",
+            "Brow_01_StraightStrong", "Nose_02_StrongAquiline", "Jaw_03_TaperedAthletic",
+            "Ear_03_SlenderHigh", "FacialHair_02_ShortBeard",
         ]),
-        ("Custom D: Blink", "Pose_Blink", [
+        ("Custom D: Blink + Long Beard", "Pose_Blink", [
             "EyeShape_04_WideBalanced", "EyeColor_05_SilverGrey", "Mouth_02_ClassicSculpted",
-            "Brow_03_ThickRugged", "Nose_04_RefinedNarrow", "Jaw_04_SoftOval", "Ear_04_SubtleFlared",
+            "Brow_03_ThickRugged", "Nose_04_RefinedNarrow", "Jaw_04_SoftOval",
+            "Ear_04_SubtleFlared", "FacialHair_03_LongBeard",
         ]),
-        ("Custom E: Elven Smile", "Pose_Smile", [
+        ("Custom E: Elven Smile + Mustache", "Pose_Smile", [
             "EyeShape_05_SoftWarm", "EyeColor_04_DeepEspresso", "Mouth_05_SoftRelaxed",
-            "Brow_04_TrimClean", "Nose_05_ShortUpturned", "Jaw_05_LongAngular", "Ear_05_ElvenPointed",
+            "Brow_04_TrimClean", "Nose_05_ShortUpturned", "Jaw_05_LongAngular",
+            "Ear_05_ElvenPointed", "FacialHair_04_Mustache",
         ]),
     ]
     anim_paths, anim_labels = [], []
     for idx, (lbl, pname, vlist) in enumerate(animated_combos):
-        reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
+        reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
         for vn in vlist:
-            apply_facial_variant(body_obj, feat, vn, 1.0, eye_mats=eye_mats)
+            apply_facial_variant(body_obj, feat, vn, 1.0, eye_mats=eye_mats, facial_hair=facial_hair)
         apply_pose(arm_obj, pname)
-        _aim_camera(cam, (0.15, -0.68, 1.654), (0.00, -0.02, 1.648), lens=85.0)
+        _aim_camera(cam, (0.16, -0.78, 1.632), (0.00, -0.02, 1.615), lens=85.0)
         p = os.path.join(out_dir, f"_tmp_vanim_{idx}.png")
         scene.render.filepath = p
         bpy.ops.render.render(write_still=True)
@@ -459,6 +470,36 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
         anim_labels.append(lbl)
 
     reset_pose(arm_obj)
-    reset_facial_variants(body_obj, feat, eye_mats=eye_mats)
-    scene.cycles.samples = prev_samples
+    reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
     _stitch_horizontal(anim_paths, os.path.join(out_dir, "08_variants_animated.png"), labels=anim_labels)
+
+    # 9. Dedicated High-Detail Facial Hair Showcase (3/4 Neutral, Side Profile & Open-Mouth Surprise Rig Test)
+    if facial_hair is not None:
+        scene.cycles.samples = min(samples, 16)
+        scene.render.resolution_x, scene.render.resolution_y = (340, 380)
+        fh_rows_def = [
+            ("FACIAL HAIR - 3/4 PORTRAIT (NEUTRAL)", "Pose_Neutral",
+             (0.32, -0.78, 1.608), (0.00, -0.02, 1.592), 85.0),
+            ("FACIAL HAIR - SIDE PROFILE (JAWLINE, LIP & CHEST FIT)", "Pose_Neutral",
+             (0.84, -0.04, 1.604), (0.00, -0.02, 1.590), 85.0),
+            ("FACIAL HAIR - OPEN-MOUTH SURPRISE (JAW & LIP RIG DEFORMATION)", "Pose_Surprise",
+             (0.20, -0.80, 1.604), (0.00, -0.02, 1.588), 85.0),
+        ]
+        fh_grid = []
+        for r_i, (r_title, pose_nm, cpos, ctgt, lens) in enumerate(fh_rows_def):
+            _aim_camera(cam, cpos, ctgt, lens=lens)
+            cells = []
+            for c_i, (vname, lbl) in enumerate(FACIAL_HAIR_SPECS):
+                reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
+                apply_facial_variant(body_obj, feat, vname, 1.0, eye_mats=eye_mats, facial_hair=facial_hair)
+                apply_pose(arm_obj, pose_nm)
+                p = os.path.join(out_dir, f"_tmp_fh_{r_i}_{c_i}.png")
+                scene.render.filepath = p
+                bpy.ops.render.render(write_still=True)
+                cells.append((p, lbl))
+            fh_grid.append((r_title, cells))
+        reset_pose(arm_obj)
+        reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
+        _stitch_grid(fh_grid, os.path.join(out_dir, "09_facial_hair_showcase.png"))
+
+    scene.cycles.samples = prev_samples

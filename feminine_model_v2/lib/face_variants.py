@@ -201,6 +201,8 @@ EAR_SHAPE_SPECS = [
     )),
 ]
 
+from .facial_hair_mesh import FACIAL_HAIR_SPECS, FACIAL_HAIR_NAMES
+
 EYE_SHAPE_NAMES = [s[0] for s in EYE_SHAPE_SPECS]
 EYE_COLOR_NAMES = [s[0] for s in EYE_COLOR_SPECS]
 MOUTH_SHAPE_NAMES = [s[0] for s in MOUTH_SHAPE_SPECS]
@@ -214,6 +216,7 @@ ALL_BODY_MORPHS = (
 )
 ALL_EYE_MORPHS = list(EYE_SHAPE_NAMES)
 ALL_BROW_MORPHS = EYE_SHAPE_NAMES + BROW_SHAPE_NAMES
+ALL_FACIAL_HAIR_MORPHS = JAW_SHAPE_NAMES + MOUTH_SHAPE_NAMES
 
 
 # =====================================================================
@@ -916,11 +919,112 @@ def _build_ear_variants(body_obj, feat, basis_body):
         _add_shape_key(body_obj, vname, body_co)
 
 
+def _build_facial_hair_sync_morphs(body_obj, basis_body, facial_hair):
+    """Build 10 synchronized Jaw_* + Mouth_* Morph Targets on every FacialHair_* mesh (zero skin clip!)."""
+    if facial_hair is None:
+        return
+    fh_objs = facial_hair["meshes"]
+    if not fh_objs:
+        return
+
+    bme = body_obj.data
+    bme.calc_loop_triangles()
+    b_tris_all = [tuple(t.vertices) for t in bme.loop_triangles]
+
+    z_min = H["neck_join_z"] - 0.04
+    mz = H["mouth_z"]
+    mw = H["mouth_hw"]
+    cz = H["chin_z"]
+
+    tris_up, tris_lo, tris_head = [], [], []
+    for tri in b_tris_all:
+        p0, p1, p2 = basis_body[tri[0]], basis_body[tri[1]], basis_body[tri[2]]
+        if max(p0.z, p1.z, p2.z) < z_min:
+            continue
+        tris_head.append(tri)
+        cx = (p0.x + p1.x + p2.x) / 3.0
+        cz_t = (p0.z + p1.z + p2.z) / 3.0
+        if abs(cx) > mw + 0.008:
+            tris_up.append(tri)
+            tris_lo.append(tri)
+        else:
+            if cz_t >= mz + 0.0004:
+                tris_up.append(tri)
+            if cz_t <= mz - 0.0004:
+                tris_lo.append(tri)
+
+    bvh_up = BVHTree.FromPolygons(basis_body, tris_up, all_triangles=True)
+    bvh_lo = BVHTree.FromPolygons(basis_body, tris_lo, all_triangles=True)
+    bvh_basis_head = BVHTree.FromPolygons(basis_body, tris_head, all_triangles=True)
+
+    chin_target = Vector((0.0, H["chin_y"], cz))
+    chin_ref_vi = min(range(len(basis_body)), key=lambda i: (basis_body[i] - chin_target).length)
+
+    fh_bindings = {}
+    for fh_obj in fh_objs:
+        me = fh_obj.data
+        basis_fh = [v.co.copy() for v in me.vertices]
+        reg_attr = me.attributes.get("fh_region")
+        if reg_attr is not None:
+            reg_vals = [0.0] * len(basis_fh)
+            reg_attr.data.foreach_get("value", reg_vals)
+        else:
+            reg_vals = [1.0 if p.z >= mz else -1.0 for p in basis_fh]
+
+        binds = []
+        for idx, p0 in enumerate(basis_fh):
+            reg = reg_vals[idx]
+            loc_h, nor_h, _, _ = bvh_basis_head.find_nearest(p0)
+            base_clear = (p0 - loc_h).dot(nor_h.normalized()) if loc_h is not None else 0.005
+            bvh_use, tris_use = (bvh_up, tris_up) if reg > 0.0 else (bvh_lo, tris_lo)
+            _, _, tri_idx, _ = bvh_use.find_nearest(p0)
+            if tri_idx is not None:
+                i0, i1, i2 = tris_use[tri_idx]
+                d0 = 1.0 / ((p0 - basis_body[i0]).length + 1e-5)
+                d1 = 1.0 / ((p0 - basis_body[i1]).length + 1e-5)
+                d2 = 1.0 / ((p0 - basis_body[i2]).length + 1e-5)
+                ds = d0 + d1 + d2
+                w3 = ((i0, d0 / ds), (i1, d1 / ds), (i2, d2 / ds))
+            else:
+                w3 = ((chin_ref_vi, 1.0),)
+            binds.append((reg, base_clear, w3))
+        fh_bindings[fh_obj] = (basis_fh, binds)
+
+    sk_body = body_obj.data.shape_keys.key_blocks
+    for mname in ALL_FACIAL_HAIR_MORPHS:
+        kb_b = sk_body[mname]
+        morph_body = [kb_b.data[i].co.copy() for i in range(len(basis_body))]
+        deltas = [morph_body[i] - basis_body[i] for i in range(len(basis_body))]
+        chin_delta = deltas[chin_ref_vi]
+        bvh_morph_head = BVHTree.FromPolygons(morph_body, tris_head, all_triangles=True)
+
+        for fh_obj in fh_objs:
+            basis_fh, binds = fh_bindings[fh_obj]
+            new_co = []
+            for p0, (reg, base_clear, w3) in zip(basis_fh, binds):
+                dv = Vector((0.0, 0.0, 0.0))
+                for vi, fac in w3:
+                    dv += deltas[vi] * fac
+                if reg <= -1.5:
+                    t_hang = smoothstep(cz - 0.012, cz - 0.060, p0.z)
+                    dv = dv.lerp(chin_delta, t_hang)
+                p1 = p0 + dv
+                if reg > -1.5 and base_clear > 0.00055:
+                    min_c = min(base_clear * 0.92, 0.0010)
+                    loc_m, nor_m, _, _ = bvh_morph_head.find_nearest(p1)
+                    if loc_m is not None:
+                        nn_m = nor_m.normalized()
+                        if (p1 - loc_m).dot(nn_m) < min_c:
+                            p1 = loc_m + nn_m * min_c
+                new_co.append(p1)
+            _add_shape_key(fh_obj, mname, new_co)
+
+
 # =====================================================================
 # MASTER BUILDER & RUNTIME TOGGLE API
 # =====================================================================
-def build_all_facial_variants(body_obj, feat):
-    """Build all 30 geometric facial Morph Targets (+ 5 KHR_materials_variants Eye Colors = 35 total!)."""
+def build_all_facial_variants(body_obj, feat, facial_hair=None):
+    """Build all 40 toggleable facial variations (30 morphs + 5 KHR Eye Colors + 5 Facial Hair styles!)."""
     basis_body = [v.co.copy() for v in body_obj.data.vertices]
 
     _build_eye_shape_variants(body_obj, feat, basis_body)
@@ -929,20 +1033,27 @@ def build_all_facial_variants(body_obj, feat):
     _build_nose_variants(body_obj, feat, basis_body)
     _build_jaw_variants(body_obj, feat, basis_body)
     _build_ear_variants(body_obj, feat, basis_body)
+    _build_facial_hair_sync_morphs(body_obj, basis_body, facial_hair)
 
-    reset_facial_variants(body_obj, feat)
+    reset_facial_variants(body_obj, feat, facial_hair=facial_hair)
+    fh_n = len(facial_hair["meshes"]) if facial_hair is not None else 0
+    fh_m = len(ALL_FACIAL_HAIR_MORPHS) if facial_hair is not None else 0
     print(
-        f"[variants] Built 35 toggleable facial variations: "
+        f"[variants] Built {35 + fh_n} toggleable facial variations: "
         f"Body={len(body_obj.data.shape_keys.key_blocks) - 1} morphs, "
         f"Eyes={len(feat['eye_l'].data.shape_keys.key_blocks) - 1} morphs + {len(EYE_COLOR_SPECS)} KHR eye colors, "
         f"Lashes={len(feat['lashes'].data.shape_keys.key_blocks) - 1} morphs, "
-        f"Brows={len(feat['brows'].data.shape_keys.key_blocks) - 1} morphs!"
+        f"Brows={len(feat['brows'].data.shape_keys.key_blocks) - 1} morphs, "
+        f"FacialHair={fh_n} styles ({fh_m} Jaw/Mouth sync morphs each)!"
     )
 
 
-def reset_facial_variants(body_obj, feat, eye_mats=None):
-    """Reset all facial Morph Targets to 0.0 and restore default Chestnut-Hazel Eye Color."""
-    for obj in (body_obj, feat["eye_l"], feat["eye_r"], feat["lashes"], feat["brows"]):
+def reset_facial_variants(body_obj, feat, eye_mats=None, facial_hair=None):
+    """Reset all facial Morph Targets to 0.0, restore Chestnut-Hazel eyes, and hide all Facial Hair."""
+    objs = [body_obj, feat["eye_l"], feat["eye_r"], feat["lashes"], feat["brows"]]
+    if facial_hair is not None:
+        objs.extend(facial_hair["meshes"])
+    for obj in objs:
         sk = obj.data.shape_keys
         if sk:
             for kb in sk.key_blocks:
@@ -952,18 +1063,33 @@ def reset_facial_variants(body_obj, feat, eye_mats=None):
         default_mat = eye_mats[EYE_COLOR_SPECS[0][0]]
         feat["eye_l"].data.materials[0] = default_mat
         feat["eye_r"].data.materials[0] = default_mat
+    if facial_hair is not None:
+        for fh_obj in facial_hair["meshes"]:
+            fh_obj.hide_viewport = True
+            fh_obj.hide_render = True
 
 
-def apply_facial_variant(body_obj, feat, variant_name, value=1.0, eye_mats=None):
-    """Toggle a single facial variation by name (works for Morph Targets AND Eye Colors!)."""
+def apply_facial_variant(body_obj, feat, variant_name, value=1.0, eye_mats=None, facial_hair=None):
+    """Toggle a single facial variation by name (works for Morph Targets, Eye Colors & Facial Hair!)."""
     if eye_mats and variant_name in eye_mats:
         mat = eye_mats[variant_name]
         feat["eye_l"].data.materials[0] = mat
         feat["eye_r"].data.materials[0] = mat
         return True
 
+    if facial_hair is not None and variant_name in facial_hair["by_name"]:
+        show = float(value) > 0.5
+        for nm, fh_obj in facial_hair["by_name"].items():
+            vis = show and (nm == variant_name)
+            fh_obj.hide_viewport = not vis
+            fh_obj.hide_render = not vis
+        return True
+
+    objs = [body_obj, feat["eye_l"], feat["eye_r"], feat["lashes"], feat["brows"]]
+    if facial_hair is not None:
+        objs.extend(facial_hair["meshes"])
     applied = False
-    for obj in (body_obj, feat["eye_l"], feat["eye_r"], feat["lashes"], feat["brows"]):
+    for obj in objs:
         sk = obj.data.shape_keys
         if sk and variant_name in sk.key_blocks:
             sk.key_blocks[variant_name].value = float(value)

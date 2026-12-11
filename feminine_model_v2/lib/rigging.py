@@ -529,8 +529,125 @@ def _weight_rigid_part(obj, bone_name, arm_obj):
     _bind_object(obj, arm_obj)
 
 
-def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward, hair_wisps_obj=None):
-    """Skin Body, Face Features, Hair, Hair_Wisps, and Toggleable Base Wardrobe to the Armature."""
+def _skin_facial_hair_meshes(fh_objs, body_obj, arm_obj):
+    """Skin all 5 toggleable Facial Hair meshes with mouth-slit-isolated upper/lower/hanging weights (<=4 bones/vert)."""
+    bme = body_obj.data
+    bme.calc_loop_triangles()
+    b_verts = [v.co.copy() for v in bme.vertices]
+    b_tris_all = [tuple(t.vertices) for t in bme.loop_triangles]
+
+    z_min = H["neck_join_z"] - 0.04
+    mz = H["mouth_z"]
+    mw = H["mouth_hw"]
+    cz = H["chin_z"]
+
+    tris_up, tris_lo = [], []
+    for tri in b_tris_all:
+        p0, p1, p2 = b_verts[tri[0]], b_verts[tri[1]], b_verts[tri[2]]
+        if max(p0.z, p1.z, p2.z) < z_min:
+            continue
+        cx = (p0.x + p1.x + p2.x) / 3.0
+        cz_t = (p0.z + p1.z + p2.z) / 3.0
+        if abs(cx) > mw + 0.008:
+            tris_up.append(tri)
+            tris_lo.append(tri)
+        else:
+            if cz_t >= mz + 0.0004:
+                tris_up.append(tri)
+            if cz_t <= mz - 0.0004:
+                tris_lo.append(tri)
+
+    bvh_up = BVHTree.FromPolygons(b_verts, tris_up, all_triangles=True)
+    bvh_lo = BVHTree.FromPolygons(b_verts, tris_lo, all_triangles=True)
+
+    vg_names = [vg.name for vg in body_obj.vertex_groups]
+    body_w = [
+        {vg_names[g.group]: g.weight for g in v.groups if g.weight > 1e-4}
+        for v in bme.vertices
+    ]
+
+    for fh_obj in fh_objs:
+        me = fh_obj.data
+        reg_attr = me.attributes.get("fh_region")
+        if reg_attr is not None:
+            reg_vals = [0.0] * len(me.vertices)
+            reg_attr.data.foreach_get("value", reg_vals)
+        else:
+            reg_vals = [1.0 if v.co.z >= mz else -1.0 for v in me.vertices]
+
+        out_w = []
+        for idx, v in enumerate(me.vertices):
+            reg = reg_vals[idx]
+            if reg <= -1.5:
+                t_hang = smoothstep(cz - 0.010, cz - 0.110, v.co.z)
+                w_jaw = 0.78 - 0.28 * t_hang
+                w_head = 0.22 + 0.18 * t_hang
+                w_neck = 0.10 * t_hang
+                d_w = {"jaw": w_jaw, "mixamorig:Head": w_head}
+                if w_neck > 1e-4:
+                    d_w["mixamorig:Neck"] = w_neck
+                out_w.append(d_w)
+                continue
+
+            if reg > 0.0:
+                bvh_use, tris_use = bvh_up, tris_up
+                excl = ("jaw", "lip_lo", "lid_", "brow_")
+                fallback_bn = "mixamorig:Head"
+            else:
+                bvh_use, tris_use = bvh_lo, tris_lo
+                excl = ("lip_up", "lid_", "brow_")
+                fallback_bn = "jaw"
+
+            loc, nor, tri_idx, _ = bvh_use.find_nearest(v.co)
+            if tri_idx is not None:
+                i0, i1, i2 = tris_use[tri_idx]
+                d0 = 1.0 / ((v.co - b_verts[i0]).length + 1e-5)
+                d1 = 1.0 / ((v.co - b_verts[i1]).length + 1e-5)
+                d2 = 1.0 / ((v.co - b_verts[i2]).length + 1e-5)
+                ds = d0 + d1 + d2
+                comb = {}
+                for vi, fac in ((i0, d0 / ds), (i1, d1 / ds), (i2, d2 / ds)):
+                    for bn, wv in body_w[vi].items():
+                        if any(bn == p or bn.startswith(p) for p in excl):
+                            comb[fallback_bn] = comb.get(fallback_bn, 0.0) + wv * fac
+                        elif reg < 0.0 and bn.startswith("lip_corner"):
+                            # Keep 40% lip_corner for horizontal Smile pull, route 60% to jaw to prevent open-mouth corner tenting
+                            comb[bn] = comb.get(bn, 0.0) + wv * fac * 0.40
+                            comb["jaw"] = comb.get("jaw", 0.0) + wv * fac * 0.60
+                        else:
+                            comb[bn] = comb.get(bn, 0.0) + wv * fac
+                out_w.append(comb)
+            else:
+                out_w.append({fallback_bn: 1.0})
+
+        # 2 passes of intra-region Laplacian weight smoothing (never crosses upper +1 / lower -1 mouth split!)
+        adj = [[] for _ in range(len(me.vertices))]
+        for e in me.edges:
+            a, b = e.vertices[0], e.vertices[1]
+            if (reg_vals[a] > 0.0) == (reg_vals[b] > 0.0) and abs(reg_vals[a] - reg_vals[b]) < 0.5:
+                adj[a].append(b)
+                adj[b].append(a)
+        for _ in range(2):
+            nxt_w = []
+            for idx, cur in enumerate(out_w):
+                nbrs = adj[idx]
+                if not nbrs:
+                    nxt_w.append(dict(cur))
+                    continue
+                blended = {bn: wv * 0.55 for bn, wv in cur.items()}
+                nf = 0.45 / float(len(nbrs))
+                for nb in nbrs:
+                    for bn, wv in out_w[nb].items():
+                        blended[bn] = blended.get(bn, 0.0) + wv * nf
+                nxt_w.append(blended)
+            out_w = nxt_w
+
+        _assign_weights_dict(fh_obj, out_w, max_bones=4)
+        _bind_object(fh_obj, arm_obj)
+
+
+def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward, hair_wisps_obj=None, facial_hair=None):
+    """Skin Body, Face Features, Hair, Hair_Wisps, Facial Hair, and Toggleable Base Wardrobe to the Armature."""
     _weight_body_mesh(body_obj, arm_obj)
     _weight_rigid_part(feat["eye_l"], "eye.L", arm_obj)
     _weight_rigid_part(feat["eye_r"], "eye.R", arm_obj)
@@ -544,10 +661,12 @@ def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward, hair_wisps
     _weight_hair(hair_obj, arm_obj)
     if hair_wisps_obj is not None:
         _weight_rigid_part(hair_wisps_obj, "mixamorig:Head", arm_obj)
+    if facial_hair is not None:
+        _skin_facial_hair_meshes(facial_hair["meshes"], body_obj, arm_obj)
     # Toggleable Base Wardrobe inherits exact body skin weights -> 100% locked deformation!
     _transfer_weights_from_body(ward["bralette"], body_obj, arm_obj)
     _transfer_weights_from_body(ward["briefs"], body_obj, arm_obj)
-    n_parts = 12 if hair_wisps_obj is not None else 11
+    n_parts = 11 + (1 if hair_wisps_obj is not None else 0) + (len(facial_hair["meshes"]) if facial_hair is not None else 0)
     print(f"[rig] Skinned all {n_parts} character meshes (strict <= 4 bones/vert normalized)!")
 
 
