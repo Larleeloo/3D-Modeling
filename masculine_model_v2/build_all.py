@@ -28,7 +28,7 @@ from masculine_model_v2.lib.body_mesh import build_body_mesh
 from masculine_model_v2.lib.head_mesh import build_all_head_features
 from masculine_model_v2.lib.hair_mesh import build_hair_mesh, build_hair_wisps
 from masculine_model_v2.lib.facial_hair_mesh import build_all_facial_hair
-from masculine_model_v2.lib.wardrobe_base import build_base_wardrobe
+from masculine_model_v2.lib.wardrobe_base import build_base_wardrobe, conform_base_wardrobe_zero_clipping
 from masculine_model_v2.lib.uv_and_sculpt import setup_all_pbr_materials
 from masculine_model_v2.lib.face_variants import build_all_facial_variants, reset_facial_variants
 from masculine_model_v2.lib.rigging import (
@@ -190,6 +190,7 @@ def main():
     )
     create_pose_actions(arm_obj)
     build_all_lobby_animations(arm_obj, body_obj, gender="masculine")
+    conform_base_wardrobe_zero_clipping(ward, body_obj, arm_obj)
 
     # 6. Organize clean Outliner Collections (Facial_Hair & Wardrobe_Base toggleable!)
     _move_to_collection(arm_obj, "Rig")

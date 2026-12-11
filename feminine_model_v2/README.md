@@ -1,6 +1,6 @@
 # Feminine Model v2.2 (`feminine_model_v2`)
 
-A detailed **stylized (non-Pixar) game-ready feminine 3D character model** built 100% from scratch in Blender 4.0+ via reproducible procedural Python scripts. Built strictly under a **< 25,000 triangle budget** (verified at **20,192 triangles** across all 17 meshes, including all 5 toggleable facial hair variants; **16,606 triangles** bare-faced) matching the ~1.70 m hourglass proportions of the repository's existing feminine character, featuring **natural scalp-blended hair with feathered hairline wisps**, **realistically proportioned irises with luminous sclera**, a **soft natural anatomical teardrop bust**, **40 in-game toggleable seamless facial feature variations** (5 alternatives each for Eye Shapes/Positions, Eye Colors, Mouth Shapes, Eyebrows, Noses, Jawlines, Ears, and **Facial Hair** — bare-faced by default and 100% expression-animation compatible!), fitted toggleable base clothing, baked ~145k-tri high-poly normal/AO PBR maps, and a 101-bone Mixamo + expressive facial rig.
+A detailed **stylized (non-Pixar) game-ready feminine 3D character model** built 100% from scratch in Blender 4.0+ via reproducible procedural Python scripts. Built strictly under a **< 25,000 triangle budget** (verified at **20,496 triangles** across all 17 meshes, including all 5 toggleable facial hair variants; **16,910 triangles** bare-faced) matching the ~1.70 m hourglass proportions of the repository's existing feminine character, featuring **natural scalp-blended hair with feathered hairline wisps**, **realistically proportioned irises with luminous sclera**, a **soft natural anatomical teardrop bust**, **40 in-game toggleable seamless facial feature variations** (5 alternatives each for Eye Shapes/Positions, Eye Colors, Mouth Shapes, Eyebrows, Noses, Jawlines, Ears, and **Facial Hair** — bare-faced by default and 100% expression-animation compatible!), fitted zero-clipping toggleable base clothing, baked ~145k-tri high-poly normal/AO PBR maps, and a 101-bone Mixamo + expressive facial rig.
 
 ---
 
@@ -10,14 +10,14 @@ A detailed **stylized (non-Pixar) game-ready feminine 3D character model** built
 |---|---|
 | **Height (T-Pose)** | **1.6832 m** (matching existing repo model `lobby_feminine.glb` at ~1.70 m) |
 | **T-Pose Wingspan** | **1.3997 m** (`x: -0.6999 -> +0.6998 m`) |
-| **Total Triangle Count** | **20,192 triangles** across all 17 meshes combined (strictly `< 25,000` tris budget; **16,606** bare-faced base + **3,586** across all 5 toggleable facial hair meshes) |
+| **Total Triangle Count** | **20,496 triangles** across all 17 meshes combined (strictly `< 25,000` tris budget; **16,910** bare-faced base + **3,586** across all 5 toggleable facial hair meshes) |
 | **Primary Topology** | 100% pure quads on `Body` (**9,050 tris**, 4,537 verts, 0 tri faces, 0 ngons, 0 non-manifold edges, 0 boundary edges — watertight seamless body, 32-col head, 5-finger hands, 5-toe feet, rounded 3D ears, deeply set eye sockets, and interior mouth pocket) |
 | **Art Style** | Pretty bare-faced stylized game art (natural bare skin, bare-faced by default, zero makeup, with 5 toggleable facial hair variants) |
 | **Facial Customization** | **40 toggleable in-game facial alternatives** (8 categories × 5 natural options = **1,679,616** combinations): 25 `Body` Morph Targets, 5 synchronized `EyeShape` Morph Targets on `Eye_L`/`Eye_R`/`Eyelashes`, 10 `Eyebrows` Morph Targets, 6 native glTF 2.0 `KHR_materials_variants` Eye Colors, and **5 toggleable `FacialHair_*` meshes** (each carrying 10 synchronized `Jaw_*` + `Mouth_*` Morph Targets & mouth-slit-isolated skinning) |
 | **Pose & Rig** | Upright **T-Pose**, **101 bones** total: **Mixamo-compatible skeleton** (`mixamorig:*` core, limbs, and full 5-finger hands), full repo-compatible **expressive facial rig** (`jaw`, `tongue`, `eye.L/.R`, `lid_up/lo.L/.R`, `brow_in/mid/out.L/.R`, `lip_up/lo/corner.*`, `cheek.*`, `nostril.*`), plus secondary soft-tissue & hair chains (`jig_breast.*`, `hair_*`) |
 | **GPU Skinning** | Strict **≤ 4 bone influences per vertex**, normalized to `1.0`, zero inner-thigh / inter-finger / lid-to-brow cross-bleed, crisp upper/lower lip slit split (including on all 5 facial hair variants) |
 | **PBR Textures** | 2048×2048 Bare Skin (Albedo, Baked ~145k-tri High-Poly Tangent Normal, Roughness, Baked AO) with 2.15× head/face UV texel priority; 6× 1024×1024 Natural Eye Color Iris textures; 1024×1024 Hair PBR & Fine Matte Athletic Knit PBR; 1024×1024 Feathered RGBA `FacialHair_Stubble_PBR`; 1024×512 Feathered RGBA `Hair_Wisps` & 512×512 Feathered RGBA Eyebrow/Eyelash maps (**21 textures embedded in `.glb`**) |
-| **Wardrobe Layer** | Toggleable `Wardrobe_Base` collection (`Base_Bralette` + `Base_Briefs`), skin-weight-matched to `Body` with torso-only strap BVH and pelvis-only groin gusset BVH |
+| **Wardrobe Layer** | Toggleable `Wardrobe_Base` collection (`Base_Bralette` + `Base_Briefs`), inward-normal barycentric skin-weight-locked to `Body` and multi-pose conformed for **0 visible skin clipping across all 32 actions** (verified via `verify_glb.py`) |
 | **Multiplayer Lobby Animations** | **All 25 game-ready clips at 30 fps** (9 core locomotion/crouch/air/casino-sit, 8 standard emotes & lip-synced talk, **6 unlockable prize-counter & voice-line emotes**, 2 pet interactions) with sole-rocking leg IK, 55/45 twist-distributed arm IK/FK, 5-finger articulated hand poses, expressive face/visemes & damped hair/chest springs |
 | **Included Pose Actions** | `Pose_Neutral`, `Pose_Smile`, `Pose_Surprise`, `Pose_Angry`, `Pose_Blink`, `Pose_Idle_Natural`, `Pose_Walk_Stride` |
 
@@ -122,7 +122,7 @@ function setFacialHair(root, activeName = null) {
 | `Hair` (40-col crown-to-back cascade + 8 sculpted shoulder-draping locks) | 4,028 | 4 | 0 | `Hair_PBR` |
 | `FacialHair_03_LongBeard` *(toggleable in `Facial_Hair`; 10 Jaw/Mouth sync morphs)* | 1,422 | 4 | 10 | `Hair_PBR` |
 | `Base_Bralette` *(toggleable in `Wardrobe_Base`)* | 1,336 | 3 | 0 | `Wardrobe_Base_PBR` |
-| `Base_Briefs` *(toggleable in `Wardrobe_Base`)* | 1,000 | 3 | 0 | `Wardrobe_Base_PBR` |
+| `Base_Briefs` *(toggleable in `Wardrobe_Base`)* | 1,304 | 3 | 0 | `Wardrobe_Base_PBR` |
 | `FacialHair_02_ShortBeard` *(toggleable in `Facial_Hair`; 10 Jaw/Mouth sync morphs)* | 792 | 4 | 10 | `Hair_PBR` |
 | `Eye_L` + `Eye_R` (320 tris each; 6 KHR Eye Color variants) | 640 | 1 | 5 each | `Eye_PBR` (+ 5 KHR) |
 | `FacialHair_05_Goatee` *(toggleable in `Facial_Hair`; 10 Jaw/Mouth sync morphs)* | 590 | 4 | 10 | `Hair_PBR` |
@@ -133,7 +133,20 @@ function setFacialHair(root, activeName = null) {
 | `Eyebrows` (feathered RGBA hair strokes; 5 EyeShape + 5 Brow styles) | 104 | 4 | 10 | `Eyebrows_PBR` |
 | `Eyelashes` (feathered RGBA individual lash fringe; 5 EyeShape sync) | 80 | 3 | 5 | `Eyelashes_PBR` |
 | `Tongue` | 76 | 1 | 0 | `Tongue_PBR` |
-| **Grand Total (All 17 Meshes)** | **20,192** | **≤ 4** | **40 Variants** | **glTF 2.0 PBR** |
+| **Grand Total (All 17 Meshes)** | **20,496** | **≤ 4** | **40 Variants** | **glTF 2.0 PBR** |
+
+---
+
+## Zero-Clipping Policy for Existing & Future Clothing
+
+> **Policy:** **No skin clipping is allowed through any existing base clothing (`Base_Bralette`, `Base_Briefs`) or any future clothing authored for `feminine_model_v2` across any animation.** Every garment must preserve its tailored silhouette while stretching and moving organically with the v2 body in all locomotion, crouch, air, sit, and emote animations.
+
+All new and future garments (`Base_*`, `Cloth_*`, `Outfit_*`, `Wardrobe_*`) must follow this 4-step pipeline:
+
+1. **Clean Outer Shell & Metadata Tagging (`lib/wardrobe_base.py`)**: Tag outer garment vertices with `cloth_outer` (`1.0` outer shell, `0.0` folded inner hem lip), pair every rolled inner hem vertex to its outer rim via `hem_pair`, and tag left/right sleeves or pant/short legs with `cloth_side` (`+1.0` left, `-1.0` right, `0.0` torso/midline). Orient the outer shell strictly outward (`_orient_outer_shell_outward`, 0 non-contiguous outer seam edges).
+2. **Anatomical Joint Density & Crease Alignment**: Align garment loop heights to `Body`'s crease rings across high-flexion concave joints (hips, groin, axilla/underarm, knees, elbows), deepen underarm cutouts cleanly below lowered arms, and bridge concave clefts (gluteal cleft) cleanly before gusset/sleeve generation.
+3. **Inward-Normal Raycast Barycentric Weight Transfer (`lib/rigging.py`)**: Skin via `_transfer_weights_from_body(..., region='torso' | 'lower_body')`, which casts inward rays along pure outer-shell normals onto `Body` for exact clamped triangle-barycentric weights (`<= 4` bones/vert), prevents arm-to-top and opposite-leg weight bleed, and locks rolled inner hem lips to their paired outer rim weights.
+4. **Multi-Pose Conformance & Automated GLB Verification**: Run `conform_garment_zero_clipping(...)` across all animation extremes and verify via `verify_glb.py` — which automatically discovers all `Base_*`, `Cloth_*`, `Outfit_*`, and `Wardrobe_*` meshes in the exported `.glb` and asserts **0 visible skin pokes across 17 stress animations × 10 camera angles**.
 
 ---
 

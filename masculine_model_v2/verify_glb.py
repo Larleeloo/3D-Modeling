@@ -7,6 +7,9 @@ Verifies:
   - All 40 in-game toggleable facial feature variations (Morph Targets + KHR Eye Colors + 5 Facial Hair meshes)
   - All 25 multiplayer lobby animations (core locomotion, crouch, air, sit, talk, standard/unlockable/pet emotes)
     at 30 fps starting at t=0.0 with exact durations and seamless loop closure, plus all 7 Pose_* test actions
+  - ZERO-CLIPPING POLICY FOR EXISTING & FUTURE CLOTHING: verifies via a 10-angle front-facing visibility
+    raycast across 17 stress animations that ZERO skin clips through any clothing mesh (Base_*, Cloth_*,
+    Outfit_*, Wardrobe_*). No skin clipping is permitted on any existing or future garment!
 
 Usage:
     blender --background --factory-startup --python masculine_model_v2/verify_glb.py
@@ -17,6 +20,8 @@ import os
 import struct
 import sys
 import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPT_DIR)
@@ -142,6 +147,259 @@ def _verify_imported_loop_closure(arm):
     return max_err_global
 
 
+CLOTHING_PREFIXES = ("Base_", "Cloth_", "Outfit_", "Wardrobe_")
+
+CLIP_STRESS_ACTIONS = [
+    "Pose_Neutral", "Pose_Idle_Natural", "Pose_Walk_Stride",
+    "idle", "walk", "run", "sprint",
+    "crouch_idle", "crouch_walk", "jump", "fall", "sit",
+    "emote_ballet", "emote_pet", "emote_feed", "emote_dance", "emote_cry",
+]
+
+CLIP_EXTRA_PEAK_FRAMES = {
+    "sprint": (3, 5, 13),
+    "crouch_idle": (7, 13, 37),
+    "crouch_walk": (9, 25),
+    "jump": (5, 15),
+    "sit": (15, 21),
+    "emote_ballet": (28, 41, 45, 50),
+    "emote_pet": (9, 20),
+    "emote_feed": (9, 20),
+}
+
+
+def _reset_armature_pose(arm):
+    if arm.animation_data:
+        arm.animation_data.action = None
+    for pb in arm.pose.bones:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+    bpy.context.scene.frame_set(1)
+    bpy.context.view_layer.update()
+
+
+def _eval_world_mesh(obj, dg):
+    ev = obj.evaluated_get(dg)
+    me = ev.to_mesh()
+    mw = obj.matrix_world
+    me.calc_loop_triangles()
+    verts = [mw @ v.co for v in me.vertices]
+    tris = [tuple(t.vertices) for t in me.loop_triangles]
+    ev.to_mesh_clear()
+    return verts, tris
+
+
+def _smooth_welded_normals(verts, tris):
+    """Compute world-space smooth vertex normals welded across glTF UV-seam split vertices."""
+    acc = {}
+    keys = [(round(v.x * 10000), round(v.y * 10000), round(v.z * 10000)) for v in verts]
+    for a, b, c in tris:
+        fn = (verts[b] - verts[a]).cross(verts[c] - verts[a])
+        for vi in (a, b, c):
+            k = keys[vi]
+            if k in acc:
+                acc[k] += fn
+            else:
+                acc[k] = fn.copy()
+    for n in acc.values():
+        if n.length > 1e-8:
+            n.normalize()
+    return [acc.get(k, Vector((0.0, 0.0, 1.0))) for k in keys]
+
+
+def _geometric_boundary_pts(verts, tris):
+    """Find true open-hem boundary vertices even when glTF splits UV seams into duplicate verts."""
+    keys = [(round(v.x * 10000), round(v.y * 10000), round(v.z * 10000)) for v in verts]
+    key_pos = {}
+    for v, k in zip(verts, keys):
+        key_pos.setdefault(k, v)
+    edge_cnt = {}
+    for a, b, c in tris:
+        ka, kb, kc = keys[a], keys[b], keys[c]
+        for u, w in ((ka, kb), (kb, kc), (kc, ka)):
+            if u == w:
+                continue
+            ek = (u, w) if u < w else (w, u)
+            edge_cnt[ek] = edge_cnt.get(ek, 0) + 1
+    bnd_keys = {u for (u, w), cnt in edge_cnt.items() if cnt == 1} | {w for (u, w), cnt in edge_cnt.items() if cnt == 1}
+    return [key_pos[k] for k in bnd_keys]
+
+
+def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
+    """Enforce the Zero-Clipping Policy across all existing & future clothing meshes (Base_*, Cloth_*, Outfit_*, Wardrobe_*).
+
+    Casts camera rays from 10 surrounding angles onto all covered Body vertices, centroids, and long-edge
+    sample points across 17 stress animations (locomotion, crouch, air, sit, and extreme emotes) and
+    asserts ZERO visible skin poke-through on every clothing mesh.
+    """
+    body = by_name["Body"]
+    garments = sorted(
+        [obj for name, obj in by_name.items() if name.startswith(CLOTHING_PREFIXES)],
+        key=lambda o: o.name,
+    )
+    assert garments, "No clothing meshes found in GLB for zero-clipping verification!"
+
+    scene = bpy.context.scene
+    _reset_armature_pose(arm)
+    dg = bpy.context.evaluated_depsgraph_get()
+    bv_r, bt_r = _eval_world_mesh(body, dg)
+    bn_r = _smooth_welded_normals(bv_r, bt_r)
+
+    cloth_meta = []
+    for gobj in garments:
+        cv_r, ct_r = _eval_world_mesh(gobj, dg)
+        z_min_g = min(v.z for v in cv_r)
+        z_max_g = max(v.z for v in cv_r)
+        region = "torso" if 0.5 * (z_min_g + z_max_g) > 1.08 else "lower_body"
+        has_legs = (region == "lower_body" and z_min_g < 0.78)
+        cb_r = BVHTree.FromPolygons(cv_r, ct_r, all_triangles=True)
+        if has_legs:
+            ct_l = [t for t in ct_r if (cv_r[t[0]].x + cv_r[t[1]].x + cv_r[t[2]].x) / 3.0 >= -0.001]
+            ct_ri = [t for t in ct_r if (cv_r[t[0]].x + cv_r[t[1]].x + cv_r[t[2]].x) / 3.0 <= +0.001]
+            cb_rl = BVHTree.FromPolygons(cv_r, ct_l, all_triangles=True)
+            cb_rr = BVHTree.FromPolygons(cv_r, ct_ri, all_triangles=True)
+        else:
+            cb_rl = cb_rr = cb_r
+
+        bnd_pts = _geometric_boundary_pts(cv_r, ct_r)
+        hem_margin = 0.008 if region == "torso" else 0.012
+
+        cov_v = set()
+        for bi, (bp, bn) in enumerate(zip(bv_r, bn_r)):
+            if region == "torso" and abs(bp.x) >= arm_x and bp.z > arm_z:
+                continue
+            sd = (+1 if bp.x > 0.0005 else (-1 if bp.x < -0.0005 else 0)) if has_legs else 0
+            cbu = cb_rl if sd > 0 else (cb_rr if sd < 0 else cb_r)
+            loc, cnor, _, _ = cbu.ray_cast(bp - bn * 0.001, bn, 0.030)
+            if loc is None or cnor.dot(bn) < 0.15:
+                continue
+            if bnd_pts and min((bp - q).length for q in bnd_pts) < hem_margin:
+                continue
+            cov_v.add(bi)
+
+        sample_pts = [(((bi, 1.0),), bv_r[bi]) for bi in sorted(cov_v)]
+        seen_e = set()
+        for a, b, c in bt_r:
+            n_in = (1 if a in cov_v else 0) + (1 if b in cov_v else 0) + (1 if c in cov_v else 0)
+            if n_in >= 2:
+                rc = (bv_r[a] + bv_r[b] + bv_r[c]) / 3.0
+                rn = (bv_r[b] - bv_r[a]).cross(bv_r[c] - bv_r[a])
+                if rn.length > 1e-8:
+                    rn.normalize()
+                    loc, cnor, _, _ = cb_r.ray_cast(rc - rn * 0.001, rn, 0.032)
+                    if loc is not None and cnor.dot(rn) > 0.10 and (not bnd_pts or min((rc - q).length for q in bnd_pts) >= hem_margin):
+                        sample_pts.append((((a, 1.0 / 3.0), (b, 1.0 / 3.0), (c, 1.0 / 3.0)), rc))
+            for u, v in ((a, b), (b, c), (c, a)):
+                if u not in cov_v and v not in cov_v:
+                    continue
+                ek = (u, v) if u < v else (v, u)
+                if ek in seen_e:
+                    continue
+                seen_e.add(ek)
+                elen = (bv_r[u] - bv_r[v]).length
+                ts = (0.30, 0.50, 0.70) if elen >= 0.035 else (0.50,)
+                for t_f in ts:
+                    rm = bv_r[u].lerp(bv_r[v], t_f)
+                    rn = bn_r[u].lerp(bn_r[v], t_f)
+                    if rn.length < 1e-6:
+                        continue
+                    rn.normalize()
+                    if u in cov_v and v in cov_v:
+                        ok = True
+                    else:
+                        loc, cnor, _, _ = cb_r.ray_cast(rm - rn * 0.001, rn, 0.032)
+                        ok = (loc is not None and cnor.dot(rn) > 0.10 and (not bnd_pts or min((rm - q).length for q in bnd_pts) >= hem_margin))
+                    if ok:
+                        sample_pts.append((((u, 1.0 - t_f), (v, t_f)), rm))
+
+        cloth_meta.append((gobj, region, ct_r, sample_pts))
+
+    cam_offsets = [
+        ("Front",    Vector(( 0.00, -1.25,  0.00))),
+        ("Back",     Vector(( 0.00, +1.25,  0.00))),
+        ("Left",     Vector((+1.25,  0.00,  0.00))),
+        ("Right",    Vector((-1.25,  0.00,  0.00))),
+        ("FrontL34", Vector((+0.88, -0.88,  0.04))),
+        ("FrontR34", Vector((-0.88, -0.88,  0.04))),
+        ("BackL34",  Vector((+0.88, +0.88,  0.04))),
+        ("BackR34",  Vector((-0.88, +0.88,  0.04))),
+        ("LowFront", Vector((+0.45, -1.10, -0.22))),
+        ("LowBack",  Vector((+0.55, +0.80, -0.05))),
+    ]
+
+    # Collect peak stress frames across all 17 stress animations
+    eval_frames = []
+    for aname in CLIP_STRESS_ACTIONS:
+        act = _find_imported_action(aname, arm.name)
+        assert act is not None, f"Missing stress action {aname!r} for zero-clipping check!"
+        f0, f1 = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
+        if aname.startswith("Pose_"):
+            frs = {f0}
+        else:
+            span = max(1, f1 - f0)
+            frs = {f0 + int(round(span * q)) for q in (0.15, 0.40, 0.65, 0.85)}
+            for extra in CLIP_EXTRA_PEAK_FRAMES.get(aname, ()):
+                if f0 <= extra <= f1:
+                    frs.add(extra)
+        for fr in sorted(frs):
+            eval_frames.append((aname, act, fr))
+
+    vis_hits = []
+    for aname, act, fr in eval_frames:
+        arm.animation_data_create()
+        arm.animation_data.action = act
+        scene.frame_set(fr)
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        bv, _ = _eval_world_mesh(body, dg)
+        bn_def = _smooth_welded_normals(bv, bt_r)
+        bbvh = BVHTree.FromPolygons(bv, bt_r, all_triangles=True)
+        hips_p = arm.matrix_world @ arm.pose.bones["mixamorig:Hips"].head
+        chest_p = arm.matrix_world @ arm.pose.bones["mixamorig:Spine2"].head
+
+        for gobj, region, ct_r, sample_pts in cloth_meta:
+            cv, _ = _eval_world_mesh(gobj, dg)
+            cbvh = BVHTree.FromPolygons(cv, ct_r, all_triangles=True)
+            anchor = chest_p if region == "torso" else hips_p
+
+            for weights, rpos in sample_pts:
+                p_def = Vector((0.0, 0.0, 0.0))
+                p_nor = Vector((0.0, 0.0, 0.0))
+                for vi, w in weights:
+                    p_def += bv[vi] * w
+                    p_nor += bn_def[vi] * w
+                if p_nor.length > 1e-6:
+                    p_nor.normalize()
+                for ang_name, off in cam_offsets:
+                    cpos = anchor + off
+                    dv = p_def - cpos
+                    dist_b = dv.length
+                    rd = dv / dist_b
+                    if rd.dot(p_nor) > -0.25:
+                        continue
+                    if bbvh.ray_cast(cpos, rd, dist_b - 0.0020)[0] is not None:
+                        continue
+                    if cbvh.ray_cast(cpos, rd, dist_b - 0.0003)[0] is None:
+                        cloc2, cnor2, _, cdist2 = cbvh.ray_cast(p_def, rd, 0.018)
+                        if cloc2 is not None and cnor2.dot(rd) < -0.10:
+                            vis_hits.append((gobj.name, aname, fr, ang_name, cdist2 * 1000.0, rpos))
+                            break
+
+    _reset_armature_pose(arm)
+    if vis_hits:
+        sample_str = "; ".join(
+            f"{g}@{a} f{fr} ({ang}, {gap:.2f}mm, rest=({rp.x:+.3f},{rp.y:+.3f},{rp.z:+.3f}))"
+            for g, a, fr, ang, gap, rp in vis_hits[:8]
+        )
+        assert False, (
+            f"ZERO-CLIPPING POLICY VIOLATION: {len(vis_hits)} visible skin-through-clothing "
+            f"clipping points detected! Examples: {sample_str}"
+        )
+    return [g.name for g in garments], len(eval_frames)
+
+
 def main():
     assert os.path.exists(GLB_PATH), f"Missing GLB: {GLB_PATH}"
 
@@ -198,6 +456,9 @@ def main():
     for pname in REQUIRED_POSE_ACTIONS:
         assert _find_imported_action(pname, arm.name) is not None, f"Missing imported Pose action {pname!r} in GLB!"
     max_loop_err = _verify_imported_loop_closure(arm)
+
+    # Verify ZERO visible skin clipping on all existing & future clothing meshes across 17 stress animations
+    checked_garments, n_clip_frames = _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275)
 
     expected_morphs = {
         "Body": ALL_BODY_MORPHS,
@@ -257,6 +518,7 @@ def main():
     print(f"  KHR EYE COLORS  : {len(khr_names)} verified ({khr_names}) mapped={eye_khr_counts}")
     print(f"  LOBBY ANIMS     : {len(anim_summary)}/25 verified (30 fps, t0=0.0, max loop seam={max_loop_err:.2e})")
     print(f"  TOTAL ACTIONS   : {len(bpy.data.actions)} ({len(anim_summary)} lobby clips + {len(REQUIRED_POSE_ACTIONS)} Pose_* actions)")
+    print(f"  CLOTH CLIPPING  : 0 visible skin pokes across {len(CLIP_STRESS_ACTIONS)} stress anims ({n_clip_frames} frames x 10 angles, {checked_garments}) -> PASS")
     print(f"  TEXTURES IN GLB : {len(bpy.data.images)}")
     print(f"  WORLD HEIGHT    : {height:.4f} m (z: {z_min:.4f} -> {z_max:.4f})")
     print(f"  T-POSE WINGSPAN : {wingspan:.4f} m (x: {x_min:.4f} -> {x_max:.4f})")
@@ -264,7 +526,7 @@ def main():
 
     assert total_tris < 25000, f"GLB total triangles {total_tris} >= 25,000!"
     assert 1.75 <= height <= 1.85, f"Unexpected character height: {height:.4f} m"
-    print("[verify_glb] ALL CHECKS (40 FACIAL VARIANTS + ALL 25 LOBBY ANIMATIONS) PASSED 100%!")
+    print("[verify_glb] ALL CHECKS (40 FACIAL VARIANTS + ALL 25 LOBBY ANIMATIONS + ZERO CLOTH CLIPPING) PASSED 100%!")
 
 
 if __name__ == "__main__":

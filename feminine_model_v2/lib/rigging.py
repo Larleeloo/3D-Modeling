@@ -387,24 +387,8 @@ def _weight_body_mesh(body_obj, arm_obj):
                 w[f"mixamorig:{pref}Hand"] = w_ha
 
         # ---------------------------------------------------------
-        # REGION C: LEGS & FEET (z < 0.835)
-        # ---------------------------------------------------------
-        elif z < 0.835:
-            # Strictly left vs right leg -> ZERO inner-thigh cross-bleed!
-            t_hip = smoothstep(0.790, 0.840, z)
-            t_knee = 1.0 - smoothstep(0.455, 0.515, z)
-            t_ank = 1.0 - smoothstep(0.068, 0.118, z)
-            t_toe = smoothstep(-0.072, -0.105, y) * t_ank
-
-            w["mixamorig:Hips"] = t_hip * (1.0 - smoothstep(0.025, 0.085, ax))
-            rem = 1.0 - w["mixamorig:Hips"]
-            w[f"mixamorig:{pref}UpLeg"] = rem * (1.0 - t_knee)
-            w[f"mixamorig:{pref}Leg"] = rem * t_knee * (1.0 - t_ank)
-            w[f"mixamorig:{pref}Foot"] = rem * t_ank * (1.0 - t_toe)
-            w[f"mixamorig:{pref}ToeBase"] = rem * t_toe
-
-        # ---------------------------------------------------------
-        # REGION D: TORSO, PELVIS, BREASTS, SHOULDERS, NECK
+        # REGION C & D UNIFIED: TORSO, PELVIS, HIPS, LEGS & FEET
+        # (C1-smooth hip/groin/thigh transition — ZERO step cliff at pelvis/thigh boundary!)
         # ---------------------------------------------------------
         else:
             # Smooth vertical spine chain (Hips -> Spine -> Spine1 -> Spine2 -> Neck)
@@ -414,33 +398,55 @@ def _weight_body_mesh(body_obj, arm_obj):
             s_spine2 = smoothstep(1.170, 1.265, z) * (1.0 - smoothstep(1.380, 1.430, z))
             s_neck   = smoothstep(1.380, 1.430, z)
 
-            # Smooth hip -> upper leg blend on lower pelvis outer thighs (z=0.835..0.935)
-            leg_blend = (1.0 - smoothstep(0.835, 0.930, z)) * smoothstep(0.020, 0.090, ax)
-            if leg_blend > 0.01:
-                w[f"mixamorig:{pref}UpLeg"] = leg_blend * 0.65
-                s_scale = 1.0 - leg_blend * 0.65
-            else:
-                s_scale = 1.0
+            # Smooth anatomical hip-crease contour (higher on outer hip, lower at inner groin, symmetric at midline!)
+            z_groin = 0.798
+            z_mid = 0.822 + 0.058 * smoothstep(0.015, 0.145, ax) + 0.014 * smoothstep(0.02, -0.09, y)
+            t_leg_z = 1.0 - smoothstep(z_mid - 0.056, z_mid + 0.068, z)
+            center_hip = (1.0 - smoothstep(0.006, 0.040, ax)) * smoothstep(z_groin - 0.036, z_groin + 0.014, z)
+            w_leg = t_leg_z * (1.0 - 0.78 * center_hip)
 
-            # Smooth clavicle/shoulder blend on outer upper chest/back (z=1.30..1.42, ax > 0.06)
-            sh_blend = smoothstep(0.065, 0.135, ax) * smoothstep(1.290, 1.345, z) * (1.0 - smoothstep(1.405, 1.435, z))
-            if sh_blend > 0.01:
-                w[f"mixamorig:{pref}Shoulder"] = sh_blend * 0.72 * s_scale
-                s_scale *= (1.0 - sh_blend * 0.72)
+            if w_leg > 1e-4:
+                t_knee = 1.0 - smoothstep(0.455, 0.515, z)
+                t_ank = 1.0 - smoothstep(0.068, 0.118, z)
+                t_toe = smoothstep(-0.072, -0.105, y) * t_ank
+                w_upleg = w_leg * (1.0 - t_knee)
+                # Mirror-symmetric L/R blend strictly on the perineal midline above thighs (z >= z_groin - 0.010)
+                if ax < 0.022 and z >= z_groin - 0.010 and t_knee < 1e-4:
+                    f_opp = 0.5 * (1.0 - smoothstep(0.000, 0.022, ax))
+                    opp = "Right" if pref == "Left" else "Left"
+                    w[f"mixamorig:{pref}UpLeg"] = w_upleg * (1.0 - f_opp)
+                    if f_opp > 1e-4:
+                        w[f"mixamorig:{opp}UpLeg"] = w_upleg * f_opp
+                else:
+                    w[f"mixamorig:{pref}UpLeg"] = w_upleg
+                if t_knee > 1e-4:
+                    w[f"mixamorig:{pref}Leg"] = w_leg * t_knee * (1.0 - t_ank)
+                if t_ank > 1e-4:
+                    w[f"mixamorig:{pref}Foot"] = w_leg * t_knee * t_ank * (1.0 - t_toe)
+                if t_toe > 1e-4:
+                    w[f"mixamorig:{pref}ToeBase"] = w_leg * t_knee * t_ank * t_toe
 
-            # Subtle breast secondary bone influence on forward breast mounds (cleanly split from Spine2!)
-            if y < -0.072 and 1.175 < z < 1.342 and 0.012 < ax < 0.144:
-                d_br = math.hypot((ax - P.BREAST_X) / 0.068, (z - P.BREAST_Z) / 0.068)
-                if d_br < 1.0:
-                    wb = 0.52 * ((1.0 - d_br * d_br) ** 1.4) * smoothstep(-0.072, -0.115, y)
-                    w[f"jig_breast{sfx}"] = wb * s_spine2 * s_scale
-                    s_spine2 *= (1.0 - wb)
+            s_scale = 1.0 - w_leg
+            if s_scale > 1e-4:
+                # Smooth clavicle/shoulder blend on outer upper chest/back (z=1.30..1.42, ax > 0.06)
+                sh_blend = smoothstep(0.065, 0.135, ax) * smoothstep(1.290, 1.345, z) * (1.0 - smoothstep(1.405, 1.435, z))
+                if sh_blend > 0.01:
+                    w[f"mixamorig:{pref}Shoulder"] = sh_blend * 0.72 * s_scale
+                    s_scale *= (1.0 - sh_blend * 0.72)
 
-            w["mixamorig:Hips"] = s_hips * s_scale
-            w["mixamorig:Spine"] = s_spine * s_scale
-            w["mixamorig:Spine1"] = s_spine1 * s_scale
-            w["mixamorig:Spine2"] = s_spine2 * s_scale
-            w["mixamorig:Neck"] = s_neck * s_scale
+                # Subtle breast secondary bone influence on forward breast mounds (cleanly split from Spine2!)
+                if y < -0.072 and 1.175 < z < 1.342 and 0.012 < ax < 0.144:
+                    d_br = math.hypot((ax - P.BREAST_X) / 0.068, (z - P.BREAST_Z) / 0.068)
+                    if d_br < 1.0:
+                        wb = 0.52 * ((1.0 - d_br * d_br) ** 1.4) * smoothstep(-0.072, -0.115, y)
+                        w[f"jig_breast{sfx}"] = wb * s_spine2 * s_scale
+                        s_spine2 *= (1.0 - wb)
+
+                w["mixamorig:Hips"] = s_hips * s_scale
+                w["mixamorig:Spine"] = s_spine * s_scale
+                w["mixamorig:Spine1"] = s_spine1 * s_scale
+                w["mixamorig:Spine2"] = s_spine2 * s_scale
+                w["mixamorig:Neck"] = s_neck * s_scale
 
         all_w[idx] = w
 
@@ -448,45 +454,165 @@ def _weight_body_mesh(body_obj, arm_obj):
     _bind_object(body_obj, arm_obj)
 
 
-def _transfer_weights_from_body(target_obj, body_obj, arm_obj, exclude_prefixes=()):
-    """Transfer smooth barycentric skin weights from nearest Body triangle onto Wardrobe/Lashes/Brows."""
+def _barycentric_on_tri(p, a, b, c):
+    """Exact clamped barycentric weights (w0, w1, w2) of point p projected onto triangle (a, b, c)."""
+    v0 = b - a
+    v1 = c - a
+    v2 = p - a
+    d00 = v0.dot(v0)
+    d01 = v0.dot(v1)
+    d11 = v1.dot(v1)
+    d20 = v2.dot(v0)
+    d21 = v2.dot(v1)
+    denom = d00 * d11 - d01 * d01
+    if abs(denom) < 1e-12:
+        return (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
+    v = (d11 * d20 - d01 * d21) / denom
+    w = (d00 * d21 - d01 * d20) / denom
+    u = 1.0 - v - w
+    u = max(0.0, u)
+    v = max(0.0, v)
+    w = max(0.0, w)
+    s = u + v + w
+    if s < 1e-10:
+        return (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
+    return (u / s, v / s, w / s)
+
+
+def _transfer_weights_from_body(target_obj, body_obj, arm_obj, exclude_prefixes=(), region=None):
+    """Transfer exact triangle-barycentric skin weights from Body onto Wardrobe/Lashes/Brows.
+
+    Supports region isolation so clothing stays 100% skin-locked during extreme animations:
+      - region='torso': excludes T-pose arm triangles (|x| >= 0.132, z > 1.24) so tops/straps never grab arm weights.
+      - region='lower_body': isolates left vs right leg/hip triangles (respecting optional 'cloth_side' vertex
+        attribute) and mirrors midline vertices symmetrically so briefs/shorts/pants never cross-bleed or tear!
+      - Respects optional 'hem_pair' int attribute so rolled inner hem lips inherit exact outer-hem weights.
+    """
     bme = body_obj.data
     bme.calc_loop_triangles()
     b_verts = [v.co.copy() for v in bme.vertices]
     b_tris = [tuple(t.vertices) for t in bme.loop_triangles]
-    bvh = BVHTree.FromPolygons(b_verts, b_tris, all_triangles=True)
 
-    # Read body vertex group weights into list of dicts
+    if region == "torso":
+        torso_tris = [
+            tri for tri in b_tris
+            if not (max(abs(b_verts[i].x) for i in tri) >= 0.132 and min(b_verts[i].z for i in tri) > 1.235)
+        ]
+        bvh_all = BVHTree.FromPolygons(b_verts, torso_tris, all_triangles=True)
+        tris_all = torso_tris
+    else:
+        bvh_all = BVHTree.FromPolygons(b_verts, b_tris, all_triangles=True)
+        tris_all = b_tris
+
+    bvh_left = bvh_right = None
+    tris_l, tris_r = [], []
+    if region == "lower_body":
+        for tri in b_tris:
+            if min(b_verts[i].z for i in tri) > 1.15:
+                continue
+            cx = (b_verts[tri[0]].x + b_verts[tri[1]].x + b_verts[tri[2]].x) / 3.0
+            if cx >= -0.001:
+                tris_l.append(tri)
+            if cx <= +0.001:
+                tris_r.append(tri)
+        bvh_left = BVHTree.FromPolygons(b_verts, tris_l, all_triangles=True)
+        bvh_right = BVHTree.FromPolygons(b_verts, tris_r, all_triangles=True)
+
     vg_names = [vg.name for vg in body_obj.vertex_groups]
-    body_w = []
-    for v in bme.vertices:
-        d = {}
-        for g in v.groups:
-            if g.weight > 1e-4:
-                d[vg_names[g.group]] = g.weight
-        body_w.append(d)
+    body_w = [
+        {vg_names[g.group]: g.weight for g in v.groups if g.weight > 1e-4}
+        for v in bme.vertices
+    ]
 
     tme = target_obj.data
-    out_w = []
-    for v in tme.vertices:
-        loc, nor, tri_idx, dist = bvh.find_nearest(v.co)
-        if tri_idx is not None:
-            i0, i1, i2 = b_tris[tri_idx]
-            d0 = 1.0 / ((v.co - b_verts[i0]).length + 1e-5)
-            d1 = 1.0 / ((v.co - b_verts[i1]).length + 1e-5)
-            d2 = 1.0 / ((v.co - b_verts[i2]).length + 1e-5)
-            ds = d0 + d1 + d2
-            comb = {}
-            for vi, fac in ((i0, d0 / ds), (i1, d1 / ds), (i2, d2 / ds)):
-                for bn, wv in body_w[vi].items():
-                    if exclude_prefixes and any(bn.startswith(p) for p in exclude_prefixes):
-                        # Reassign excluded facial weights cleanly to Head!
-                        comb["mixamorig:Head"] = comb.get("mixamorig:Head", 0.0) + wv * fac
-                    else:
-                        comb[bn] = comb.get(bn, 0.0) + wv * fac
-            out_w.append(comb)
+    tme.calc_loop_triangles()
+    n_v = len(tme.vertices)
+    out_attr = tme.attributes.get("cloth_outer")
+    if out_attr is not None:
+        out_vals = [1.0] * n_v
+        out_attr.data.foreach_get("value", out_vals)
+        outer_v = {i for i, val in enumerate(out_vals) if val > 0.5}
+    else:
+        outer_v = set(range(n_v))
+
+    # Pure outer-shell vertex normals (uncontaminated by folded inner hem lips)
+    t_nors = [Vector((0.0, 0.0, 0.0)) for _ in range(n_v)]
+    for t in tme.loop_triangles:
+        a, b, c = t.vertices
+        if a in outer_v and b in outer_v and c in outer_v:
+            fn = (tme.vertices[b].co - tme.vertices[a].co).cross(tme.vertices[c].co - tme.vertices[a].co)
+            t_nors[a] += fn
+            t_nors[b] += fn
+            t_nors[c] += fn
+    for i in range(n_v):
+        if t_nors[i].length > 1e-8:
+            t_nors[i].normalize()
         else:
-            out_w.append({"mixamorig:Spine2": 1.0})
+            t_nors[i] = tme.vertices[i].normal.copy().normalized()
+
+    def _sample_bvh(bvh_u, tris_u, pt, nor=None):
+        loc = None
+        tri_idx = None
+        if nor is not None and nor.length > 0.5:
+            rloc, rnor, rti, _ = bvh_u.ray_cast(pt + nor * 0.004, -nor, 0.032)
+            if rloc is not None and rnor.dot(nor) > 0.15:
+                loc, tri_idx = rloc, rti
+        if tri_idx is None:
+            loc, _, tri_idx, _ = bvh_u.find_nearest(pt)
+        if tri_idx is None:
+            return None
+        i0, i1, i2 = tris_u[tri_idx]
+        w0, w1, w2 = _barycentric_on_tri(loc, b_verts[i0], b_verts[i1], b_verts[i2])
+        comb = {}
+        for vi, fac in ((i0, w0), (i1, w1), (i2, w2)):
+            if fac <= 1e-6:
+                continue
+            for bn, wv in body_w[vi].items():
+                if exclude_prefixes and any(bn.startswith(p) for p in exclude_prefixes):
+                    comb["mixamorig:Head"] = comb.get("mixamorig:Head", 0.0) + wv * fac
+                else:
+                    comb[bn] = comb.get(bn, 0.0) + wv * fac
+        return comb
+
+    side_attr = tme.attributes.get("cloth_side")
+    side_vals = [0.0] * n_v
+    if side_attr is not None:
+        side_attr.data.foreach_get("value", side_vals)
+
+    hem_attr = tme.attributes.get("hem_pair")
+    hem_pairs = [-1] * n_v
+    if hem_attr is not None:
+        hem_attr.data.foreach_get("value", hem_pairs)
+
+    out_w = []
+    for idx, v in enumerate(tme.vertices):
+        nor_i = t_nors[idx] if region in ("torso", "lower_body") else None
+        if region == "lower_body":
+            sv = side_vals[idx]
+            if sv > 0.5:
+                comb = _sample_bvh(bvh_left, tris_l, v.co, nor_i)
+            elif sv < -0.5:
+                comb = _sample_bvh(bvh_right, tris_r, v.co, nor_i)
+            elif abs(v.co.x) <= 0.0025:
+                # Mirror-symmetric sampling right on the sagittal midline
+                cl = _sample_bvh(bvh_left, tris_l, v.co, nor_i) or {}
+                cr = _sample_bvh(bvh_right, tris_r, v.co, nor_i) or {}
+                comb = {}
+                for bn in set(cl.keys()) | set(cr.keys()):
+                    comb[bn] = 0.5 * cl.get(bn, 0.0) + 0.5 * cr.get(bn, 0.0)
+            elif v.co.x > 0.0:
+                comb = _sample_bvh(bvh_left, tris_l, v.co, nor_i)
+            else:
+                comb = _sample_bvh(bvh_right, tris_r, v.co, nor_i)
+        else:
+            comb = _sample_bvh(bvh_all, tris_all, v.co, nor_i)
+
+        out_w.append(comb if comb else {"mixamorig:Spine2": 1.0})
+
+    # Lock rolled inner hem lip vertices to their exact paired outer hem vertex weights!
+    for idx, pair_idx in enumerate(hem_pairs):
+        if 0 <= pair_idx < n_v:
+            out_w[idx] = dict(out_w[pair_idx])
 
     _assign_weights_dict(target_obj, out_w, max_bones=4)
     _bind_object(target_obj, arm_obj)
@@ -663,9 +789,9 @@ def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward, hair_wisps
         _weight_rigid_part(hair_wisps_obj, "mixamorig:Head", arm_obj)
     if facial_hair is not None:
         _skin_facial_hair_meshes(facial_hair["meshes"], body_obj, arm_obj)
-    # Toggleable Base Wardrobe inherits exact body skin weights -> 100% locked deformation!
-    _transfer_weights_from_body(ward["bralette"], body_obj, arm_obj)
-    _transfer_weights_from_body(ward["briefs"], body_obj, arm_obj)
+    # Toggleable Base Wardrobe inherits exact region-isolated barycentric body skin weights -> 100% locked deformation!
+    _transfer_weights_from_body(ward["bralette"], body_obj, arm_obj, region="torso")
+    _transfer_weights_from_body(ward["briefs"], body_obj, arm_obj, region="lower_body")
     n_parts = 11 + (1 if hair_wisps_obj is not None else 0) + (len(facial_hair["meshes"]) if facial_hair is not None else 0)
     print(f"[rig] Skinned all {n_parts} character meshes (strict <= 4 bones/vert normalized)!")
 
