@@ -2002,3 +2002,5 @@ the metres a second each gait covers (`walk_speed`, `run_speed`,
 (`hover`). A puppy takes about a minute to build, a snail about 12 seconds, all
 twenty aliens about three minutes (the shape, rig and clips once, then each
 pattern painted on). It needs numpy, scipy and scikit-image in Blender's Python.
+
+<!-- Push test from Antigravity on 2026-12-10: confirms this repo is writable from a project chat. Safe to remove. -->
