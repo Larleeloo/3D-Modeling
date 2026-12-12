@@ -1135,12 +1135,14 @@ def face(d, img, x0, y0, x1, y1, card, s):
             suit(d, st, px, py, 9 * s, colour)
 
 
-def back(img, x0, y0, x1, y1, s):
-    """The casino's red back over the box."""
+def back(img, x0, y0, x1, y1, s, whole=False):
+    """The casino's red back over the box (whole: its lattice to every corner; the felt's own cards keep the
+    lattice they have always had, missing from the bottom right in one direction)."""
     bw, bh = int(x1 - x0), int(y1 - y0)
     b = Image.new("RGB", (bw, bh), (150, 14, 30))
     bd = ImageDraw.Draw(b)
-    for k in range(-24, 24):
+    step = 8 * s
+    for k in (range(-bh // step - 1, (bw + bh) // step + 2) if whole else range(-24, 24)):
         bd.line([(k * 8 * s, 0), (k * 8 * s + bh, bh)], fill=(180, 40, 50), width=2 * s)
         bd.line([(k * 8 * s, 0), (k * 8 * s - bh, bh)], fill=(180, 40, 50), width=2 * s)
     bd.rounded_rectangle([0, 0, bw - 1, bh - 1], radius=5 * s, outline=GOLD, width=3 * s)
@@ -1160,20 +1162,33 @@ def button(d, cx, cy, r, s):
     centred(d, cx, cy, "D", font(int(r * 1.0)), (30, 26, 24))
 
 
-def deck():
-    """The whole deck (see DECK_RANKS): 13 x 5 cells of 128 x 180, drawn at twice the size and brought down."""
-    s = 2
+# The same deck large, for the game's own screen (Larsons-Multiplayer-Game's assets/casino/poker_cards_large.png:
+# a player's two cards and the five on the table drawn big over the felt): 256 x 360 a card, drawn at four
+# times the 128 x 180 card's size and brought down, clear round each card's rounded corners so nothing of its
+# cell shows past them.
+DECK_CELL_LARGE = (256, 360)
+
+
+def deck(large=False):
+    """The whole deck (see DECK_RANKS): 13 x 5 cells of 128 x 180, drawn at twice the size and brought down;
+    large: 256 x 360 cells drawn at four times the size, clear round each card (DECK_CELL_LARGE)."""
+    s = 4 if large else 2
     cw, chh = DECK_CELL
-    img = Image.new("RGB", (13 * cw * s, 5 * chh * s), (24, 70, 40))
+    if large:
+        # (clear, but the card's own ivory, so its edge stays ivory as it is brought down)
+        img = Image.new("RGBA", (13 * cw * s, 5 * chh * s), (252, 250, 244, 0))
+    else:
+        img = Image.new("RGB", (13 * cw * s, 5 * chh * s), (24, 70, 40))
     d = ImageDraw.Draw(img)
     for si, st in enumerate(DECK_SUITS):
         for ri, rank in enumerate(DECK_RANKS):
             x0, y0 = ri * cw * s, si * chh * s
             face(d, img, x0, y0, x0 + cw * s, y0 + chh * s, rank + st, s)
-    back(img, 0, 4 * chh * s, cw * s, 5 * chh * s, s)
+    back(img, 0, 4 * chh * s, cw * s, 5 * chh * s, s, whole=large)
     d = ImageDraw.Draw(img)
     button(d, cw * s * 1.5, 4.5 * chh * s, cw * s * 0.45, s)
-    return down(img, (13 * cw, 5 * chh))
+    size = DECK_CELL_LARGE if large else DECK_CELL
+    return down(img, (13 * size[0], 5 * size[1]))
 
 
 CHIPS = [("1", (240, 238, 232), (30, 60, 160)), ("5", (200, 24, 32), (250, 248, 240)),
@@ -1236,6 +1251,7 @@ def write_all(out_dir=OUT):
         "casino_cards.png": cards(),
         "casino_chips.png": chips(),
         "poker_cards.png": deck(),
+        "poker_cards_large.png": deck(large=True),
     }
     for k in range(len(SLOT_THEMES)):
         made[f"slot_art_{k}.png"] = slot_art(k)
