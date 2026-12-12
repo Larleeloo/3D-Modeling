@@ -39,7 +39,10 @@ arcade_room.py) and:
                     fog_density, clear
 
 Its USE_ markers are all of kind "casino": the tables, the slot machines, the big
-wheels, the bar and the cashier (their games come later). It has no SPAWN_ (players
+wheels, the bar and the cashier (the poker and roulette tables are played; the
+rest's games come later), and SEAT_<table>_<n> marks where a player sits at the
+poker and roulette tables. The roulette wheels' turning parts and their balls are
+the game's to turn and roll (poker_props.glb, casino_props.py). It has no SPAWN_ (players
 arrive in the arcade) and no more than 32 lamps (the most the game lights at once).
 """
 
@@ -555,7 +558,6 @@ class Casino:
                           ("felt_roulette", "felt_roulette.jpg"), ("felt_craps", "felt_craps.jpg"),
                           ("felt_wheel", "felt_wheel.jpg")):
             self.m[name] = material("casino_" + name, tex=tex, rough=0.95)
-        self.m["roulette"] = material("casino_roulette_wheel", tex="roulette_wheel.png", rough=0.3)
         self.m["big_six"] = material("casino_big_six", color=(0.05, 0.05, 0.05), tex="big_six_wheel.png",
                                      rough=0.3, emit_tex=True, strength=0.35)
         self.m["cards"] = material("casino_cards", tex="casino_cards.png", rough=0.4)
@@ -1171,32 +1173,31 @@ class Casino:
         mid = (lay0 + lay1) / 2
         flat(b, fr, [(lay0, -lh / 2), (lay1, -lh / 2), (lay1, lh / 2), (lay0, lh / 2)], 0.768, m["felt_roulette"],
              uvf=lambda x, z: (0.5 + (x - mid) / (lw * 1.04), 0.5 - z / (lh * 1.04)))
-        # the wheel: a mahogany bowl, its ball track, the numbered wheel and its gilt turret, the ball
+        # the wheel's mahogany bowl: its rim, the ball's track inside it, the slope down past eight gold diamonds
+        # and a gilt lip to the turning part - which the game turns (poker_props.glb's roulette_rotor, 0.835 m
+        # up), rolling the ball round the track and down into a pocket as the host spins (its casino/Spin rests
+        # the ball on these heights)
         wf = fr.sub(wx, 0.0)
-        lathe(b, wf, [(0.5, 0.765), (0.5, 0.86), (0.48, 0.885), (0.45, 0.88), (0.42, 0.85)], m["wood"], seg=40)
-        lathe(b, wf, [(0.42, 0.85), (0.405, 0.835)], m["gold"], seg=40)
-        disc(b, wf, 0.405, 0.835, m["roulette"], seg=48, uvf=lambda x, z: (0.5 + x / 0.81, 0.5 - z / 0.81))
-        lathe(b, wf, [(0.07, 0.835), (0.055, 0.86), (0.025, 0.885), (0.014, 0.94), (0.03, 0.955), (0.0, 0.975)],
-              m["gold"], seg=16)
-        for k in range(4):
-            a = math.pi / 4 + k * math.pi / 2
-            tube(b, wf.p(0, 0.93, 0), wf.p(0.1 * math.cos(a), 0.93, 0.1 * math.sin(a)), 0.006, m["gold"], seg=6)
-            b.sphere(tuple(wf.p(0.11 * math.cos(a), 0.93, 0.11 * math.sin(a))), 0.014, m["gold"], seg=8, rings=4)
-        b.sphere(tuple(wf.p(0.44 * math.cos(1.1), 0.868, 0.44 * math.sin(1.1))), 0.011, m["white"], seg=8, rings=5)
-        # wagers on the numbers
-        for i, (lx, lz) in enumerate(((0.2, 0.1), (0.45, -0.2), (-0.1, 0.25), (0.7, 0.05), (-0.3, -0.15), (0.9, 0.3),
-                                      (0.05, -0.38), (1.15, -0.05))):
-            p = fr.p(lx, 0.768, lz)
-            self.chip_stack(p.x, p.y, p.z, 1 + i % 4, (i * 2 + n) % 6)
-        # the stools along the players' side
-        for i in range(5):
-            lx = 1.3 - 0.55 * i
-            if abs(lx - wx) < 0.4:
-                continue
-            self.stool(fr.sub(lx, W / 2 + 0.42, 180), seat=0.72)
+        lathe(b, wf, [(0.5, 0.765), (0.5, 0.875), (0.494, 0.886), (0.482, 0.888), (0.476, 0.882), (0.476, 0.867),
+                      (0.455, 0.866), (0.42, 0.846)], m["wood"], seg=48)
+        lathe(b, wf, [(0.42, 0.846), (0.408, 0.838), (0.406, 0.8)], m["gold"], seg=48)
+        disc(b, wf, 0.41, 0.79, m["lacquer"], seg=24)
+        for k in range(8):
+            a = (k + 0.5) * math.pi / 4
+            # (standing along the slope, then across it, by turns)
+            turn = 90.0 - math.degrees(a) + (90.0 if k % 2 else 0.0)
+            df = wf.sub(0.4375 * math.cos(a), 0.4375 * math.sin(a), turn, 0.856)
+            obox(b, df, (-0.0045, 0.0, -0.011), (0.0045, 0.006, 0.011), m["gold"])
+        # the stools along the players' side, each at its colour of chips (the game's), as high as the poker
+        # tables' chairs: the game's sitting clip has its hands on the rail
+        for i, lx in enumerate((1.35, 0.8, 0.25, -0.3, -0.85)):
+            seat = fr.sub(lx, W / 2 + 0.45, 180)
+            self.stool(seat, seat=0.52)
+            self.seat_mark(f"roulette_{n}", i, seat)
         self.col_box(f"roulette_{n}", fr, (-L / 2, 0, -W / 2), (L / 2, 0.98, W / 2 + 0.62))
-        p = fr.p(0, 0, 0.2)
-        self.use(f"roulette_{n}", f"Roulette table {n}", p.x, p.z, 2.4, 0.0)
+        p = fr.p(0, 0, 0)
+        # (facing: the way a player on a stool faces - the table's own front turned round, as at the poker tables)
+        self.use(f"roulette_{n}", f"Roulette table {n}", p.x, p.z, 2.6, (fr.yaw + 180.0) % 360.0)
         q = fr.p(0.2, 0, 0)
         self.pendant(f"roulette_{n}", q.x, q.z, fr.yaw, 2.4, watts=70, rng=5.0)
 

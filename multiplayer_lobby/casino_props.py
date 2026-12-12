@@ -12,8 +12,19 @@ seat), as the host deals the hand.
     up into a stack, as casino_room.py's stacks are made);
   * dealer_button: the button, standing on the origin.
 
+And for the roulette tables, where the game turns the wheel and rolls the ball as the host spins:
+
+  * roulette_rotor: the wheel's turning part round the origin (its numbered top at y 0: the table's
+    bowl holds it 0.835 m up), the 0's pocket toward +x and the numbers going round clockwise seen
+    from above (casino_art.roulette_wheel, as the game's casino/Spin has them): its rim, the numbers'
+    ring, the pockets a little lower with gold frets between them, the cone rising to the gilt turret;
+  * roulette_ball: the ivory ball, its middle on the origin;
+  * roulette_dolly: the brass marker the dealer sets on the winning number, standing on the origin;
+  * wheel_chip_<k>, k 0 to 7 (casino_art.WHEEL_CHIPS): one of roulette's chips, a colour for each
+    stool, standing on the origin as chip_<k> does.
+
 Their pictures: casino_art.py's poker_cards.png (also the game's own assets/casino/poker_cards.png,
-for the cards on the screen) and casino_chips.png.
+for the cards on the screen), casino_chips.png, roulette_wheel.png and roulette_chips.png.
 
     /opt/bpy52/bin/python casino_props.py [out dir]      (default: export/)
 """
@@ -102,10 +113,115 @@ def dealer_button(mat_top, mat_edge, coll):
     return b.finish("dealer_button", coll)
 
 
+# the roulette wheel's turning part (metres): its radius, the numbers' ring and the pockets inside it (as
+# casino_art.roulette_wheel paints them: the pockets 0.64 to 0.8 of the radius, the numbers to 0.94), how
+# high each stands over the part's origin (the game's casino/Spin.rest rests the ball on them)
+ROTOR_R = 0.405
+ROTOR_RIM, ROTOR_NUMBERS, ROTOR_POCKETS = 0.003, 0.002, -0.002
+BALL_R = 0.011
+
+
+def ring(b, mat, r0, y0, r1, y1, seg=76, facing="up"):
+    """A ring of faces from radius r0 at height y0 to r1 at y1 round the origin, facing up, or (an upright
+    one) in toward the middle or out from it; its picture laid on it from above (roulette_wheel.png across
+    the turning part's whole diameter)."""
+    for k in range(seg):
+        a, c = 2 * math.pi * k / seg, 2 * math.pi * (k + 1) / seg
+        pts = [(r0 * math.cos(a), y0, r0 * math.sin(a)), (r0 * math.cos(c), y0, r0 * math.sin(c)),
+               (r1 * math.cos(c), y1, r1 * math.sin(c)), (r1 * math.cos(a), y1, r1 * math.sin(a))]
+        uvs = [(0.5 + p[0] / (2 * ROTOR_R), 0.5 - p[2] / (2 * ROTOR_R)) for p in pts]
+        am = (a + c) / 2
+        n = {"up": (0, 1, 0), "in": (-math.cos(am), 0, -math.sin(am)), "out": (math.cos(am), 0, math.sin(am))}[facing]
+        b.face(pts, mat, uvs, n)
+
+
+def roulette_rotor(pic, gold, wood, coll):
+    """The wheel's turning part: casino_art.roulette_wheel on its top, the pockets set down between gold frets,
+    the cone up to a gilt turret with its four spokes."""
+    b = Builder()
+    R = ROTOR_R
+    seg = 76                    # (two faces to a pocket)
+    rim_in, num_in, pocket_in = R * 0.94, R * 0.8, R * 0.64
+    ring(b, pic, rim_in, ROTOR_RIM, R, ROTOR_RIM, seg)
+    ring(b, pic, num_in, ROTOR_NUMBERS, rim_in, ROTOR_NUMBERS, seg)
+    ring(b, pic, rim_in, ROTOR_NUMBERS, rim_in, ROTOR_RIM, seg, "in")
+    ring(b, pic, pocket_in, ROTOR_POCKETS, num_in, ROTOR_POCKETS, seg)
+    ring(b, pic, num_in, ROTOR_POCKETS, num_in, ROTOR_NUMBERS, seg, "in")
+    # the cone: from the pockets' inner wall up to the turret's foot
+    ring(b, pic, pocket_in, ROTOR_POCKETS, pocket_in, 0.006, seg, "out")
+    cone = [(pocket_in, 0.006), (R * 0.45, 0.014), (R * 0.3, 0.022), (0.07, 0.03)]
+    for (ra, ya), (rb, yb) in zip(cone, cone[1:]):
+        ring(b, pic, ra, ya, rb, yb, seg)
+    # its edge, down into the bowl
+    for k in range(seg):
+        a, c = 2 * math.pi * k / seg, 2 * math.pi * (k + 1) / seg
+        b.face([(R * math.cos(a), -0.03, R * math.sin(a)), (R * math.cos(c), -0.03, R * math.sin(c)),
+                (R * math.cos(c), ROTOR_RIM, R * math.sin(c)), (R * math.cos(a), ROTOR_RIM, R * math.sin(a))],
+               wood, None, (math.cos((a + c) / 2), 0, math.sin((a + c) / 2)))
+    # the frets: gold between the pockets (as the picture's gold lines are)
+    for i in range(38):
+        a = (i - 0.5) * 2 * math.pi / 38
+        ca, sa = math.cos(a), math.sin(a)
+        tx, tz = -sa * 0.0016, ca * 0.0016
+        r0, r1, y0, y1 = pocket_in, num_in, ROTOR_POCKETS, 0.007
+        pts = [(r0 * ca, y0, r0 * sa), (r1 * ca, y0, r1 * sa), (r1 * ca, y1 - 0.003, r1 * sa), (r0 * ca, y1, r0 * sa)]
+        for side in (1, -1):
+            q = [(x + tx * side, y, z + tz * side) for x, y, z in pts]
+            if side < 0:
+                q.reverse()
+            b.face(q, gold, None, (tx * side, 0, tz * side))
+        top = [(r0 * ca - tx, y1, r0 * sa - tz), (r0 * ca + tx, y1, r0 * sa + tz),
+               (r1 * ca + tx, y1 - 0.003, r1 * sa + tz), (r1 * ca - tx, y1 - 0.003, r1 * sa - tz)]
+        b.face(top, gold, None, (0, 1, 0))
+    # the turret and its spokes
+    turret = [(0.07, 0.03), (0.055, 0.048), (0.025, 0.066), (0.014, 0.11), (0.03, 0.125), (0.0, 0.145)]
+    for (ra, ya), (rb, yb) in zip(turret, turret[1:]):
+        for k in range(20):
+            a, c = 2 * math.pi * k / 20, 2 * math.pi * (k + 1) / 20
+            pts = [(ra * math.cos(a), ya, ra * math.sin(a)), (ra * math.cos(c), ya, ra * math.sin(c)),
+                   (rb * math.cos(c), yb, rb * math.sin(c))]
+            if rb > 1e-6:
+                pts.append((rb * math.cos(a), yb, rb * math.sin(a)))
+            nr, ny = yb - ya, -(rb - ra)
+            am = (a + c) / 2
+            b.face(pts, gold, None, (nr * math.cos(am), ny, nr * math.sin(am)))
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        b.cylinder((0, 0.1, 0), (math.cos(a), 0, math.sin(a)), 0.006, 0.1, gold, seg=6)
+        b.sphere((0.11 * math.cos(a), 0.1, 0.11 * math.sin(a)), 0.014, gold, seg=8, rings=4)
+    return b.finish("roulette_rotor", coll, smooth_angle=40)
+
+
+def roulette_ball(ivory, coll):
+    b = Builder()
+    b.sphere((0, 0, 0), BALL_R, ivory, seg=12, rings=8)
+    return b.finish("roulette_ball", coll, smooth_angle=80)
+
+
+def roulette_dolly(brass, coll):
+    """The dolly: a brass pawn on a round foot, set on the winning number."""
+    b = Builder()
+    prof = [(0.017, 0.0), (0.017, 0.004), (0.012, 0.007), (0.006, 0.012), (0.0045, 0.026), (0.0075, 0.03),
+            (0.0, 0.031)]
+    for (ra, ya), (rb, yb) in zip(prof, prof[1:]):
+        for k in range(16):
+            a, c = 2 * math.pi * k / 16, 2 * math.pi * (k + 1) / 16
+            pts = [(ra * math.cos(a), ya, ra * math.sin(a)), (ra * math.cos(c), ya, ra * math.sin(c)),
+                   (rb * math.cos(c), yb, rb * math.sin(c))]
+            if rb > 1e-6:
+                pts.append((rb * math.cos(a), yb, rb * math.sin(a)))
+            nr, ny = yb - ya, -(rb - ra)
+            am = (a + c) / 2
+            b.face(pts, brass, None, (nr * math.cos(am), ny, nr * math.sin(am)))
+    b.sphere((0, 0.037, 0), 0.0085, brass, seg=12, rings=6)
+    return b.finish("roulette_dolly", coll, smooth_angle=50)
+
+
 def main(out_dir):
     t0 = time.time()
     os.makedirs(out_dir, exist_ok=True)
-    for name, img in (("poker_cards.png", CA.deck()), ("casino_chips.png", CA.chips())):
+    for name, img in (("poker_cards.png", CA.deck()), ("casino_chips.png", CA.chips()),
+                      ("roulette_wheel.png", CA.roulette_wheel()), ("roulette_chips.png", CA.roulette_chips())):
         log("texture", CA.save(img, name, AR.TEX))
     AR.fresh()
     coll = collection("props")
@@ -121,7 +237,21 @@ def main(out_dir):
     for k in range(len(CA.CHIPS)):
         chip(f"chip_{k}", chips, k, coll)
     dealer_button(cards, ivory, coll)
-    log(f"{n} cards, their back, {len(CA.CHIPS)} chips and the button ({time.time() - t0:.0f} s)")
+    # roulette's: the wheel's turning part, the ball, the dolly, each stool's chips
+    pic = material("roulette_wheel", tex="roulette_wheel.png", rough=0.3)
+    gold = material("roulette_gold", color=(0.83, 0.6, 0.22), rough=0.3, metal=0.5, emit=(0.95, 0.68, 0.28),
+                    strength=0.12)
+    wood = material("roulette_mahogany", color=(0.3, 0.1, 0.045), rough=0.38)
+    ball = material("roulette_ivory", color=(0.95, 0.93, 0.88), rough=0.12)
+    brass = material("roulette_brass", color=(0.78, 0.6, 0.3), rough=0.25, metal=0.6)
+    wheel_chips = material("roulette_chips", tex="roulette_chips.png", rough=0.35)
+    roulette_rotor(pic, gold, wood, coll)
+    roulette_ball(ball, coll)
+    roulette_dolly(brass, coll)
+    for k in range(len(CA.WHEEL_CHIPS)):
+        chip(f"wheel_chip_{k}", wheel_chips, k, coll)
+    log(f"{n} cards, their back, {len(CA.CHIPS)} chips and the button; roulette's wheel, ball, dolly and "
+        f"{len(CA.WHEEL_CHIPS)} chips ({time.time() - t0:.0f} s)")
     AR.save_blend(os.path.join(out_dir, "poker_props.blend"))
     AR.export(os.path.join(out_dir, "poker_props.glb"), lights=False)
 

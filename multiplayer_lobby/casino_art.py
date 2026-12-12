@@ -4,7 +4,9 @@ carpets, damask walls, mahogany, marble, the coffered ceiling and the dome's
 painted sky; the tables' felts with their layouts printed on (Texas hold'em,
 blackjack, craps, roulette and the big wheel's), the roulette wheel's numbers,
 the big wheel's face, the slot machines' toppers, reels and glass, playing
-cards and chips, velvet, and the paintings in their gilt frames.
+cards and chips, velvet, and the paintings in their gilt frames; and for the
+game's own screen at the roulette tables, the wheel's bowl, the layout to bet
+on and each stool's chips.
 
     python casino_art.py [out_dir]      # writes every texture (casino_room.py runs it)
 
@@ -1433,6 +1435,110 @@ def chips(w=1024, h=256):
     return down(img, (w, h))
 
 
+# ------------------------------------------------------------------ roulette close up (the game's own screen)
+
+# The layout's part of felt_roulette's picture (pixels of its 2048 x 1024: left, top, right, bottom), the part
+# the game shows large to bet on (its casino/Wheel works out the spots in the felt's own fractions)
+LAYOUT_CROP = (57, 66, 1911, 884)
+
+# The colours of roulette's own chips, a colour for each stool ("wheel checks": worth what their player bets)
+WHEEL_CHIPS = [(230, 60, 140), (60, 160, 235), (245, 140, 40), (150, 90, 220), (240, 210, 60), (40, 190, 170),
+               (235, 235, 235), (150, 95, 60)]
+
+
+def roulette_layout():
+    """Roulette's layout as the game shows it large to bet on (its assets/casino/roulette_layout.png): cut from
+    the felt on the table (felt_roulette, LAYOUT_CROP), so the two are one and the same."""
+    return felt_roulette().crop(LAYOUT_CROP)
+
+
+def roulette_chips(w=1024, h=256):
+    """Roulette's chips, one colour for each stool (WHEEL_CHIPS), as casino_chips.png lays chips out: the top of
+    each in a cell of the first row (128 across), the edge's stripes under it. No value on them: a gold ring and
+    the casino's diamond in the middle, cream inlays round the rim."""
+    s = 2
+    img = Image.new("RGB", (w * s, h * s), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cs = 128 * s
+    cream = (246, 238, 220)
+    for i, body in enumerate(WHEEL_CHIPS):
+        x0 = i * cs
+        cx, cy, r = x0 + cs / 2, cs / 2, cs / 2 - 2
+        shade = tuple(int(v * 0.72) for v in body)
+        inlay = (60, 54, 50) if sum(body) > 600 else cream
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=body)
+        for k in range(4):
+            a0 = k * 90 + 45 - 11
+            d.pieslice([cx - r, cy - r, cx + r, cy + r], a0, a0 + 22, fill=inlay)
+        d.ellipse([cx - r * 0.8, cy - r * 0.8, cx + r * 0.8, cy + r * 0.8], fill=shade)
+        d.ellipse([cx - r * 0.74, cy - r * 0.74, cx + r * 0.74, cy + r * 0.74], fill=body)
+        d.ellipse([cx - r * 0.56, cy - r * 0.56, cx + r * 0.56, cy + r * 0.56], outline=GOLD, width=5)
+        dl, dw = r * 0.3, r * 0.2
+        d.polygon([(cx, cy - dl), (cx + dw, cy), (cx, cy + dl), (cx - dw, cy)], fill=GOLD, outline=GOLD_DARK)
+        # the edge: the body's colour, the inlays as stripes
+        y0 = cs
+        d.rectangle([x0, y0, x0 + cs, y0 + cs], fill=body)
+        for k in range(4):
+            sx = x0 + (k + 0.5) * cs / 4
+            d.rectangle([sx - cs / 22, y0, sx + cs / 22, y0 + cs], fill=inlay)
+    return down(img, (w, h))
+
+
+def roulette_bowl(n=1024):
+    """The wheel's bowl round its turning part, seen from above, the half metre of its radius out to the
+    picture's edge (clear inside it, where roulette_wheel.png turns, and outside it): the gilt lip over the
+    turning part (0.405 to 0.42 m), the slope with its eight gold diamonds that knock the ball about (to 0.455),
+    the ball's track (to 0.476), the polished rim - as casino_room.py turns the bowl itself."""
+    s = 2
+    N = n * s
+    c = (N - 1) / 2
+    yy, xx = np.mgrid[0:N, 0:N]
+    rho = np.hypot(xx - c, yy - c) / (N / 2) * 0.5             # metres from the wheel's middle
+    ang = np.arctan2(yy - c, xx - c)
+    grain = noise2(N, N, 6, 90, 57, octaves=3)
+    # polished mahogany going round the bowl (its grain along the round), darker toward the inside
+    wood = mix((70, 24, 12), (150, 66, 30), 0.35 + 0.5 * grain)
+    out = np.zeros((N, N, 3))
+    alpha = np.zeros((N, N))
+    rim = rho >= 0.476
+    track = (rho >= 0.455) & (rho < 0.476)
+    slope = (rho >= 0.42) & (rho < 0.455)
+    lip = (rho >= 0.405) & (rho < 0.42)
+    # the rim: wood lit along its round top, a gold line at its outer edge
+    lit = 1.0 - np.abs(rho - 0.488) / 0.012
+    out[rim] = (wood * (0.85 + 0.35 * np.clip(lit, 0, 1))[..., None])[rim]
+    gold_line = (rho >= 0.494) & (rho < 0.4985)
+    out[gold_line] = np.array(GOLD, float)
+    # the track: darker, polished smooth (a soft sheen down the middle of it), its wall a dark ring
+    sheen = np.clip(1.0 - np.abs(rho - 0.465) / 0.01, 0, 1)
+    tr = mix((52, 18, 8), (120, 56, 28), 0.3 + 0.4 * grain) * (0.8 + 0.45 * sheen)[..., None]
+    out[track] = tr[track]
+    wall = (rho >= 0.472) & (rho < 0.477)
+    out[wall] = (wood * 0.45)[wall]
+    # the slope: wood, shaded down toward the turning part
+    k = np.clip((rho - 0.42) / 0.035, 0, 1)
+    out[slope] = (wood * (0.62 + 0.3 * k)[..., None])[slope]
+    # the gilt lip
+    g = np.clip((rho - 0.405) / 0.015, 0, 1)
+    out[lip] = mix(GOLD_DARK, GOLD_LIGHT, 0.25 + 0.6 * np.sin(np.pi * g))[lip]
+    alpha[(rho >= 0.405) & (rho <= 0.5)] = 255
+    img = Image.fromarray(np.dstack([np.clip(out, 0, 255), alpha]).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(img)
+    # the eight diamonds on the slope, standing one way and the next across
+    px = N / 2 / 0.5
+    for i in range(8):
+        a = (i + 0.5) * math.pi / 4
+        x, y = c + 0.4375 * px * math.cos(a), c + 0.4375 * px * math.sin(a)
+        ca, sa = math.cos(a), math.sin(a)
+        if i % 2:
+            ca, sa = -sa, ca
+        dl, dw = 0.011 * px, 0.0045 * px
+        pts = [(x + ca * dl, y + sa * dl), (x - sa * dw, y + ca * dw), (x - ca * dl, y - sa * dl), (x + sa * dw, y - ca * dw)]
+        d.polygon(pts, fill=GOLD, outline=GOLD_DARK)
+        d.line([pts[0], pts[2]], fill=GOLD_LIGHT, width=3)
+    return down(img, (n, n))
+
+
 # ------------------------------------------------------------------ all of them
 
 def write_all(out_dir=OUT):
@@ -1458,6 +1564,9 @@ def write_all(out_dir=OUT):
         "felt_craps.jpg": felt_craps(),
         "felt_wheel.jpg": felt_wheel(),
         "roulette_wheel.png": roulette_wheel(),
+        "roulette_bowl.png": roulette_bowl(),
+        "roulette_layout.png": roulette_layout(),
+        "roulette_chips.png": roulette_chips(),
         "big_six_wheel.png": big_six(),
         "casino_cards.png": cards(),
         "casino_chips.png": chips(),

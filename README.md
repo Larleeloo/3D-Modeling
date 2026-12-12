@@ -1838,8 +1838,8 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 | `arcade_art.py` | the arcade's textures in `textures/` (`arcade_room.py` runs it) |
 | `arcade_theme_art.py` | the prize counter's rooms' textures in `textures/` (`arcade_room.py` runs it) |
 | `casino_room.py` | `casino_room.glb` / `.blend`: the casino, its tables, slot machines, wheels, cage, bar and stage |
-| `casino_art.py` | the casino's textures in `textures/` (`casino_room.py` runs it): the felts, the wheels, the slot machines' art, carpet, marble, damask, wood, the dome's sky, the paintings, and the deck of cards (`poker_cards.png`, 128 x 180 a card, for the felt's cards; and `poker_cards_large.png`, 256 x 360 a card, clear round the corners, for the game's poker screen, where a player's two cards and the board are drawn large). The cards are laid out as real ones are, so they read either way up: the rank and suit in the top-left corner and again upside down in the bottom-right, the pips where a real deck has them with the lower half's upside down, and the jacks, queens and kings double-headed (one half drawn, then turned round); the casino's loose cards (`casino_cards.png`) use the same faces |
-| `casino_props.py` | `poker_props.glb` / `.blend`: what the game deals on the poker tables - the 52 cards and their back, the six chips (1 to 1K) and the dealer's button, each an object of its own |
+| `casino_art.py` | the casino's textures in `textures/` (`casino_room.py` runs it): the felts, the wheels, the slot machines' art, carpet, marble, damask, wood, the dome's sky, the paintings, and the deck of cards (`poker_cards.png`, 128 x 180 a card, for the felt's cards; and `poker_cards_large.png`, 256 x 360 a card, clear round the corners, for the game's poker screen, where a player's two cards and the board are drawn large). The cards are laid out as real ones are, so they read either way up: the rank and suit in the top-left corner and again upside down in the bottom-right, the pips where a real deck has them with the lower half's upside down, and the jacks, queens and kings double-headed (one half drawn, then turned round); the casino's loose cards (`casino_cards.png`) use the same faces. For roulette: the layout the game shows large to bet on (`roulette_layout.png`, cut from the table's own felt), each stool's chips (`roulette_chips.png`, eight colours) and the wheel's bowl seen from above (`roulette_bowl.png`), round the turning part's picture (`roulette_wheel.png`), for the big wheel the game shows while the ball spins |
+| `casino_props.py` | `poker_props.glb` / `.blend`: what the game deals on the poker tables - the 52 cards and their back, the six chips (1 to 1K) and the dealer's button - and spins at the roulette tables - the wheel's turning part (`roulette_rotor`: the numbered wheel, its pockets between gold frets, the turret), the ball, the dolly set on the winning number and a chip in each stool's colour (`wheel_chip_0` to `_7`) - each an object of its own |
 | `lobby_pets.py` | the pets, in `export/pets/`: `pet_<kind>_<n>.glb` / `.blend`, one a breed, colour or pattern (55 in all) - the shapes, coats, rig and clips every pet is made with |
 | `pets_species.py` | each pet's breeds and colours (in the game's order: the n-th is `pet_<kind>_<n>`) and what makes each one itself |
 | `pets_quadruped.py` | the four-legged body plan: the puppies, the kittens, the tiger and the stegosaurs |
@@ -1982,16 +1982,19 @@ between velvet ropes to the marble plaza under the dome. To either side, the
 slot machines, four banks of eight (five themes of art, lit toppers, stools);
 on the left two craps tables and the lounge bar along the wall (its back bar of
 bottles under a gilt mirror); on the right two roulette tables (their wheels at
-the players' left, the layout reading the right way round from the stools) and
+the players' left, the layout reading the right way round from the five stools) and
 a grand piano with its lid up on a little stage with velvet drapes; in the back
 corners the poker room's three Texas hold'em tables and four blackjack tables;
 on the back wall the cashier's cage between the two big wheels (the Big Six).
 The tables have their felts (`felt_poker.jpg`, `felt_blackjack.jpg`,
 `felt_craps.jpg`, `felt_roulette.jpg`, `felt_wheel.jpg`), chips, cards and dice
-laid out - except the poker tables, which keep only the dealer's tray of chips:
-the game deals their cards and stacks their bets itself, with
-`casino_props.py`'s `poker_props.glb` (its cards and the board's places printed
-on `felt_poker.jpg` match). The other games come later, in the game.
+laid out - except the poker tables, which keep only the dealer's tray of chips,
+and the roulette tables, which keep none: the game deals their cards, stacks
+their bets, turns the roulette wheels and rolls their balls itself, with
+`casino_props.py`'s `poker_props.glb`
+(its cards and the board's places printed on `felt_poker.jpg` match; the
+roulette bowl's track and pockets are the heights the game rests the ball on).
+The other games come later, in the game.
 
 It marks what the game needs as the arcade does (`COL_*`, `USE_*`, lamps: 27,
 under the game's 32), and:
@@ -2002,6 +2005,8 @@ under the game's 32), and:
 * `SEAT_poker_<n>_<k>`, each poker armchair (k 0 to 8, in order round the
   table from the dealer's place): on the floor at the chair's middle, with its `usable`
   (`poker_<n>`), `index` and `yaw` (the way a player sitting there faces);
+  `SEAT_roulette_<n>_<k>` the same for each roulette stool (k 0 to 4, along
+  the players' side);
 * `PORTAL_arcade`, the middle of the entrance's sill: its `yaw` (180: its front
   faces into the hall), `width` and `height` (the arcade's doorway's), and `to`
   (`arcade`) - the other side of the arcade's `PORTAL_casino`;
