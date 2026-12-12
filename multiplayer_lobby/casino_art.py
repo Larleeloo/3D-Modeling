@@ -1040,7 +1040,7 @@ def suit(d, kind, cx, cy, r, fill):
 
 def cards(w=1024, h=512):
     """Playing cards, eight to a row in two rows (each a 128 x 256 cell, the card in its top 180):
-    faces, and the casino's red back last."""
+    faces (drawn as the deck's are: face()), and the casino's red back last."""
     s = 2
     img = Image.new("RGB", (w * s, h * s), (240, 236, 226))
     d = ImageDraw.Draw(img)
@@ -1063,29 +1063,7 @@ def cards(w=1024, h=512):
             img.paste(back.crop((10, 10, bw - 10, bh - 10)), (x0 + 10, y0 + 10), inner)
             d.rounded_rectangle([x0 + 10, y0 + 10, x1 - 10, y1 - 10], radius=10, outline=GOLD, width=6)
             continue
-        rank, st = card[:-1], card[-1]
-        colour = SUITS[st]
-        d.rounded_rectangle([x0 + 2, y0 + 2, x1 - 2, y1 - 2], radius=14, fill=(252, 250, 244), outline=(180, 176, 170),
-                            width=2)
-        f = font(44)
-        d.text((x0 + 12, y0 + 6), rank, font=f, fill=colour)
-        suit(d, st, x0 + 28, y0 + 72, 14, colour)
-        if rank in ("K", "Q", "J"):
-            d.rectangle([x0 + 40, y0 + 70, x1 - 40, y1 - 50], outline=colour, width=4)
-            d.rectangle([x0 + 46, y0 + 76, x1 - 46, y1 - 56], fill=(250, 226, 160))
-            centred(d, (x0 + x1) / 2, (y0 + y1) / 2 - 18, rank, font(84), colour)
-            suit(d, st, (x0 + x1) / 2, (y0 + y1) / 2 + 52, 20, colour)
-        elif rank == "A":
-            suit(d, st, (x0 + x1) / 2, (y0 + y1) / 2 + 10, 48, colour)
-        else:
-            n = int(rank)
-            cols = 2 if n > 3 else 1
-            rows = math.ceil(n / cols)
-            for k in range(n):
-                c, r = (k % cols, k // cols) if cols == 2 else (0, k)
-                px = (x0 + x1) / 2 + (c - (cols - 1) / 2) * 48
-                py = y0 + 90 + (r + 0.5) * (y1 - y0 - 130) / rows
-                suit(d, st, px, py, 15, colour)
+        face(d, img, x0, y0, x1, y1, card, s)
     return down(img, (w, h))
 
 
@@ -1097,42 +1075,275 @@ DECK_SUITS = ["S", "H", "D", "C"]
 DECK_CELL = (128, 180)
 
 
+# A card's face is laid out as a real card's is, so it reads the same either way up: the rank and suit in
+# the top left corner and again, turned round, in the bottom right; the pips in their usual places, those in the
+# lower half upside down; and the jack, queen and king double-headed - the top half of the court drawn again,
+# turned round, below the line across its middle. All in units of the 128 x 180 card.
+INDEX_X, INDEX_TOP, INDEX_SIZE, INDEX_PIP = 13, 5, 25, 11
+PIP_SIZE, PIP_TOP, PIP_BOTTOM, PIP_SIDE = 22, 32, 148, 25
+ACE_SIZE = 62
+COURT_X0, COURT_Y0, COURT_W = 25, 24, 78          # the court's frame: its left, its top, its width (to the middle)
+COURT_RED, COURT_BLUE, COURT_GOLD = (196, 30, 42), (36, 66, 152), (236, 184, 56)
+COURT_BLACK, COURT_SKIN, COURT_CREAM = (28, 26, 30), (250, 224, 198), (251, 246, 230)
+COURT_SILVER = (206, 210, 218)
+# each suit's courts in their colours: the robe, its trim
+COURT_ROBES = {"H": (COURT_RED, COURT_GOLD), "D": (COURT_GOLD, COURT_RED), "S": (COURT_BLUE, COURT_GOLD),
+               "C": (COURT_BLACK, COURT_RED)}
+COURT_VEILS = {"H": COURT_BLUE, "D": COURT_BLUE, "S": COURT_RED, "C": COURT_GOLD}
+COURT_HAIR = {"K": {"S": (232, 232, 226), "H": (226, 168, 52), "D": (124, 76, 40), "C": (46, 36, 32)},
+              "Q": {"S": (58, 40, 30), "H": (226, 168, 52), "D": (150, 64, 34), "C": (40, 32, 30)},
+              "J": {"S": (226, 168, 52), "H": (124, 76, 40), "D": (232, 196, 110), "C": (150, 64, 34)}}
+# where the pips go: (column -1, 0, 1; how far down the pips' field, 0 to 1). Those past the middle are upside down.
+PIPS = {
+    2: [(0, 0), (0, 1)],
+    3: [(0, 0), (0, 0.5), (0, 1)],
+    4: [(-1, 0), (1, 0), (-1, 1), (1, 1)],
+    5: [(-1, 0), (1, 0), (0, 0.5), (-1, 1), (1, 1)],
+    6: [(-1, 0), (1, 0), (-1, 0.5), (1, 0.5), (-1, 1), (1, 1)],
+    7: [(-1, 0), (1, 0), (0, 0.25), (-1, 0.5), (1, 0.5), (-1, 1), (1, 1)],
+    8: [(-1, 0), (1, 0), (0, 0.25), (-1, 0.5), (1, 0.5), (0, 0.75), (-1, 1), (1, 1)],
+    9: [(-1, 0), (1, 0), (-1, 1 / 3), (1, 1 / 3), (0, 0.5), (-1, 2 / 3), (1, 2 / 3), (-1, 1), (1, 1)],
+    10: [(-1, 0), (1, 0), (0, 1 / 6), (-1, 1 / 3), (1, 1 / 3), (-1, 2 / 3), (1, 2 / 3), (0, 5 / 6), (-1, 1), (1, 1)],
+}
+
+
+def _bez(p0, p1, p2, n=14):
+    """A quadratic curve from p0 to p2, pulled toward p1, as points."""
+    out = []
+    for i in range(n + 1):
+        t = i / n
+        out.append(((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0],
+                    (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]))
+    return out
+
+
+_pip_masks = {}
+
+
+def pip_mask(kind, size):
+    """A suit's shape (S, H, D, C), white on black in a square size pixels across: drawn four times larger and
+    brought down, so its curves are smooth."""
+    key = (kind, size)
+    if key in _pip_masks:
+        return _pip_masks[key]
+    n = size * 4
+    m = Image.new("L", (n, n), 0)
+    d = ImageDraw.Draw(m)
+
+    def circle(cx, cy, r):
+        d.ellipse([(cx - r) * n, (cy - r) * n, (cx + r) * n, (cy + r) * n], fill=255)
+
+    def poly(pts):
+        d.polygon([(x * n, y * n) for x, y in pts], fill=255)
+
+    def stem(top):
+        poly(_bez((0.47, top), (0.46, 0.9), (0.29, 0.985)) + _bez((0.71, 0.985), (0.54, 0.9), (0.53, top)))
+
+    if kind == "H":
+        circle(0.285, 0.31, 0.265)
+        circle(0.715, 0.31, 0.265)
+        poly(_bez((0.022, 0.39), (0.1, 0.68), (0.5, 0.975)) + _bez((0.5, 0.975), (0.9, 0.68), (0.978, 0.39))
+             + [(0.5, 0.3)])
+    elif kind == "S":
+        circle(0.28, 0.555, 0.235)
+        circle(0.72, 0.555, 0.235)
+        poly(_bez((0.05, 0.53), (0.12, 0.27), (0.5, 0.015)) + _bez((0.5, 0.015), (0.88, 0.27), (0.95, 0.53))
+             + [(0.5, 0.62)])
+        stem(0.6)
+    elif kind == "D":
+        poly(_bez((0.5, 0.0), (0.66, 0.29), (0.9, 0.5)) + _bez((0.9, 0.5), (0.66, 0.71), (0.5, 1.0))
+             + _bez((0.5, 1.0), (0.34, 0.71), (0.1, 0.5)) + _bez((0.1, 0.5), (0.34, 0.29), (0.5, 0.0)))
+    else:
+        circle(0.5, 0.255, 0.215)
+        circle(0.255, 0.585, 0.215)
+        circle(0.745, 0.585, 0.215)
+        circle(0.5, 0.5, 0.13)
+        stem(0.55)
+    m = m.resize((size, size), Image.LANCZOS)
+    _pip_masks[key] = m
+    return m
+
+
+def put(img, layer, x, y):
+    """layer (RGBA) laid over img at (x, y): over a clear deck (RGBA) or a printed one (RGB)."""
+    x, y = int(round(x)), int(round(y))
+    if img.mode == "RGBA":
+        img.alpha_composite(layer, (x, y))
+    else:
+        img.paste(layer, (x, y), layer)
+
+
+def pip(img, kind, cx, cy, size, colour, flip=False):
+    """A suit's pip size pixels high, its middle at (cx, cy); flip: upside down, as the lower half's are."""
+    m = pip_mask(kind, max(2, int(round(size))))
+    if flip:
+        m = m.transpose(Image.ROTATE_180)
+    layer = Image.new("RGBA", m.size, tuple(colour) + (255,))
+    layer.putalpha(m)
+    put(img, layer, cx - m.size[0] / 2, cy - m.size[1] / 2)
+
+
+def corner(img, rank, kind, s, colour):
+    """The rank, and the suit under it, in the card's top left corner (img is the card, s pixels a unit)."""
+    f = font(int(INDEX_SIZE * s))
+    probe = ImageDraw.Draw(img)
+    l, t, r, b = probe.textbbox((0, 0), rank, font=f)
+    tile = Image.new("RGBA", (r - l + 4, b - t + 4), (0, 0, 0, 0))
+    ImageDraw.Draw(tile).text((2 - l, 2 - t), rank, font=f, fill=tuple(colour) + (255,))
+    if len(rank) > 1:
+        # (a ten is set narrow, as on a real card, to fit the corner)
+        tile = tile.resize((int(tile.width * 0.72), tile.height), Image.LANCZOS)
+    put(img, tile, INDEX_X * s - tile.width / 2, INDEX_TOP * s)
+    pip(img, kind, INDEX_X * s, INDEX_TOP * s + tile.height + (INDEX_PIP / 2 + 1.5) * s, INDEX_PIP * s, colour)
+
+
+def court_half(rank, kind, k):
+    """The top half of a jack's, queen's or king's frame (COURT_W wide, down to the card's middle), k pixels a
+    unit: the court to the waist in the suit's colours, what they hold, the suit's pip in the corner."""
+    w, h = COURT_W, 90 - COURT_Y0
+    img = Image.new("RGBA", (int(round(w * k)), int(round(h * k))), COURT_CREAM + (255,))
+    d = ImageDraw.Draw(img)
+    robe, trim = COURT_ROBES[kind]
+    hair = COURT_HAIR[rank][kind]
+    jewel = COURT_RED if kind in "SC" else COURT_BLUE
+    line = max(1, int(0.8 * k))
+    c = w / 2
+
+    def pts(p):
+        return [(x * k, y * k) for x, y in p]
+
+    def shape(p, fill, outline=COURT_BLACK, width=0.8):
+        d.polygon(pts(p), fill=fill)
+        if outline is not None:
+            d.line(pts(list(p) + [p[0]]), fill=outline, width=max(1, int(width * k)), joint="curve")
+
+    def oval(cx, cy, rx, ry, fill, outline=COURT_BLACK):
+        d.ellipse([(cx - rx) * k, (cy - ry) * k, (cx + rx) * k, (cy + ry) * k], fill=fill, outline=outline,
+                  width=line if outline is not None else 0)
+
+    def stroke(p, fill, width):
+        d.line(pts(p), fill=fill, width=max(1, int(width * k)), joint="curve")
+
+    def mirror(p):
+        return [(w - x, y) for x, y in p]
+
+    # what they hold, behind them: the king a sword and the jack a halberd at his left, the queen a rose
+    if rank == "K":
+        shape([(c + 24.6, 44), (c + 24.6, 9), (c + 26, 3.5), (c + 27.4, 9), (c + 27.4, 44)], COURT_SILVER)
+        stroke([(c + 26, 10), (c + 26, 42)], (150, 156, 168), 0.6)
+        shape([(c + 20, 43.5), (c + 32, 43.5), (c + 32, 46), (c + 20, 46)], COURT_GOLD)
+        shape([(c + 25, 46), (c + 27, 46), (c + 27, 54), (c + 25, 54)], (120, 70, 36))
+        oval(c + 26, 55.3, 1.8, 1.8, COURT_GOLD)
+    elif rank == "J":
+        stroke([(c + 27, h), (c + 27, 5)], (128, 84, 44), 1.8)
+        shape([(c + 27.7, 9), (c + 35, 6), (c + 36.5, 13), (c + 35, 20), (c + 27.7, 17)], COURT_SILVER)
+        shape([(c + 26.3, 11), (c + 21.5, 9.5), (c + 21.5, 15.5), (c + 26.3, 14)], COURT_SILVER)
+        shape([(c + 25.8, 6), (c + 27, 0.6), (c + 28.2, 6)], COURT_SILVER)
+    else:
+        stroke([(13, 50), (13.6, 40), (13, 31)], (46, 112, 58), 1.4)
+        shape([(13.4, 42), (7, 37.5), (8.4, 43.5)], (60, 134, 70), width=0.5)
+        shape([(13.2, 36), (19.5, 33), (18.4, 38.5)], (60, 134, 70), width=0.5)
+        for a in range(5):
+            ang = a * 2 * math.pi / 5 - math.pi / 2
+            oval(13 + 3.3 * math.cos(ang), 27.5 + 3.3 * math.sin(ang), 2.6, 2.6, COURT_RED)
+        oval(13, 27.5, 2.1, 2.1, COURT_GOLD)
+    # the queen's veil, and the hair behind the head
+    if rank == "Q":
+        shape([(c - 11, 15), (c - 18, 46), (c + 18, 46), (c + 11, 15)], COURT_VEILS[kind])
+        shape([(c - 11, 20), (c - 14, 44), (c - 8, 44), (c - 8, 26)], hair)
+        shape(mirror([(c - 11, 20), (c - 14, 44), (c - 8, 44), (c - 8, 26)]), hair)
+    elif rank == "K":
+        shape([(c - 11.5, 18), (c - 13, 40), (c + 13, 40), (c + 11.5, 18)], hair)
+    else:
+        shape([(c - 11, 19), (c - 12, 33), (c + 12, 33), (c + 11, 19)], hair)
+    # the robe down to the line across the middle: its trim down the front, ermine over the shoulders, a sleeve
+    shape([(5, h), (6, 52), (c - 17, 44.5), (c + 17, 44.5), (w - 6, 52), (w - 5, h)], robe)
+    shape([(c - 5.5, 44.5), (c + 5.5, 44.5), (c + 7.5, h), (c - 7.5, h)], trim)
+    for y in (49, 54, 59, 64):
+        oval(c, y, 1.3, 1.3, robe, None)
+    for side in (-1, 1):
+        a, b = (c + side * 32, 53), (c + side * 17, 46)
+        stroke([a, b], (252, 250, 244), 2.6)
+        for t in (0.2, 0.5, 0.8):
+            oval(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 0.5, 0.8, COURT_BLACK, None)
+    hand = (c + 26, 50.5) if rank in "KJ" else (13, 51)
+    sleeve = [(c + 17, 46), (c + 29, 52.5), (c + 25.5, 57), (c + 13, 52)]
+    shape(sleeve if rank in "KJ" else mirror(sleeve), trim)
+    oval(hand[0], hand[1], 2.9, 2.5, COURT_SKIN)
+    # the neck, the ruff and the head
+    shape([(c - 3.8, 33), (c + 3.8, 33), (c + 3.8, 44), (c - 3.8, 44)], COURT_SKIN, outline=None)
+    oval(c, 44.5, 15.5, 3.5, (252, 252, 248))
+    for x in range(int(c - 13), int(c + 14), 3):
+        d.arc([(x - 1.5) * k, 42 * k, (x + 1.5) * k, 47 * k], 20, 160, fill=COURT_BLACK, width=max(1, line // 2))
+    oval(c, 24.5, 10, 11.8, COURT_SKIN)
+    # the face
+    for side in (-1, 1):
+        oval(c + side * 3.7, 23.6, 2.1, 1.25, (255, 255, 255), None)
+        oval(c + side * 3.7, 23.7, 1.05, 1.05, COURT_BLACK, None)
+    brow = tuple(int(v * 0.55) for v in hair)
+    stroke([(c - 6.2, 20.9), (c - 2.2, 20.3)], brow, 0.8)
+    stroke([(c + 2.2, 20.3), (c + 6.2, 20.9)], brow, 0.8)
+    stroke([(c + 0.3, 24.2), (c - 0.9, 28.8), (c + 1, 29)], (176, 120, 100), 0.6)
+    if rank == "K":
+        shape([(c - 10, 25.5), (c - 9, 33), (c - 5, 39.5), (c, 43), (c + 5, 39.5), (c + 9, 33), (c + 10, 25.5),
+               (c + 6.5, 30.5), (c, 33), (c - 6.5, 30.5)], hair)
+        shape([(c - 5, 30.6), (c, 29.2), (c + 5, 30.6), (c, 31.8)], hair, width=0.5)
+        stroke([(c - 1.6, 32.8), (c + 1.6, 32.8)], COURT_RED, 0.8)
+    else:
+        stroke([(c - 2.2, 31.8), (c + 2.2, 31.8)], COURT_RED, 1.0)
+        for side in (-1, 1):
+            oval(c + side * 5, 28.2, 1.7, 1.1, (246, 192, 182), None)
+    # the hair over the brow, and the crown, coronet or cap
+    if rank == "K":
+        shape([(c - 10, 19.5), (c - 8.5, 14.5), (c + 8.5, 14.5), (c + 10, 19.5), (c, 17.5)], hair)
+        shape([(c - 11, 15), (c - 11, 6.5), (c - 6.8, 10.5), (c - 3.5, 2.5), (c, 9), (c + 3.5, 2.5), (c + 6.8, 10.5),
+               (c + 11, 6.5), (c + 11, 15)], COURT_GOLD)
+        for x in (-6, 0, 6):
+            oval(c + x, 12.6, 1.25, 1.25, jewel, None)
+        for x, y in ((-11, 5.6), (-3.5, 1.8), (3.5, 1.8), (11, 5.6)):
+            oval(c + x, y, 1.0, 1.0, COURT_GOLD)
+    elif rank == "Q":
+        shape([(c - 10, 21.5), (c - 8, 15), (c + 8, 15), (c + 10, 21.5), (c + 5, 18.6), (c, 20), (c - 5, 18.6)], hair)
+        shape([(c - 9.5, 16), (c - 9.5, 10.5), (c - 5, 13.5), (c, 6.5), (c + 5, 13.5), (c + 9.5, 10.5), (c + 9.5, 16)],
+              COURT_GOLD)
+        oval(c, 12, 1.3, 1.3, jewel, None)
+    else:
+        shape([(c - 10, 20), (c - 9, 15), (c + 9, 15), (c + 10, 20), (c + 5, 18), (c, 19.5), (c - 5, 18)], hair)
+        shape([(c - 13, 17), (c - 11.5, 9.5), (c - 1, 5.5), (c + 11, 9), (c + 13, 17)], trim)
+        stroke([(c - 12.7, 16.2), (c + 12.7, 16.2)], robe, 1.8)
+        shape([(c - 8, 10), (c - 16, 3), (c - 21.5, 2), (c - 15.5, 8.5), (c - 10.5, 13)], jewel, width=0.6)
+    # the suit's pip in the frame's corner, and the frame's edge (its foot is the line across the middle)
+    pip(img, kind, 7 * k, 8 * k, 9.5 * k, SUITS[kind])
+    d.rectangle([0, 0, img.width - 1, img.height - 1], outline=COURT_BLACK, width=max(1, int(1.0 * k)))
+    d.rectangle([2 * k, 2 * k, img.width - 1 - 2 * k, img.height + 4 * k], outline=COURT_GOLD,
+                width=max(1, int(0.8 * k)))
+    return img
+
+
 def face(d, img, x0, y0, x1, y1, card, s):
-    """One card's face (rank and suit: "10H") over the box (x0, y0)-(x1, y1), s pixels a point."""
+    """One card's face (rank and suit: "10H") over the box (x0, y0)-(x1, y1), s pixels a unit (see PIPS)."""
     rank, st = card[:-1], card[-1]
     colour = SUITS[st]
     d.rounded_rectangle([x0 + 2, y0 + 2, x1 - 2, y1 - 2], radius=7 * s, fill=(252, 250, 244), outline=(180, 176, 170),
                         width=s)
-    f = font(22 * s)
-    d.text((x0 + 6 * s, y0 + 3 * s), rank, font=f, fill=colour)
-    suit(d, st, x0 + 14 * s, y0 + 36 * s, 7 * s, colour)
-    # (and upside down in the far corner, as a real card has)
-    tw = text_size(d, rank, f)[0]
-    d.text((x1 - 6 * s - tw, y1 - 29 * s), rank, font=f, fill=colour)
-    suit(d, st, x1 - 14 * s, y1 - 38 * s, 7 * s, colour)
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    cw, ch = int(round(x1 - x0)), int(round(y1 - y0))
+    # what is drawn once and again turned round: the corner, and the court's top half
+    half = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    corner(half, rank, st, s, colour)
     if rank in ("K", "Q", "J"):
-        d.rectangle([x0 + 24 * s, y0 + 30 * s, x1 - 24 * s, y1 - 30 * s], outline=colour, width=2 * s)
-        d.rectangle([x0 + 27 * s, y0 + 33 * s, x1 - 27 * s, y1 - 33 * s], fill=(250, 226, 160))
-        centred(d, cx, cy - 12 * s, rank, font(44 * s), colour)
-        suit(d, st, cx, cy + 24 * s, 11 * s, colour)
-    elif rank == "A":
-        suit(d, st, cx, cy, 26 * s, colour)
-    else:
-        n = int(rank)
-        cols = 2 if n > 3 else 1
-        rows = math.ceil(n / cols)
-        top, bottom = y0 + 34 * s, y1 - 34 * s
-        for k in range(n):
-            c, r = (k % cols, k // cols) if cols == 2 else (0, k)
-            if n in (5, 7, 9) and k == n - 1:
-                # (the odd pip in the middle - a seven's between its first two rows)
-                px, py = cx, (top + (bottom - top) / (rows - 1) if n == 7 else cy)
-            else:
-                px = cx + (c - (cols - 1) / 2) * 30 * s
-                rr = rows - (1 if n in (5, 7, 9) else 0)
-                py = top + (r + 0.5) * (bottom - top) / max(1, rr)
-            suit(d, st, px, py, 9 * s, colour)
+        top = court_half(rank, st, 2 * s)
+        top = top.resize((int(round(COURT_W * s)), int(round((90 - COURT_Y0) * s))), Image.LANCZOS)
+        put(half, top, COURT_X0 * s, COURT_Y0 * s)
+    card_img = half.copy()
+    card_img.alpha_composite(half.transpose(Image.ROTATE_180))
+    if rank == "A":
+        pip(card_img, st, cw / 2, ch / 2, ACE_SIZE * s, colour)
+    elif rank not in ("K", "Q", "J"):
+        for col, down_frac in PIPS[int(rank)]:
+            px = cw / 2 + col * PIP_SIDE * s
+            py = (PIP_TOP + down_frac * (PIP_BOTTOM - PIP_TOP)) * s
+            pip(card_img, st, px, py, PIP_SIZE * s, colour, flip=down_frac > 0.5)
+    put(img, card_img, x0, y0)
 
 
 def back(img, x0, y0, x1, y1, s, whole=False):
