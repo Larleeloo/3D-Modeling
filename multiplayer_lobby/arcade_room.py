@@ -37,11 +37,13 @@ What the game reads from the room (empties, read by the game's mp/RoomLayout):
     CABINET_<n>     where an arcade cabinet stands; "yaw": the way its screen faces,
                     "id": the USE_ marker that is its controls
     USE_<id>        something to walk up to and use: "kind" (cabinet, machine,
-                    wardrobe, jukebox, hockey), "label", "radius" (metres) and "facing" (degrees,
+                    wardrobe, jukebox, hockey, crane), "label", "radius" (metres) and "facing" (degrees,
                     the way a player faces to use it); the air hockey table's (kind hockey) is in
-                    the middle of its playing surface, at its height
+                    the middle of its playing surface, at its height, the claw machine's (kind crane)
+                    in the middle of its pit's floor, at its height
     SEAT_<id>_<n>   where a player stands to use it: the air hockey table's two ends (0 at -x,
-                    1 at +x), "usable", "index" and "yaw" (the way the player faces, down the table)
+                    1 at +x), the claw machine's controls (0), "usable", "index" and "yaw" (the way the
+                    player faces: down the table, at the claw machine's glass)
     PORTAL_<to>     a doorway into another room (to: casino, built by casino_room.py): the
                     middle of its sill, "yaw" (the way its front faces: the game draws the
                     other room through it from in front only, and walking through from in
@@ -515,6 +517,22 @@ HOCKEY_STAND = 1.42
 # its score board, hung over it: its middle's height, each of its four faces' distance from the middle, each
 # digit's middle that far either side of a face's middle, and a digit's window (width, height)
 HOCKEY_BOARD_Y, HOCKEY_BOARD_FACE, HOCKEY_DIGIT_X, HOCKEY_WINDOW = 2.55, 0.33, 0.15, (0.15, 0.26)
+# the claw machine (Larsons-Multiplayer-Game's crane/Crane, crane/Machine, mp/CraneView and mp/CraneProps must agree;
+# claw_props.py makes what moves in it), measured in its own way: u to the right of its player, w into it, y up from
+# its pit's floor. Its pit's floor's middle (x, z) and height (it faces -z, its player facing +z, so u is -x and w
+# is +z); half the pit's width and depth inside the glass; the prize chute's opening in the pit's front left corner
+# (the player's left) and the clear fence round it (height, thickness); the glass's height; the cabinet's half
+# width and depth and its top; the desk (w from and to, its foot and its top); where its player stands (w); where
+# the joystick and the drop button stand on the desk (u, w); the rails the claw's bridge runs on (u either side,
+# their middle's height); the prize door's floor, where a plush won lies in it (w) and its opening's top
+CLAW_X, CLAW_Z, CLAW_FLOOR = -4.2, 9.3, 0.92
+CLAW_PIT_U, CLAW_PIT_W, CLAW_CHUTE, CLAW_FENCE_H, CLAW_FENCE_T = 0.55, 0.45, 0.25, 0.15, 0.012
+CLAW_GLASS, CLAW_HALF_U, CLAW_HALF_W, CLAW_TOP = 1.0, 0.60, 0.50, 1.33
+CLAW_DESK_W0, CLAW_DESK_W1, CLAW_DESK_Y0, CLAW_DESK_Y = -0.82, -0.45, -0.13, 0.03
+CLAW_STAND = -0.95
+CLAW_STICK, CLAW_BUTTON = (-0.24, -0.70), (0.22, -0.70)
+CLAW_RAIL_U, CLAW_RAIL_Y = 0.53, 0.985
+CLAW_DOOR_FLOOR, CLAW_DOOR_W, CLAW_DOOR_TOP = -0.70, -0.36, -0.44
 
 
 def lamp(name, coll, x, y, z, rgb, watts, rng, flicker=False):
@@ -1020,33 +1038,163 @@ class Room:
         self.col("low_table", (4.5, 0, 8.0), (5.9, 0.42, 8.6))
 
     def claw(self):
-        """A claw machine by the doors: lit plush in a glass box, the claw over it."""
+        """The skill crane by the doors, against the front wall: a candy-pink cabinet, its pit of plush behind glass on
+        three sides and its lit back, a gantry for the claw over it (the game draws the claw, the plush, the joystick
+        and the drop button: claw_props.py), the prize chute in the pit's front left corner, fenced, down to a door
+        in the cabinet's front; the desk out front with the joystick's boot and the button's bezel on it, the lit
+        marquee over the glass (the game lights the seconds left in its window), the coin panel.
+
+        Marks: USE_claw (kind crane) at the middle of the pit's floor, at its height; SEAT_claw_0 where its player
+        stands, facing it."""
         b, m = self.b, self.m
-        cx, cz, s = -4.2, 8.85, 0.5
-        b.box((cx - s, 0, cz - s), (cx + s, 0.9, cz + s), m["counter"])
-        b.box((cx - s + 0.1, 0.25, cz - s - 0.005), (cx + s - 0.1, 0.75, cz - s), self.neon_mat("pink", ART.PINK, 2.0),
-              faces=("-z",))
-        b.box((cx - s, 0.9, cz - s), (cx + s, 1.9, cz + s), m["glass"])
-        b.box((cx - s, 1.9, cz - s), (cx + s, 2.15, cz + s), m["counter"])
-        b.box((cx - s + 0.05, 1.95, cz - s - 0.005), (cx + s - 0.05, 2.1, cz - s), self.neon_mat("yellow", ART.YELLOW, 4.0),
-              faces=("-z",))
-        cols = ["pink", "cyan", "yellow", "green", "violet", "orange"]
-        k = 0
-        for i in range(4):
-            for j in range(4):
-                x, z = cx - 0.33 + 0.22 * i, cz - 0.33 + 0.22 * j
-                b.sphere((x, 0.98 + 0.04 * ((i + j) % 2), z), 0.1, m["plastic"], seg=10, rings=6,
-                         swatch=cols[k % len(cols)])
-                k += 1
-        b.cylinder((cx + 0.1, 1.9, cz), (0, -1, 0), 0.008, 0.45, m["chrome"], seg=6, caps=False)
-        b.cylinder((cx + 0.1, 1.45, cz), (0, -1, 0), 0.04, 0.06, m["chrome"], seg=12)
-        for k in range(3):
-            a = 2 * math.pi * k / 3
-            b.cylinder((cx + 0.1, 1.39, cz), (math.cos(a) * 0.5, -1, math.sin(a) * 0.5), 0.006, 0.12, m["chrome"],
-                       seg=6, caps=False)
-        self.col("claw_machine", (cx - s, 0, cz - s), (cx + s, 2.15, cz + s))
-        self.use("claw", "machine", "Claw machine", cx, cz - s - 0.6, 0.9, 0)
-        self.light("claw", cx, 1.75, cz, (1.0, 0.95, 0.9), 6, 1.6)
+        X, Z, F = CLAW_X, CLAW_Z, CLAW_FLOOR
+        U, W = CLAW_HALF_U, CLAW_HALF_W
+        pu, pw, cu, cw = CLAW_PIT_U, CLAW_PIT_W, -CLAW_PIT_U + CLAW_CHUTE, -CLAW_PIT_W + CLAW_CHUTE
+        dw0, dw1, dy0, dy = CLAW_DESK_W0, CLAW_DESK_W1, CLAW_DESK_Y0, CLAW_DESK_Y
+        base = -F                                         # the room's floor, in the machine's measure
+
+        def P(u, y, w):
+            """The machine's (u, y, w) in the game's coordinates."""
+            return (X - u, F + y, Z + w)
+
+        def N(u, y, w):
+            return (-u, y, w)
+
+        flip = {"+u": "-x", "-u": "+x", "+w": "+z", "-w": "-z", "+y": "+y", "-y": "-y"}
+
+        def box(u0, u1, y0, y1, w0, w1, mat, faces="all", into=b):
+            into.box(P(u1, y0, w0), P(u0, y1, w1), mat,
+                     faces=faces if faces == "all" else tuple(flip[f] for f in faces))
+
+        def quad(corners, mat, n, region=None, st=(0, 0, 1, 1)):
+            """A quad through corners (the machine's: bottom left, bottom right, top right, top left as seen from
+            in front), facing n, with st (s0, t0, s1, t1: 0 to 1 across and up) of its art's region on it."""
+            uvs = None
+            if region is not None:
+                x, y, w, h = ART.CLAW[region]
+                k = ART.CLAW_SIZE
+                s0, t0, s1, t1 = st
+                uv = [((x + s * w) / k, 1 - (y + (1 - t) * h) / k) for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))]
+                uvs = uv
+            b.face([P(*c) for c in corners], mat, uvs, N(*n))
+
+        def front(u0, u1, y0, y1, w, mat, region=None, span=None, facing=-1):
+            """A rectangle across the machine at w, facing toward its player (facing -1) or away (+1); span: the
+            whole face's (u0, u1, y0, y1), which its region's art is spread over."""
+            su0, su1, sy0, sy1 = span or (u0, u1, y0, y1)
+            s = lambda u: (u - su0) / (su1 - su0) if facing < 0 else (su1 - u) / (su1 - su0)
+            t = lambda y: (y - sy0) / (sy1 - sy0)
+            if facing < 0:
+                quad([(u0, y0, w), (u1, y0, w), (u1, y1, w), (u0, y1, w)], mat, (0, 0, -1), region,
+                     (s(u0), t(y0), s(u1), t(y1)))
+            else:
+                quad([(u1, y0, w), (u0, y0, w), (u0, y1, w), (u1, y1, w)], mat, (0, 0, 1), region,
+                     (s(u1), t(y0), s(u0), t(y1)))
+
+        def side(u, w0, w1, y0, y1, mat, region=None):
+            """A rectangle along the machine at u, facing out (+u: its player's right)."""
+            if u > 0:
+                quad([(u, y0, w0), (u, y0, w1), (u, y1, w1), (u, y1, w0)], mat, (1, 0, 0), region)
+            else:
+                quad([(u, y0, w1), (u, y0, w0), (u, y1, w0), (u, y1, w1)], mat, (-1, 0, 0), region)
+
+        paint = material("claw_paint", color=(0.83, 0.03, 0.30), rough=0.28)
+        deep = material("claw_violet", color=(0.16, 0.013, 0.40), rough=0.32)
+        dark = material("claw_inside", color=(0.02, 0.012, 0.03), rough=0.7)
+        floor = material("claw_floor", color=(0.09, 0.03, 0.16), rough=0.5)
+        art = material("claw_art", tex="arcade_claw.png", rough=0.3)
+        desk = material("claw_desk", tex="arcade_claw.png", rough=0.22, emit_tex=True, strength=0.35)
+        marquee = material("claw_marquee", tex="arcade_claw.png", rough=0.3, emit_tex=True, strength=2.0)
+        back = material("claw_backdrop", tex="arcade_claw.png", rough=0.5, emit_tex=True, strength=0.55)
+        coin = material("claw_coin", tex="arcade_claw.png", rough=0.3, emit_tex=True, strength=1.0)
+        lit = material("claw_light", color=(1.0, 0.97, 0.92), emit=(1.0, 0.96, 0.9), strength=3.0)
+        acrylic = material("claw_acrylic", color=(0.85, 0.95, 1.0), rough=0.05, alpha=0.3, double=True)
+        rubber = material("claw_rubber", color=(0.03, 0.03, 0.035), rough=0.6)
+        chrome, glass = m["chrome"], m["glass"]
+        cyan, pink, yellow = (self.neon_mat("cyan", ART.CYAN, 5.0), self.neon_mat("pink", ART.PINK, 5.0),
+                              self.neon_mat("yellow", ART.YELLOW, 4.0))
+
+        # the base: its front (the art, the prize door's opening left out), its sides, the back all the way up
+        dl, dr, db, dt = -pu, cu, CLAW_DOOR_FLOOR, CLAW_DOOR_TOP
+        span = (-U, U, base, dy0)
+        for u0, u1, y0, y1 in ((-U, dl, base, dy0), (dr, U, base, dy0), (dl, dr, base, db), (dl, dr, dt, dy0)):
+            front(u0, u1, y0, y1, -W, art, "SIDE", span)
+        for u in (-U, U):
+            side(u, -W, W, base, 0.0, art, "SIDE")
+        front(-U, U, base, CLAW_TOP, W, deep, facing=1)
+        box(-U - 0.002, U + 0.002, base, base + 0.06, -W - 0.002, W + 0.002, rubber, faces=("-w", "+u", "-u", "+w"))
+        # the prize door: the opening framed in chrome, a clear flap, the tray and the chute down to it, dark inside
+        for u0, u1, y0, y1 in ((dl - 0.02, dl, db - 0.02, dt + 0.02), (dr, dr + 0.02, db - 0.02, dt + 0.02),
+                               (dl, dr, dt, dt + 0.02), (dl, dr, db - 0.02, db)):
+            box(u0, u1, y0, y1, -W - 0.006, -W, chrome, faces=("-w", "+u", "-u", "+y", "-y"))
+        front(dl, dr, db, dt, -W + 0.004, glass)
+        quad([(dl, db, -W), (dr, db, -W), (dr, db, cw), (dl, db, cw)], dark, (0, 1, 0))           # the tray's floor
+        quad([(dl, dt, cw - CLAW_CHUTE), (dr, dt, cw - CLAW_CHUTE), (dr, dt, -W), (dl, dt, -W)], dark, (0, -1, 0))
+        front(dl, dr, dt, 0.0, -pw, dark, facing=1)                                                # the shaft
+        front(dl, dr, db, 0.0, cw, dark)
+        for u, n in ((dl, 1), (dr, -1)):
+            quad([(u, db, -W), (u, db, cw), (u, 0.0, cw), (u, 0.0, -W)], dark, (n, 0, 0))
+        text_mesh("sign_claw_prize", "PRIZE", 0.05, yellow, self.coll, P((dl + dr) / 2, dt + 0.07, -W - 0.004), 180,
+                  depth=0.004)
+        # the coin panel
+        box(0.18, 0.43, -0.62, -0.42, -W - 0.012, -W, dark, faces=("+u", "-u", "+y", "-y"))
+        front(0.18, 0.43, -0.62, -0.42, -W - 0.012, coin, "COIN")
+
+        # the desk: its art on top, a neon line along its front edge; the joystick's boot, the button's bezel
+        box(-U, U, dy0, dy, dw0, dw1, paint, faces=("-w", "+u", "-u", "+w"))
+        box(-U, U, dy0, dy0 + 0.001, dw0, -W, dark, faces=("-y",))
+        quad([(-U, dy, dw0), (U, dy, dw0), (U, dy, dw1), (-U, dy, dw1)], desk, (0, 1, 0), "DESK")
+        box(-U, U, dy - 0.03, dy - 0.012, dw0 - 0.004, dw0, pink, faces=("-w", "+y", "-y"))
+        su, sw = CLAW_STICK
+        b.cylinder(P(su, dy, sw), (0, 1, 0), 0.034, 0.003, chrome, seg=24)
+        b.cylinder(P(su, dy + 0.003, sw), (0, 1, 0), 0.026, 0.014, rubber, seg=16, r2=0.009)
+        bu, bw = CLAW_BUTTON
+        b.cylinder(P(bu, dy, bw), (0, 1, 0), 0.041, 0.006, chrome, seg=24, r2=0.037)
+
+        # the pit: its floor (the chute's opening left out), the fence round the chute, the lit back
+        quad([(cu, 0.0, -pw), (pu, 0.0, -pw), (pu, 0.0, pw), (cu, 0.0, pw)], floor, (0, 1, 0))
+        quad([(-pu, 0.0, cw), (cu, 0.0, cw), (cu, 0.0, pw), (-pu, 0.0, pw)], floor, (0, 1, 0))
+        ft = CLAW_FENCE_T
+        box(cu, cu + ft, 0.0, CLAW_FENCE_H, -pw, cw + ft, acrylic)
+        box(-pu, cu, 0.0, CLAW_FENCE_H, cw, cw + ft, acrylic)
+        box(cu - 0.001, cu + ft + 0.001, CLAW_FENCE_H, CLAW_FENCE_H + 0.008, -pw, cw + ft + 0.001, yellow)
+        box(-pu, cu, CLAW_FENCE_H, CLAW_FENCE_H + 0.008, cw - 0.001, cw + ft + 0.001, yellow)
+        front(-pu, pu, 0.0, CLAW_GLASS, pw, back, "BACKDROP")
+        # the glass: in front (down to the desk) and either side, in chrome posts; rails at the sides' feet
+        front(-pu, pu, dy, CLAW_GLASS, -pw - 0.002, glass)
+        for u in (-pu - 0.002, pu + 0.002):
+            side(u, -pw, pw, 0.03, CLAW_GLASS, glass)
+        for su_ in (-1, 1):
+            u0, u1 = (pu, U) if su_ > 0 else (-U, -pu)
+            for w0, w1 in ((-W, -pw), (pw, W)):
+                box(u0, u1, 0.0, CLAW_GLASS, w0, w1, chrome)
+            box(u0, u1, 0.0, 0.03, -pw, pw, chrome, faces=("+y", "+u", "-u"))
+            # a cyan line up each front post
+            ul = su_ * (pu + 0.012)
+            box(ul - 0.008, ul + 0.008, dy, CLAW_GLASS, -W - 0.004, -W, cyan, faces=("-w", "+u", "-u"))
+        box(-pu, pu, 0.0, CLAW_GLASS, pw, W, deep, faces=("+u", "-u"))
+        # the gantry's rails, and the light over the pit
+        for su_ in (-1, 1):
+            ru = su_ * CLAW_RAIL_U
+            box(ru - 0.012, ru + 0.012, CLAW_RAIL_Y - 0.01, CLAW_RAIL_Y + 0.01, -pw, pw, chrome)
+        quad([(-pu, CLAW_GLASS, pw), (pu, CLAW_GLASS, pw), (pu, CLAW_GLASS, -pw), (-pu, CLAW_GLASS, -pw)], lit,
+             (0, -1, 0))
+
+        # the top: the lit marquee in front, chrome along its edges, painted sides and top
+        front(-U, U, CLAW_GLASS, CLAW_TOP, -W, marquee, "MARQUEE")
+        for u in (-U, U):
+            side(u, -W, W, CLAW_GLASS, CLAW_TOP, paint)
+        box(-U, U, CLAW_TOP, CLAW_TOP + 0.001, -W, W, deep, faces=("+y",))
+        for y0 in (CLAW_GLASS - 0.012, CLAW_TOP - 0.012):
+            box(-U - 0.004, U + 0.004, y0, y0 + 0.024, -W - 0.006, W + 0.004, chrome,
+                faces=("-w", "+u", "-u", "+y", "-y"))
+        # its lamp, over the plush
+        self.light("claw", *P(0.0, 0.9, 0.0), (1.0, 0.95, 0.9), 8, 1.8)
+        # what the game reads: the cabinet and its desk are solid; the crane to use; where its player stands
+        self.col("claw_machine", (X - U, 0, Z + dw0 + 0.18), (X + U, F + CLAW_TOP, Z + W))
+        self.use("claw", "crane", "Skill crane", X, Z, 1.7, 0, y=F)
+        empty("SEAT_claw_0", self.marks, G(X, 0.0, Z + CLAW_STAND), 'SINGLE_ARROW', 0.3,
+              props={"usable": "claw", "index": 0, "yaw": 0.0})
 
     def mirror(self):
         """A tall mirror on the front wall, lit round its edge: where a player changes their look."""
