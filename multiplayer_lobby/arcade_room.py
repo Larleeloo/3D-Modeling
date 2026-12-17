@@ -37,8 +37,11 @@ What the game reads from the room (empties, read by the game's mp/RoomLayout):
     CABINET_<n>     where an arcade cabinet stands; "yaw": the way its screen faces,
                     "id": the USE_ marker that is its controls
     USE_<id>        something to walk up to and use: "kind" (cabinet, machine,
-                    wardrobe, jukebox), "label", "radius" (metres) and "facing" (degrees,
-                    the way a player faces to use it)
+                    wardrobe, jukebox, hockey), "label", "radius" (metres) and "facing" (degrees,
+                    the way a player faces to use it); the air hockey table's (kind hockey) is in
+                    the middle of its playing surface, at its height
+    SEAT_<id>_<n>   where a player stands to use it: the air hockey table's two ends (0 at -x,
+                    1 at +x), "usable", "index" and "yaw" (the way the player faces, down the table)
     PORTAL_<to>     a doorway into another room (to: casino, built by casino_room.py): the
                     middle of its sill, "yaw" (the way its front faces: the game draws the
                     other room through it from in front only, and walking through from in
@@ -502,6 +505,16 @@ CASINO_DOOR_W, CASINO_DOOR_H, CASINO_DOOR_HALF = 1.7, 2.7, 0.18
 # the room's two pillars (x, z), 0.6 m square, floor to ceiling
 PILLARS = ((1.4, -3.0), (1.4, 3.6))
 WAINSCOT = 1.1
+# the air hockey table (Larsons-Multiplayer-Game's hockey/Rink and mp/HockeyProps must agree): its middle (x, z),
+# the height of its playing surface, the surface's half length (along x) and half width inside the rails, each goal's
+# half width (a slot in the end rail), the rails' thickness and height over the surface, how far out from the middle
+# each end's player stands
+HOCKEY_X, HOCKEY_Z, HOCKEY_TOP = 6.3, -0.4, 0.80
+HOCKEY_L, HOCKEY_W, HOCKEY_GOAL, HOCKEY_RAIL, HOCKEY_RAIL_H = 1.04, 0.56, 0.15, 0.06, 0.06
+HOCKEY_STAND = 1.42
+# its score board, hung over it: its middle's height, each of its four faces' distance from the middle, each
+# digit's middle that far either side of a face's middle, and a digit's window (width, height)
+HOCKEY_BOARD_Y, HOCKEY_BOARD_FACE, HOCKEY_DIGIT_X, HOCKEY_WINDOW = 2.55, 0.33, 0.15, (0.15, 0.26)
 
 
 def lamp(name, coll, x, y, z, rgb, watts, rng, flicker=False):
@@ -557,7 +570,7 @@ class Room:
             "tokens": material("token_front", color=(0.05, 0.05, 0.05), tex="arcade_tokens.png", rough=0.2,
                                emit_tex=True, strength=1.5),
             "playfield": material("playfield", color=(0.05, 0.02, 0.1), emit=(0.35, 0.1, 0.6), strength=0.8),
-            "hockey": material("hockey_top", color=(0.75, 0.85, 0.95), rough=0.15),
+            "hockey": material("hockey_top", tex="arcade_hockey.png", rough=0.45, emit_tex=True, strength=0.35),
         }
         self.neon = {}
 
@@ -784,25 +797,79 @@ class Room:
         self.col("pinball", (X1 - 1.6, 0, -4.3 - 0.36), (X1, 1.85, -2.1 + 0.36))
 
     def air_hockey(self):
+        """The air hockey table, played on (Larsons-Multiplayer-Game's hockey/Rink): its playing surface, the
+        rink's 2 L x 2 W inside the rails (textures/arcade_hockey.png: its air holes, the centre line and circle,
+        each end's crease); the rails round it in neon, each end's in its player's colour (red at -x, end 0; blue
+        at +x, end 1), each goal a slot in its end's rail with a dark chute under it that the puck drops into; a
+        pedestal under each end; and over it, hung from the ceiling, the score board - four faces, each with two
+        digits' dark windows (the game lights their segments in each end's colour: mp/HockeyProps), AIR HOCKEY
+        along its top. The puck and the mallets are the game's (poker_props.glb's hockey_puck, hockey_mallet).
+        Marks: USE_air_hockey (kind hockey) in the surface's middle at its height; SEAT_air_hockey_0 and _1 where
+        each end's player stands, facing down the table."""
         b, m = self.b, self.m
-        cx, cz, lx, lz = 6.3, -0.4, 1.1, 0.62
-        for xx in (cx - lx + 0.15, cx + lx - 0.15):
-            b.box((xx - 0.12, 0, cz - lz + 0.1), (xx + 0.12, 0.62, cz + lz - 0.1), m["black"])
-        b.box((cx - lx, 0.62, cz - lz), (cx + lx, 0.78, cz + lz), m["black"])
-        b.face([(cx - lx + 0.06, 0.781, cz - lz + 0.06), (cx - lx + 0.06, 0.781, cz + lz - 0.06),
-                (cx + lx - 0.06, 0.781, cz + lz - 0.06), (cx + lx - 0.06, 0.781, cz - lz + 0.06)], m["hockey"], None,
-               (0, 1, 0))
-        neon = self.neon_mat("cyan", ART.CYAN, 4.0)
-        b.box((cx - 0.01, 0.782, cz - lz + 0.06), (cx + 0.01, 0.784, cz + lz - 0.06), self.neon_mat("pink", ART.PINK, 4.0))
-        for zz in (cz - lz, cz + lz - 0.04):
-            b.box((cx - lx, 0.78, zz), (cx + lx, 0.84, zz + 0.04), neon)
-        for xx in (cx - lx, cx + lx - 0.04):
-            b.box((xx, 0.78, cz - lz), (xx + 0.04, 0.84, cz + lz), neon)
-        b.cylinder((cx - 0.6, 0.782, cz + 0.1), (0, 1, 0), 0.05, 0.03, m["plastic"], seg=14, swatch="red")
-        b.cylinder((cx + 0.7, 0.782, cz - 0.15), (0, 1, 0), 0.05, 0.03, m["plastic"], seg=14, swatch="blue")
-        b.cylinder((cx + 0.1, 0.782, cz), (0, 1, 0), 0.03, 0.006, m["plastic"], seg=12, swatch="black")
-        self.col("air_hockey", (cx - lx, 0, cz - lz), (cx + lx, 0.84, cz + lz))
-        self.use("air_hockey", "machine", "Air hockey", cx - lx - 0.5, cz, 0.9, 90)
+        cx, cz, top = HOCKEY_X, HOCKEY_Z, HOCKEY_TOP
+        L, W, g, t, rh = HOCKEY_L, HOCKEY_W, HOCKEY_GOAL, HOCKEY_RAIL, HOCKEY_RAIL_H
+        lx, lz = L + t, W + t                     # the table's outside, half its length and width
+        body = top - 0.12                         # the cabinet under the surface: from here up
+        red = self.neon_mat("hockey_red", (255, 50, 70), 3.5)
+        blue = self.neon_mat("hockey_blue", (40, 130, 255), 3.5)
+        cyan = self.neon_mat("cyan", ART.CYAN, 3.0)
+        # a pedestal under each end, a lit strip round the cabinet's foot
+        for xx in (cx - lx + 0.24, cx + lx - 0.24):
+            b.box((xx - 0.15, 0, cz - lz + 0.14), (xx + 0.15, body, cz + lz - 0.14), m["black"])
+            b.box((xx - 0.17, 0, cz - lz + 0.12), (xx + 0.17, 0.05, cz + lz - 0.12), m["chrome"])
+        b.box((cx - lx, body, cz - lz), (cx + lx, top - 0.004, cz + lz), m["black"])
+        for zz in (cz - lz - 0.006, cz + lz):
+            b.box((cx - lx, body + 0.02, zz), (cx + lx, body + 0.035, zz + 0.006), cyan)
+        # the playing surface
+        b.face([(cx - L, top, cz - W), (cx - L, top, cz + W), (cx + L, top, cz + W), (cx + L, top, cz - W)],
+               m["hockey"], [(0, 1), (0, 0), (1, 0), (1, 1)], (0, 1, 0))
+        # the side rails, and each end's either side of its goal; the goal's chute, its floor a puck's drop down
+        for zz in (cz - lz, cz + W):
+            b.box((cx - lx, top - 0.004, zz), (cx + lx, top + rh, zz + t), cyan)
+        for xx, mat in ((cx - lx, red), (cx + L, blue)):
+            b.box((xx, top - 0.004, cz - W), (xx + t, top + rh, cz - g), mat)
+            b.box((xx, top - 0.004, cz + g), (xx + t, top + rh, cz + W), mat)
+            b.box((xx, body, cz - g), (xx + t, top - 0.0455, cz + g), m["black"])
+            # (the chute's back, low behind the puck: it is seen lying there over it)
+            out = xx if xx < cx else xx + t - 0.006
+            b.box((out, top - 0.0455, cz - g), (out + 0.006, top - 0.012, cz + g), m["black"])
+        # the score board, hung over the table: a black box, chrome along its edges, its windows; rods up to the
+        # ceiling; AIR HOCKEY along two of its faces' tops
+        by, bf = HOCKEY_BOARD_Y, HOCKEY_BOARD_FACE
+        ww, wh = HOCKEY_WINDOW
+        y0, y1 = by - wh / 2 - 0.07, by + wh / 2 + 0.11
+        b.box((cx - bf, y0, cz - bf), (cx + bf, y1, cz + bf), m["black"])
+        for yy in (y0, y1 - 0.012):
+            b.box((cx - bf - 0.008, yy, cz - bf - 0.008), (cx + bf + 0.008, yy + 0.012, cz + bf + 0.008), m["chrome"])
+        glass = material("hockey_board_glass", color=(0.02, 0.02, 0.03), rough=0.15)
+        for nx, nz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            rx, rz = nz, -nx                          # (the right of someone in front of the face)
+            fx, fz = cx + nx * (bf + 0.001), cz + nz * (bf + 0.001)
+            for side in (-1, 1):
+                mx, mz = fx + rx * side * HOCKEY_DIGIT_X, fz + rz * side * HOCKEY_DIGIT_X
+                pts = [(mx - rx * ww / 2, by - wh / 2, mz - rz * ww / 2), (mx + rx * ww / 2, by - wh / 2, mz + rz * ww / 2),
+                       (mx + rx * ww / 2, by + wh / 2, mz + rz * ww / 2), (mx - rx * ww / 2, by + wh / 2, mz - rz * ww / 2)]
+                b.face(pts, glass, None, (nx, 0, nz))
+            # a dash between the two scores, in the neon of the rails
+            b.face([(fx - rx * 0.025, by - 0.006, fz - rz * 0.025), (fx + rx * 0.025, by - 0.006, fz + rz * 0.025),
+                    (fx + rx * 0.025, by + 0.006, fz + rz * 0.025), (fx - rx * 0.025, by + 0.006, fz - rz * 0.025)],
+                   cyan, None, (nx, 0, nz))
+        for dz in (-0.18, 0.18):
+            b.cylinder((cx, y1, cz + dz), (0, 1, 0), 0.012, H - y1, m["chrome"], seg=8)
+        sign = self.neon_mat("cyan", ART.CYAN, 6.0)
+        for yaw, (nx, nz) in ((90, (1, 0)), (270, (-1, 0))):
+            text_mesh(f"sign_air_hockey_{yaw}", "AIR HOCKEY", 0.06, sign, self.coll,
+                      (cx + nx * (bf + 0.004), y1 - 0.06, cz + nz * (bf + 0.004)), yaw, depth=0.004)
+        # its lamp hangs from the arcade's own ceiling, so a room unlocked takes it down with the ceiling's
+        # (the medieval hall's 21 lamps and the rest kept would be one more than the renderer's 32)
+        self.light("air_hockey", cx, 3.2, cz, (0.92, 0.96, 1.0), 40, 4.0, shell=True)
+        # what the game reads
+        self.col("air_hockey", (cx - lx, 0, cz - lz), (cx + lx, top + rh, cz + lz))
+        self.use("air_hockey", "hockey", "Air hockey", cx, cz, 1.85, 90, y=top)
+        for i, (sx, yaw) in enumerate(((-1, 90.0), (1, 270.0))):
+            empty(f"SEAT_air_hockey_{i}", self.marks, G(cx + sx * HOCKEY_STAND, 0.0, cz), 'SINGLE_ARROW', 0.3,
+                  props={"usable": "air_hockey", "index": i, "yaw": yaw})
 
     def stage(self):
         """A lit dance floor, a step up, speakers either side and lights over it."""

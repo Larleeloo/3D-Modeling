@@ -32,6 +32,16 @@ And for the slot machines, whose reels the game turns behind the openings in the
     turns it round x to its place on the reel and sets the reel behind its machine's bezel;
   * slot_blur: the same, a reel turning too fast to see.
 
+And for the arcade's air hockey table (arcade_room.py's air_hockey), where the game moves them as the host
+plays the game (its hockey/Rink and mp/HockeyProps):
+
+  * hockey_puck: the puck, lying on the origin (HOCKEY_PUCK_R round, as the game's Rink.PUCK_R);
+  * hockey_mallet: a mallet standing on the origin (HOCKEY_MALLET_R round, as Rink.MALLET_R), its knob on top:
+    its material's tint is "mallet" (the game colours it each end's own: red, blue);
+  * hockey_segment: one segment of a digit on the table's score board, a pointed bar HOCKEY_SEGMENT long
+    along x, its face toward +z, its middle on the origin: its material's tint is "led" (the game lights
+    it in an end's colour, or leaves it dark).
+
 Their pictures: casino_art.py's poker_cards.png (also the game's own assets/casino/poker_cards.png,
 for the cards on the screen), casino_chips.png, roulette_wheel.png, roulette_chips.png and
 slot_symbols.png (also the game's own assets/casino/slot_symbols.png, for its screen).
@@ -249,6 +259,51 @@ def reel_tile(name, mat, cell, coll, seg=4):
     return b.finish(name, coll, smooth_angle=40)
 
 
+# the air hockey table's (the game's hockey/Rink and mp/HockeyProps must agree)
+HOCKEY_PUCK_R, HOCKEY_PUCK_H = 0.034, 0.012
+HOCKEY_MALLET_R = 0.05
+HOCKEY_SEGMENT = 0.1
+
+
+def hockey_puck(face, edge, coll):
+    """The puck: a disc lying on the origin, its edge darker, a ring on its top."""
+    b = Builder()
+    r, h, seg = HOCKEY_PUCK_R, HOCKEY_PUCK_H, 24
+    b.cylinder((0, 0, 0), (0, 1, 0), r, h, edge, seg=seg, caps=False)
+    ring = [(math.cos(2 * math.pi * k / seg), math.sin(2 * math.pi * k / seg)) for k in range(seg)]
+    b.face([(r * c, h, r * sn) for c, sn in ring], face, None, (0, 1, 0))
+    b.face([(r * c, 0.0, r * sn) for c, sn in ring], face, None, (0, -1, 0))
+    # (a dot in the middle of its top)
+    b.cylinder((0, h, 0), (0, 1, 0), r * 0.36, 0.0008, edge, seg=seg)
+    return b.finish("hockey_puck", coll, smooth_angle=50)
+
+
+def hockey_mallet(body, rim, coll):
+    """A mallet: a broad foot, its edge bevelled to a white rim, a dome up to the handle, the knob on top."""
+    b = Builder()
+    r = HOCKEY_MALLET_R
+    b.cylinder((0, 0, 0), (0, 1, 0), r, 0.012, body, seg=28)
+    b.cylinder((0, 0.012, 0), (0, 1, 0), r, 0.005, rim, seg=28, caps=False, r2=r * 0.99)
+    b.cylinder((0, 0.017, 0), (0, 1, 0), r * 0.99, 0.007, body, seg=28, caps=False, r2=r * 0.86)
+    b.cylinder((0, 0.024, 0), (0, 1, 0), r * 0.86, 0.012, body, seg=28, caps=True, r2=r * 0.4)
+    b.cylinder((0, 0.034, 0), (0, 1, 0), 0.016, 0.03, body, seg=16, caps=False, r2=0.015)
+    b.sphere((0, 0.074, 0), 0.023, body, seg=18, rings=10, squash=0.82)
+    return b.finish("hockey_mallet", coll, smooth_angle=55)
+
+
+def hockey_segment(led, coll):
+    """One segment of a digit: a bar pointed at both ends, HOCKEY_SEGMENT long along x, 0.016 tall, its face
+    toward +z."""
+    b = Builder()
+    hl, hw, d = HOCKEY_SEGMENT / 2, 0.008, 0.002
+    outline = [(-hl, 0), (-hl + hw, -hw), (hl - hw, -hw), (hl, 0), (hl - hw, hw), (-hl + hw, hw)]
+    b.face([(x, y, d) for x, y in outline], led, None, (0, 0, 1))
+    b.face([(x, y, -d) for x, y in outline], led, None, (0, 0, -1))
+    for (xa, ya), (xb, yb) in zip(outline, outline[1:] + outline[:1]):
+        b.face([(xa, ya, -d), (xb, yb, -d), (xb, yb, d), (xa, ya, d)], led, None, (yb - ya, -(xb - xa), 0))
+    return b.finish("hockey_segment", coll)
+
+
 def main(out_dir):
     t0 = time.time()
     os.makedirs(out_dir, exist_ok=True)
@@ -288,8 +343,20 @@ def main(out_dir):
     for i in range(len(CA.SLOT_SYMBOLS)):
         reel_tile(f"slot_symbol_{i}", symbols, i, coll)
     reel_tile("slot_blur", symbols, len(CA.SLOT_SYMBOLS), coll)
+    # the air hockey table's: the puck, a mallet (coloured by the game: its tint), a digit's segment (lit by it)
+    puck = material("hockey_puck", color=(1.0, 0.76, 0.1), rough=0.3, emit=(1.0, 0.72, 0.08), strength=0.25)
+    puck_edge = material("hockey_puck_edge", color=(0.62, 0.4, 0.04), rough=0.35)
+    mallet = material("hockey_mallet", color=(0.9, 0.9, 0.9), rough=0.28, emit=(1.0, 1.0, 1.0), strength=0.12)
+    mallet["tint"] = "mallet"
+    rim = material("hockey_mallet_rim", color=(0.92, 0.92, 0.95), rough=0.35)
+    led = material("hockey_led", color=(1.0, 1.0, 1.0), rough=0.4, emit=(1.0, 1.0, 1.0), strength=3.0)
+    led["tint"] = "led"
+    hockey_puck(puck, puck_edge, coll)
+    hockey_mallet(mallet, rim, coll)
+    hockey_segment(led, coll)
     log(f"{n} cards, their back, {len(CA.CHIPS)} chips and the button; roulette's wheel, ball, dolly and "
-        f"{len(CA.WHEEL_CHIPS)} chips; {len(CA.SLOT_SYMBOLS)} reel symbols and a blur ({time.time() - t0:.0f} s)")
+        f"{len(CA.WHEEL_CHIPS)} chips; {len(CA.SLOT_SYMBOLS)} reel symbols and a blur; the air hockey puck, mallet "
+        f"and segment ({time.time() - t0:.0f} s)")
     AR.save_blend(os.path.join(out_dir, "poker_props.blend"))
     AR.export(os.path.join(out_dir, "poker_props.glb"), lights=False)
 

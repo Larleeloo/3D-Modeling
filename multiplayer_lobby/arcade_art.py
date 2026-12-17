@@ -282,6 +282,45 @@ def stage(n=512, cells=4, seed=9):
     return to8(img)
 
 
+# the air hockey table's two ends' colours (Larsons-Multiplayer-Game's mp/HockeyProps: its mallets, its digits)
+HOCKEY_RED, HOCKEY_BLUE = (255, 50, 70), (40, 130, 255)
+
+
+def hockey(w=1040, h=560, seed=17):
+    """The air hockey table's playing surface (arcade_room.py's air_hockey: 2.08 x 1.12 m inside the rails, at
+    500 pixels a metre), end 0's on the left: an icy white with a wash of each end's colour toward its end, the
+    air holes every 4 cm, the centre line and circle in red, each end's crease round its goal and a bar across
+    its goal's mouth in its colour."""
+    px = w / 2.08
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    u = (xx + 0.5) / px - 1.04             # metres from the middle, along the table
+    v = (yy + 0.5) / px - 0.56             # and across it
+    img = np.zeros((h, w, 3))
+    img[:] = np.array([226, 236, 248], float) / 255
+    for side, col in ((-1, HOCKEY_RED), (1, HOCKEY_BLUE)):
+        k = (np.clip(u * side / 1.04, 0, 1) ** 1.6 * 0.12)[..., None]
+        img = img * (1 - k) + np.array(col, float) / 255 * k
+
+    def paint(mask, col, a=1.0):
+        img[mask] = img[mask] * (1 - a) + np.array(col, float) / 255 * a
+
+    # the air holes, every 4 cm
+    du = (u + 1.04) % 0.04 - 0.02
+    dv = (v + 0.56) % 0.04 - 0.02
+    holes = np.hypot(du, dv) < 0.0034
+    img[holes] *= 0.6
+    # the centre line and circle; each end's crease and goal mouth
+    line = (225, 40, 60)
+    paint(np.abs(u) < 0.006, line)
+    paint(np.abs(np.hypot(u, v) - 0.16) < 0.005, line)
+    for side, col in ((-1, HOCKEY_RED), (1, HOCKEY_BLUE)):
+        paint(np.abs(np.hypot(u - side * 1.04, v) - 0.22) < 0.005, col)
+        paint((np.abs(u - side * 1.04) < 0.014) & (np.abs(v) < 0.15), col, 0.85)
+    # (a little grain, as a printed top has)
+    img += (noise(h, w, 20, seed) - 0.5)[..., None] * 0.035
+    return to8(img)
+
+
 def poster(kind, w=512, h=768, seed=11):
     """A poster for a game the arcade does not have (yet): 'drive' (a road to
     the sunset), 'robots' (pixel robots and a score), 'space' (a ship among stars)."""
@@ -575,6 +614,7 @@ def write_all(out_dir=OUT, new_art=False):
         "arcade_wainscot.png": wainscot,
         "arcade_ceiling.png": ceiling,
         "arcade_stage.png": stage,
+        "arcade_hockey.png": hockey,
         "arcade_poster_drive.png": lambda: poster("drive"),
         "arcade_poster_robots.png": lambda: poster("robots"),
         "arcade_poster_space.png": lambda: poster("space"),
