@@ -2004,13 +2004,15 @@ on the left two craps tables and the lounge bar along the wall (its back bar of
 bottles under a gilt mirror); on the right two roulette tables (their wheels at
 the players' left, the layout reading the right way round from the five stools) and
 a grand piano with its lid up on a little stage with velvet drapes; in the back
-corners the poker room's three Texas hold'em tables and four blackjack tables;
+corners the poker room's three Texas hold'em tables and four blackjack tables
+(seven stools round each one's curve, one at each betting circle);
 on the back wall the cashier's cage between the two big wheels (the Big Six).
 The tables have their felts (`felt_poker.jpg`, `felt_blackjack.jpg`,
 `felt_craps.jpg`, `felt_roulette.jpg`, `felt_wheel.jpg`), chips, cards and dice
 laid out - except the poker tables, which keep only the dealer's tray of chips,
-and the roulette tables, which keep none: the game deals their cards, stacks
-their bets, turns the roulette wheels and rolls their balls itself, with
+the blackjack tables, which keep only the dealer's chips, the shoe and the
+discard holder, and the roulette tables, which keep none: the game deals their
+cards, stacks their bets, turns the roulette wheels and rolls their balls itself, with
 `casino_props.py`'s `poker_props.glb`
 (its cards and the board's places printed on `felt_poker.jpg` match; the
 roulette bowl's track and pockets are the heights the game rests the ball on),
@@ -2026,7 +2028,9 @@ under the game's 32), and:
   table from the dealer's place): on the floor at the chair's middle, with its `usable`
   (`poker_<n>`), `index` and `yaw` (the way a player sitting there faces);
   `SEAT_roulette_<n>_<k>` the same for each roulette stool (k 0 to 4, along
-  the players' side), and `SEAT_slots_<nn>_0` for each slot machine's stool
+  the players' side), `SEAT_blackjack_<n>_<k>` for each blackjack stool (k 0
+  to 6 round the curve from the dealer's left, "first base", the first dealt
+  to), and `SEAT_slots_<nn>_0` for each slot machine's stool
   (0.77 m in front of the machine, facing it; its `USE_slots_<nn>` 0.95 m out);
 * `PORTAL_arcade`, the middle of the entrance's sill: its `yaw` (180: its front
   faces into the hall), `width` and `height` (the arcade's doorway's), and `to`
