@@ -3,10 +3,11 @@ The casino's textures, made with numpy and Pillow (no Blender needed): its
 carpets, damask walls, mahogany, marble, the coffered ceiling and the dome's
 painted sky; the tables' felts with their layouts printed on (Texas hold'em,
 blackjack, craps, roulette and the big wheel's), the roulette wheel's numbers,
-the big wheel's face, the slot machines' toppers, reels and glass, playing
-cards and chips, velvet, and the paintings in their gilt frames; and for the
-game's own screen at the roulette tables, the wheel's bowl, the layout to bet
-on and each stool's chips.
+the big wheel's face, the slot machines' art (topper, the bezel round the
+reels, the belly glass with what each pays, the cabinet's face), the symbols on
+their reels and the glass over them, playing cards and chips, velvet, and the
+paintings in their gilt frames; and for the game's own screen at the roulette
+tables, the wheel's bowl, the layout to bet on and each stool's chips.
 
     python casino_art.py [out_dir]      # writes every texture (casino_room.py runs it)
 
@@ -905,59 +906,488 @@ def big_six(n=2048):
 
 # ------------------------------------------------------------------ slot machines
 
+# The game's casino/Reels.java plays the reels these pictures are of: the symbols in its order (SLOT_SYMBOLS:
+# the cells of slot_symbols.png, four to a row, then a blurred cell for a reel turning too fast to see), and
+# each theme's pays as its THEMES have them (the belly glass says what pays) - change the two together.
+SLOT_SYMBOLS = ["blank", "seven", "bar", "double_bar", "triple_bar", "cherry", "bell", "lemon", "plum", "coin",
+                "diamond", "star", "horseshoe", "clover", "grapes", "gold_bar", "crown", "melon"]
+SLOT_CELL = (320, 216)          # a symbol's cell (the reels' tiles are 0.149 x 0.1035 m: about the same shape)
+SLOT_COLS, SLOT_ROWS = 4, 5
+REEL_IVORY = (248, 243, 230)
+# the five lines' colours, 1 to 5 (the game's mp/SlotPanel draws them the same)
+SLOT_LINES = [(232, 44, 44), (250, 192, 40), (54, 190, 86), (64, 134, 240), (214, 72, 204)]
+
 SLOT_THEMES = [
-    # (name on the topper, its colours top and bottom, the reels' symbols)
-    ("777", (190, 16, 26), (90, 6, 14), ["seven", "bar", "cherry", "seven", "bell"]),
-    ("JACKPOT", (210, 140, 20), (110, 50, 8), ["bell", "seven", "bar", "lemon", "cherry"]),
-    ("DIAMONDS", (30, 80, 190), (10, 24, 80), ["diamond", "seven", "diamond", "bar", "star"]),
-    ("LUCKY STARS", (120, 30, 170), (44, 8, 80), ["star", "cherry", "seven", "star", "bell"]),
-    ("GOLD RUSH", (20, 120, 70), (6, 50, 30), ["bar", "bell", "seven", "cherry", "diamond"]),
+    # (name on the topper, its colours top and bottom, what pays: (symbols, how many from the left, times the
+    # line's bet), the most first)
+    ("777", (190, 16, 26), (90, 6, 14),
+     [(["seven"], 3, 1000), (["triple_bar"], 3, 100), (["double_bar"], 3, 60), (["cherry"], 3, 40),
+      (["bar"], 3, 30), (["bar", "double_bar", "triple_bar"], 3, 12), (["cherry"], 2, 6), (["cherry"], 1, 3)]),
+    ("JACKPOT", (210, 140, 20), (110, 50, 8),
+     [(["coin"], 3, 2000), (["seven"], 3, 100), (["bell"], 3, 30), (["plum"], 3, 10), (["lemon"], 3, 5),
+      (["cherry"], 3, 4), (["cherry"], 2, 2), (["cherry"], 1, 1)]),
+    ("DIAMONDS", (30, 80, 190), (10, 24, 80),
+     [(["diamond"], 3, 750), (["seven"], 3, 120), (["star"], 3, 35), (["bell"], 3, 15), (["bar"], 3, 8),
+      (["cherry"], 3, 6), (["cherry"], 2, 2), (["cherry"], 1, 1)]),
+    ("LUCKY STARS", (120, 30, 170), (44, 8, 80),
+     [(["star"], 3, 250), (["horseshoe"], 3, 80), (["clover"], 3, 25), (["bell"], 3, 14), (["grapes"], 3, 8),
+      (["cherry"], 3, 5), (["cherry"], 2, 2), (["cherry"], 1, 1)]),
+    ("GOLD RUSH", (20, 120, 70), (6, 50, 30),
+     [(["gold_bar"], 3, 1200), (["crown"], 3, 100), (["seven"], 3, 60), (["bell"], 3, 18), (["melon"], 3, 5),
+      (["cherry"], 3, 4), (["cherry"], 2, 2), (["cherry"], 1, 1)]),
 ]
 
 
-def symbol(d, kind, cx, cy, r):
-    """A reel's picture centred at (cx, cy), about r across its half."""
-    if kind == "cherry":
-        d.line([(cx - r * 0.35, cy + r * 0.2), (cx + r * 0.1, cy - r * 0.75)], fill=(30, 120, 40), width=max(2, int(r * 0.1)))
-        d.line([(cx + r * 0.4, cy + r * 0.25), (cx + r * 0.1, cy - r * 0.75)], fill=(30, 120, 40), width=max(2, int(r * 0.1)))
-        d.ellipse([cx + r * 0.05, cy - r * 0.95, cx + r * 0.55, cy - r * 0.65], fill=(40, 150, 50))
-        for ox in (-0.35, 0.4):
-            d.ellipse([cx + (ox - 0.38) * r, cy - 0.1 * r, cx + (ox + 0.38) * r, cy + 0.66 * r], fill=(210, 20, 30),
-                      outline=(120, 0, 10), width=2)
-            d.ellipse([cx + (ox - 0.2) * r, cy + 0.02 * r, cx + (ox - 0.05) * r, cy + 0.18 * r], fill=(255, 160, 160))
-    elif kind == "bar":
-        d.rounded_rectangle([cx - r * 0.9, cy - r * 0.38, cx + r * 0.9, cy + r * 0.38], radius=r * 0.12,
-                            fill=(20, 20, 24), outline=GOLD, width=max(2, int(r * 0.08)))
-        centred(d, cx, cy, "BAR", font(max(8, int(r * 0.55))), (250, 248, 240))
-    elif kind == "seven":
-        f = font(max(10, int(r * 1.9)))
-        centred(d, cx, cy, "7", f, (220, 20, 30), stroke=max(2, int(r * 0.08)), stroke_fill=GOLD)
+def _grad(w, h, top, bottom, x0=0.0, y0=0.0, x1=0.0, y1=1.0):
+    """An opaque picture w x h shading from top to bottom along (x0, y0) -> (x1, y1) (fractions of it)."""
+    yy, xx = np.mgrid[0:h, 0:w]
+    dx, dy = x1 - x0, y1 - y0
+    t = ((xx / max(1, w - 1) - x0) * dx + (yy / max(1, h - 1) - y0) * dy) / max(1e-9, dx * dx + dy * dy)
+    t = np.clip(t, 0, 1)[..., None]
+    col = np.array(top, float)[None, None, :] * (1 - t) + np.array(bottom, float)[None, None, :] * t
+    a = np.full((h, w, 1), 255.0)
+    return Image.fromarray(np.concatenate([col, a], axis=2).clip(0, 255).astype(np.uint8), "RGBA")
+
+
+def _mask(w, h, draw):
+    """A mask w x h: what draw(d) fills with 255."""
+    m = Image.new("L", (w, h), 0)
+    draw(ImageDraw.Draw(m))
+    return m
+
+
+def _fill(layer, mask, top, bottom, **along):
+    """Paint mask on layer in a shading from top to bottom."""
+    layer.paste(_grad(layer.width, layer.height, top, bottom, **along), (0, 0), mask)
+
+
+def _outline(layer, mask, colour, width):
+    """A line round mask's edge, outside it, width wide."""
+    grown = mask.filter(ImageFilter.MaxFilter(width * 2 + 1))
+    ring_ = Image.fromarray(np.clip(np.asarray(grown, int) - np.asarray(mask, int), 0, 255).astype(np.uint8))
+    layer.paste(Image.new("RGBA", layer.size, (*colour, 255)), (0, 0), ring_)
+
+
+def _gloss(layer, mask, box, strength=0.55):
+    """A soft shine within mask: a white ellipse over box, blurred, kept inside the shape."""
+    w, h = layer.size
+    shine = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(shine).ellipse(box, fill=int(255 * strength))
+    shine = shine.filter(ImageFilter.GaussianBlur(max(2, (box[2] - box[0]) * 0.12)))
+    shine = Image.fromarray((np.asarray(shine, float) * np.asarray(mask, float) / 255).astype(np.uint8))
+    layer.paste(Image.new("RGBA", (w, h), (255, 255, 255, 255)), (0, 0), shine)
+
+
+def _shape(layer, draw, top, bottom, line, width, gloss=None, **along):
+    """A shape (what draw fills): shaded top to bottom, outlined, with a shine over gloss (a box)."""
+    m = _mask(layer.width, layer.height, draw)
+    _outline(layer, m, line, width)
+    _fill(layer, m, top, bottom, **along)
+    if gloss is not None:
+        _gloss(layer, m, gloss)
+    return m
+
+
+def _text_mask(w, h, cx, cy, text, f, stroke=0):
+    m = Image.new("L", (w, h), 0)
+    centred(ImageDraw.Draw(m), cx, cy, text, f, 255, stroke=stroke, stroke_fill=255)
+    return m
+
+
+def _bar_plate(layer, cx, cy, pw, ph, plate, plate_dark, letters="BAR"):
+    """One bar: a rounded plate, gilt-edged, BAR across it."""
+    w, h = layer.size
+    box = [cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2]
+    m = _shape(layer, lambda d: d.rounded_rectangle(box, radius=ph * 0.22, fill=255), plate, plate_dark,
+               GOLD_DARK, max(3, int(ph * 0.06)))
+    inner = [box[0] + ph * 0.1, box[1] + ph * 0.1, box[2] - ph * 0.1, box[3] - ph * 0.1]
+    ImageDraw.Draw(layer).rounded_rectangle(inner, radius=ph * 0.16, outline=GOLD, width=max(2, int(ph * 0.05)))
+    f = font(int(ph * 0.62))
+    t = _text_mask(w, h, cx, cy + ph * 0.02, letters, f)
+    layer.paste(_grad(w, h, (255, 252, 240), (226, 214, 190), y0=(cy - ph / 2) / h, y1=(cy + ph / 2) / h),
+                (0, 0), t)
+    _gloss(layer, m, [box[0] + pw * 0.05, box[1] - ph * 0.25, box[2] - pw * 0.05, cy - ph * 0.05], 0.3)
+
+
+def _star_points(cx, cy, r, inner=0.45, n=5, turn=-math.pi / 2):
+    return [(cx + (r if j % 2 == 0 else r * inner) * math.cos(turn + j * math.pi / n),
+             cy + (r if j % 2 == 0 else r * inner) * math.sin(turn + j * math.pi / n)) for j in range(2 * n)]
+
+
+def slot_symbol(kind, w, h):
+    """One symbol for the reels, drawn large on a clear picture w x h (its cell, at the scale it is drawn):
+    bold, outlined, shaded, with a shine - to be set on the reel's ivory."""
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    cx, cy = w / 2, h / 2
+    s = h / 2 * 0.84                    # about the symbol's half height
+    ow = max(3, int(h * 0.018))         # the dark line round it
+    d = ImageDraw.Draw(layer)
+    if kind == "blank":
+        return layer
+    if kind == "seven":
+        f = font(int(h * 1.06))
+        m = _text_mask(w, h, cx, cy + h * 0.01, "7", f, stroke=int(h * 0.012))
+        gold = m.filter(ImageFilter.MaxFilter(ow * 3 // 2 * 2 + 1))
+        _outline(layer, gold, (70, 0, 6), ow)
+        layer.paste(_grad(w, h, GOLD_LIGHT, GOLD_DARK), (0, 0),
+                    Image.fromarray(np.clip(np.asarray(gold, int) - np.asarray(m, int), 0, 255).astype(np.uint8)))
+        _fill(layer, m, (246, 44, 40), (150, 0, 12))
+        _gloss(layer, m, [cx - s * 0.6, cy - s * 1.05, cx + s * 0.8, cy - s * 0.35], 0.3)
+    elif kind in ("bar", "double_bar", "triple_bar"):
+        n = {"bar": 1, "double_bar": 2, "triple_bar": 3}[kind]
+        plate, dark = {1: ((52, 50, 58), (12, 12, 16)), 2: ((44, 86, 190), (14, 30, 92)),
+                       3: ((206, 34, 40), (110, 8, 16))}[n]
+        ph = {1: h * 0.44, 2: h * 0.34, 3: h * 0.245}[n]
+        gap = ph * 0.14
+        total = n * ph + (n - 1) * gap
+        for i in range(n):
+            y = cy - total / 2 + ph / 2 + i * (ph + gap)
+            _bar_plate(layer, cx, y, w * (0.62 if n == 1 else 0.56), ph, plate, dark)
+    elif kind == "cherry":
+        # two cherries on stems joined at the top, a leaf
+        stem = (40, 110, 30)
+        for (x0, y0) in ((cx - s * 0.52, cy + s * 0.18), (cx + s * 0.46, cy + s * 0.32)):
+            d.line([(x0, y0 - s * 0.35), (cx + s * 0.1, cy - s * 0.78)], fill=(20, 60, 16), width=int(s * 0.13))
+            d.line([(x0, y0 - s * 0.35), (cx + s * 0.1, cy - s * 0.78)], fill=stem, width=int(s * 0.08))
+        _shape(layer, lambda dd: dd.polygon([(cx + s * 0.08, cy - s * 0.8), (cx + s * 0.5, cy - s * 1.0),
+                                             (cx + s * 0.95, cy - s * 0.86), (cx + s * 0.55, cy - s * 0.62)], fill=255),
+               (110, 200, 70), (30, 110, 30), (16, 60, 14), ow)
+        d.line([(cx + s * 0.12, cy - s * 0.79), (cx + s * 0.85, cy - s * 0.86)], fill=(20, 80, 20), width=max(2, ow // 2))
+        for (x0, y0) in ((cx - s * 0.52, cy + s * 0.18), (cx + s * 0.46, cy + s * 0.32)):
+            r = s * 0.5
+            box = [x0 - r, y0 - r, x0 + r, y0 + r]
+            _shape(layer, lambda dd, b=box: dd.ellipse(b, fill=255), (240, 50, 56), (130, 0, 18), (70, 0, 8), ow,
+                   gloss=[x0 - r * 0.7, y0 - r * 0.85, x0 + r * 0.05, y0 - r * 0.1],
+                   x0=0.3, y0=(y0 - r) / h, x1=0.6, y1=(y0 + r) / h)
     elif kind == "bell":
-        d.pieslice([cx - r * 0.7, cy - r * 0.85, cx + r * 0.7, cy + r * 0.5], 180, 360, fill=(240, 190, 40),
-                   outline=(150, 100, 10), width=2)
-        d.polygon([(cx - r * 0.7, cy - r * 0.18), (cx + r * 0.7, cy - r * 0.18), (cx + r * 0.9, cy + r * 0.5),
-                   (cx - r * 0.9, cy + r * 0.5)], fill=(240, 190, 40), outline=(150, 100, 10))
-        d.ellipse([cx - r * 0.18, cy + r * 0.45, cx + r * 0.18, cy + r * 0.8], fill=(150, 100, 10))
-    elif kind == "diamond":
-        pts = [(cx, cy - r * 0.85), (cx + r * 0.8, cy - r * 0.15), (cx, cy + r * 0.9), (cx - r * 0.8, cy - r * 0.15)]
-        d.polygon(pts, fill=(80, 170, 255), outline=(20, 60, 160))
-        d.line([(cx - r * 0.8, cy - r * 0.15), (cx + r * 0.8, cy - r * 0.15)], fill=(200, 236, 255), width=2)
-        d.polygon([(cx, cy - r * 0.85), (cx + r * 0.3, cy - r * 0.15), (cx, cy + r * 0.9), (cx - r * 0.3, cy - r * 0.15)],
-                  fill=(150, 210, 255))
+        def bell(dd):
+            dd.pieslice([cx - s * 0.62, cy - s * 0.95, cx + s * 0.62, cy + s * 0.3], 180, 360, fill=255)
+            dd.polygon([(cx - s * 0.62, cy - s * 0.33), (cx + s * 0.62, cy - s * 0.33), (cx + s * 0.92, cy + s * 0.55),
+                        (cx - s * 0.92, cy + s * 0.55)], fill=255)
+            dd.rounded_rectangle([cx - s * 0.98, cy + s * 0.45, cx + s * 0.98, cy + s * 0.68], radius=s * 0.1, fill=255)
+        d.ellipse([cx - s * 0.22, cy + s * 0.5, cx + s * 0.22, cy + s * 0.92], fill=(120, 80, 6), outline=(60, 36, 0),
+                  width=ow)
+        m = _shape(layer, bell, (255, 226, 96), (196, 128, 12), (96, 58, 0), ow,
+                   gloss=[cx - s * 0.5, cy - s * 0.85, cx - s * 0.05, cy + s * 0.3], x0=0.2, y0=0.1, x1=0.8, y1=0.9)
+        d.ellipse([cx - s * 0.12, cy - s * 1.08, cx + s * 0.12, cy - s * 0.84], fill=(196, 128, 12), outline=(96, 58, 0),
+                  width=ow)
+        d.line([(cx - s * 0.9, cy + s * 0.47), (cx + s * 0.9, cy + s * 0.47)], fill=(150, 96, 6), width=max(2, ow))
     elif kind == "lemon":
-        d.ellipse([cx - r * 0.8, cy - r * 0.55, cx + r * 0.8, cy + r * 0.55], fill=(250, 220, 40), outline=(170, 140, 0),
-                  width=2)
+        def lemon(dd):
+            dd.ellipse([cx - s * 0.95, cy - s * 0.62, cx + s * 0.95, cy + s * 0.62], fill=255)
+            dd.ellipse([cx - s * 1.12, cy - s * 0.12, cx - s * 0.8, cy + s * 0.12], fill=255)
+            dd.ellipse([cx + s * 0.8, cy - s * 0.12, cx + s * 1.12, cy + s * 0.12], fill=255)
+        _shape(layer, lemon, (255, 240, 90), (222, 176, 10), (120, 92, 0), ow,
+               gloss=[cx - s * 0.7, cy - s * 0.55, cx + s * 0.2, cy - s * 0.05])
+        for k in range(14):
+            a = 2 * math.pi * k / 14
+            x, y = cx + math.cos(a) * s * 0.5, cy + math.sin(a) * s * 0.32
+            d.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(214, 168, 8))
+    elif kind == "plum":
+        _shape(layer, lambda dd: dd.polygon([(cx + s * 0.05, cy - s * 0.62), (cx + s * 0.45, cy - s * 1.02),
+                                             (cx + s * 0.85, cy - s * 0.92), (cx + s * 0.4, cy - s * 0.62)], fill=255),
+               (110, 200, 70), (30, 110, 30), (16, 60, 14), ow)
+        _shape(layer, lambda dd: dd.ellipse([cx - s * 0.8, cy - s * 0.7, cx + s * 0.8, cy + s * 0.85], fill=255),
+               (170, 80, 200), (62, 10, 90), (34, 0, 50), ow,
+               gloss=[cx - s * 0.6, cy - s * 0.55, cx - s * 0.05, cy + s * 0.15], x0=0.2, y0=0.1, x1=0.8, y1=0.9)
+        d.arc([cx - s * 0.2, cy - s * 0.6, cx + s * 0.5, cy + s * 0.8], 200, 280, fill=(80, 20, 110), width=max(2, ow))
+    elif kind == "coin":
+        r = s * 0.95
+        _shape(layer, lambda dd: dd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=255), GOLD_LIGHT, (170, 110, 20),
+               (90, 54, 0), ow, x0=0.2, y0=0.0, x1=0.8, y1=1.0)
+        _shape(layer, lambda dd: dd.ellipse([cx - r * 0.8, cy - r * 0.8, cx + r * 0.8, cy + r * 0.8], fill=255),
+               (196, 136, 30), (248, 210, 110), (150, 100, 20), max(2, ow // 2), x0=0.2, y0=0.0, x1=0.8, y1=1.0)
+        for k in range(24):
+            a = 2 * math.pi * k / 24
+            x, y = cx + math.cos(a) * r * 0.9, cy + math.sin(a) * r * 0.9
+            d.ellipse([x - r * 0.035, y - r * 0.035, x + r * 0.035, y + r * 0.035], fill=(255, 236, 170))
+        f = font(int(r * 0.95))
+        centred(d, cx + r * 0.03, cy + r * 0.05, "LC", f, (120, 74, 6))
+        centred(d, cx, cy, "LC", f, (255, 232, 150))
+        _gloss(layer, _mask(w, h, lambda dd: dd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=255)),
+               [cx - r * 0.8, cy - r * 0.9, cx + r * 0.2, cy - r * 0.1], 0.35)
+    elif kind == "diamond":
+        top_y, girdle, bottom = cy - s * 0.6, cy - s * 0.12, cy + s * 0.95
+        tw, gw = s * 0.62, s * 1.12
+        outline_ = [(cx - tw, top_y), (cx + tw, top_y), (cx + gw, girdle), (cx, bottom), (cx - gw, girdle)]
+        m = _mask(w, h, lambda dd: dd.polygon(outline_, fill=255))
+        _outline(layer, m, (10, 34, 90), ow)
+        facets = [
+            ([(cx - tw, top_y), (cx - tw * 0.3, top_y), (cx - gw * 0.45, girdle), (cx - gw, girdle)], (150, 210, 255)),
+            ([(cx - tw * 0.3, top_y), (cx + tw * 0.3, top_y), (cx + gw * 0.45, girdle), (cx - gw * 0.45, girdle)],
+             (214, 240, 255)),
+            ([(cx + tw * 0.3, top_y), (cx + tw, top_y), (cx + gw, girdle), (cx + gw * 0.45, girdle)], (90, 160, 240)),
+            ([(cx - gw, girdle), (cx - gw * 0.45, girdle), (cx, bottom)], (60, 130, 230)),
+            ([(cx - gw * 0.45, girdle), (cx + gw * 0.45, girdle), (cx, bottom)], (120, 190, 255)),
+            ([(cx + gw * 0.45, girdle), (cx + gw, girdle), (cx, bottom)], (30, 84, 190)),
+        ]
+        for pts, col in facets:
+            d.polygon(pts, fill=(*col, 255))
+        for pts, _ in facets:
+            d.line(pts + [pts[0]], fill=(230, 246, 255), width=max(2, ow // 2))
+        _gloss(layer, m, [cx - tw * 0.9, top_y - s * 0.1, cx + tw * 0.2, girdle + s * 0.1], 0.4)
+        for (x, y, r) in ((cx + gw * 0.55, top_y + s * 0.05, s * 0.16), (cx - gw * 0.8, bottom - s * 0.35, s * 0.1)):
+            d.polygon(_star_points(x, y, r, inner=0.18, n=4), fill=(255, 255, 255, 255))
     elif kind == "star":
-        pts = [(cx + (r if j % 2 == 0 else r * 0.42) * math.cos(-math.pi / 2 + j * math.pi / 5),
-                cy + (r if j % 2 == 0 else r * 0.42) * math.sin(-math.pi / 2 + j * math.pi / 5)) for j in range(10)]
-        d.polygon(pts, fill=(255, 210, 40), outline=(170, 110, 0))
+        pts = _star_points(cx, cy + s * 0.06, s * 1.02, inner=0.46)
+        m = _mask(w, h, lambda dd: dd.polygon(pts, fill=255))
+        _outline(layer, m, (110, 64, 0), ow)
+        # each arm: a light half and a dark half, as if bevelled
+        c = (cx, cy + s * 0.06)
+        for j in range(10):
+            a, b = pts[j], pts[(j + 1) % 10]
+            col = (255, 230, 110) if j % 2 == 0 else (226, 150, 20)
+            d.polygon([c, a, b], fill=(*col, 255))
+        _gloss(layer, m, [cx - s * 0.6, cy - s * 0.9, cx + s * 0.1, cy - s * 0.1], 0.35)
+    elif kind == "horseshoe":
+        def shoe(dd):
+            dd.ellipse([cx - s * 0.85, cy - s * 0.6, cx + s * 0.85, cy + s * 1.0], fill=255)
+        def hole(dd):
+            dd.ellipse([cx - s * 0.48, cy - s * 0.25, cx + s * 0.48, cy + s * 0.66], fill=255)
+            dd.rectangle([cx - s * 0.48, cy - s * 0.95, cx + s * 0.48, cy + s * 0.2], fill=255)
+        outer = _mask(w, h, shoe)
+        cut = _mask(w, h, hole)
+        m = Image.fromarray(np.clip(np.asarray(outer, int) - np.asarray(cut, int), 0, 255).astype(np.uint8))
+        # (the arms carry on up past the round)
+        arms = _mask(w, h, lambda dd: [dd.rectangle([cx - s * 0.85, cy - s * 0.95, cx - s * 0.48, cy + s * 0.2], fill=255),
+                                       dd.rectangle([cx + s * 0.48, cy - s * 0.95, cx + s * 0.85, cy + s * 0.2], fill=255)])
+        m = Image.fromarray(np.maximum(np.asarray(m), np.asarray(arms)))
+        _outline(layer, m, (60, 60, 70), ow)
+        _fill(layer, m, (236, 236, 244), (130, 132, 146), x0=0.3, y0=0.0, x1=0.7, y1=1.0)
+        for side in (-1, 1):
+            for (x, y) in ((cx + side * s * 0.665, cy - s * 0.55), (cx + side * s * 0.665, cy - s * 0.12),
+                           (cx + side * s * 0.56, cy + s * 0.42), (cx + side * s * 0.26, cy + s * 0.74)):
+                d.ellipse([x - s * 0.055, y - s * 0.055, x + s * 0.055, y + s * 0.055], fill=(70, 70, 84))
+        _gloss(layer, m, [cx - s * 0.85, cy - s * 0.95, cx - s * 0.5, cy + s * 0.3], 0.5)
+        for side in (-1, 1):
+            d.rectangle([cx + side * s * 0.665 - s * 0.2, cy - s * 0.99, cx + side * s * 0.665 + s * 0.2, cy - s * 0.86],
+                        fill=(196, 160, 60), outline=(90, 64, 0), width=max(2, ow // 2))
+    elif kind == "clover":
+        green_l, green_d = (110, 214, 96), (20, 120, 40)
+        d.line([(cx, cy + s * 0.1), (cx + s * 0.35, cy + s * 1.0)], fill=(16, 70, 20), width=int(s * 0.16))
+        d.line([(cx, cy + s * 0.1), (cx + s * 0.35, cy + s * 1.0)], fill=(40, 140, 50), width=int(s * 0.09))
+        for k in range(4):
+            a = math.pi / 4 + k * math.pi / 2
+            lx, ly = cx + math.cos(a) * s * 0.42, cy - s * 0.08 + math.sin(a) * s * 0.42
+            # a heart: two rounds and a point toward the middle
+            r = s * 0.3
+            px, py = -math.cos(a), -math.sin(a)          # toward the middle
+            qx, qy = -py, px
+            c1 = (lx + qx * r * 0.55 - px * r * 0.15, ly + qy * r * 0.55 - py * r * 0.15)
+            c2 = (lx - qx * r * 0.55 - px * r * 0.15, ly - qy * r * 0.55 - py * r * 0.15)
+            tip = (lx + px * r * 1.25, ly + py * r * 1.25)
+
+            def leaf(dd, c1=c1, c2=c2, tip=tip, r=r, qx=qx, qy=qy):
+                dd.ellipse([c1[0] - r * 0.62, c1[1] - r * 0.62, c1[0] + r * 0.62, c1[1] + r * 0.62], fill=255)
+                dd.ellipse([c2[0] - r * 0.62, c2[1] - r * 0.62, c2[0] + r * 0.62, c2[1] + r * 0.62], fill=255)
+                dd.polygon([(c1[0] + qx * r * 0.6, c1[1] + qy * r * 0.6), tip, (c2[0] - qx * r * 0.6, c2[1] - qy * r * 0.6),
+                            c2, c1], fill=255)
+            _shape(layer, leaf, green_l, green_d, (10, 60, 20), ow, x0=0.2, y0=0.0, x1=0.8, y1=1.0)
+        for k in range(4):
+            a = math.pi / 4 + k * math.pi / 2
+            d.line([(cx, cy - s * 0.08), (cx + math.cos(a) * s * 0.5, cy - s * 0.08 + math.sin(a) * s * 0.5)],
+                   fill=(150, 230, 130), width=max(2, ow // 2))
+        _gloss(layer, layer.getchannel("A"), [cx - s * 0.7, cy - s * 0.9, cx, cy - s * 0.2], 0.2)
+    elif kind == "grapes":
+        _shape(layer, lambda dd: dd.polygon([(cx - s * 0.05, cy - s * 0.78), (cx + s * 0.5, cy - s * 1.04),
+                                             (cx + s * 0.95, cy - s * 0.84), (cx + s * 0.45, cy - s * 0.66)], fill=255),
+               (110, 200, 70), (30, 110, 30), (16, 60, 14), ow)
+        d.line([(cx - s * 0.1, cy - s * 0.72), (cx - s * 0.25, cy - s * 1.02)], fill=(70, 50, 20), width=int(s * 0.1))
+        rows_ = [(-0.62, 4), (-0.22, 3), (0.18, 3), (0.56, 2), (0.9, 1)]
+        r = s * 0.25
+        for ry, n in rows_:
+            for i in range(n):
+                x = cx + (i - (n - 1) / 2) * r * 1.75
+                y = cy + ry * s
+                _shape(layer, lambda dd, x=x, y=y: dd.ellipse([x - r, y - r, x + r, y + r], fill=255),
+                       (176, 96, 210), (70, 16, 110), (40, 0, 60), max(2, ow * 2 // 3),
+                       gloss=[x - r * 0.75, y - r * 0.8, x + r * 0.1, y - r * 0.05], x0=0.2, y0=(y - r) / h, x1=0.8,
+                       y1=(y + r) / h)
+    elif kind == "gold_bar":
+        # an ingot: its sloping top lighter, its front, stamped
+        tx0, tx1, ty = cx - s * 0.72, cx + s * 0.72, cy - s * 0.55
+        bx0, bx1, by = cx - s * 1.08, cx + s * 1.08, cy + s * 0.05
+        fy = cy + s * 0.62
+        top = [(tx0, ty), (tx1, ty), (bx1, by), (bx0, by)]
+        front = [(bx0, by), (bx1, by), (bx1 - s * 0.06, fy), (bx0 + s * 0.06, fy)]
+        m = _mask(w, h, lambda dd: [dd.polygon(top, fill=255), dd.polygon(front, fill=255)])
+        _outline(layer, m, (96, 58, 0), ow)
+        _fill(layer, _mask(w, h, lambda dd: dd.polygon(top, fill=255)), (255, 240, 150), (232, 182, 60))
+        _fill(layer, _mask(w, h, lambda dd: dd.polygon(front, fill=255)), (214, 150, 30), (150, 96, 10))
+        d.line([(bx0, by), (bx1, by)], fill=(255, 248, 200), width=max(2, ow // 2))
+        f = font(int(s * 0.42))
+        centred(d, cx, (by + fy) / 2 + s * 0.02, "GOLD", f, (120, 74, 6))
+        d.rectangle([cx - s * 0.32, ty + s * 0.14, cx + s * 0.32, by - s * 0.14], outline=(200, 150, 40),
+                    width=max(2, ow // 2))
+        _gloss(layer, m, [tx0, ty - s * 0.1, cx, by], 0.35)
+    elif kind == "crown":
+        base_y, band_top, peak = cy + s * 0.72, cy + s * 0.32, cy - s * 0.82
+        xs = [cx - s * 1.0, cx - s * 0.5, cx, cx + s * 0.5, cx + s * 1.0]
+        outline_ = [(cx - s * 0.92, base_y), (cx - s * 1.02, peak + s * 0.3)]
+        for i, x in enumerate(xs):
+            outline_.append((x, peak + (s * 0.3 if i in (0, 4) else s * 0.12 if i in (1, 3) else 0)))
+            if i < 4:
+                outline_.append(((x + xs[i + 1]) / 2, cy - s * 0.05))
+        outline_ += [(cx + s * 1.02, peak + s * 0.3), (cx + s * 0.92, base_y)]
+        m = _shape(layer, lambda dd: dd.polygon(outline_, fill=255), (255, 226, 96), (196, 128, 12), (96, 58, 0), ow,
+                   gloss=[cx - s * 0.8, peak, cx - s * 0.1, band_top])
+        _shape(layer, lambda dd: dd.rounded_rectangle([cx - s * 0.96, band_top, cx + s * 0.96, base_y], radius=s * 0.08,
+                                                      fill=255), (240, 190, 60), (170, 110, 10), (96, 58, 0), ow)
+        for i, x in enumerate(xs):
+            y = peak + (s * 0.3 if i in (0, 4) else s * 0.12 if i in (1, 3) else 0)
+            r = s * (0.13 if i == 2 else 0.1)
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 250, 230), outline=(96, 58, 0), width=max(2, ow // 2))
+        for x, col in ((cx - s * 0.55, (40, 110, 230)), (cx, (220, 30, 40)), (cx + s * 0.55, (40, 170, 80))):
+            r = s * 0.15
+            yy = (band_top + base_y) / 2
+            _shape(layer, lambda dd, x=x, r=r, yy=yy: dd.ellipse([x - r, yy - r * 0.8, x + r, yy + r * 0.8], fill=255),
+                   tuple(min(255, c + 70) for c in col), col, (40, 20, 0), max(2, ow // 2),
+                   gloss=[x - r * 0.7, yy - r * 0.8, x, yy - r * 0.1])
+    elif kind == "melon":
+        r = s * 1.15
+        oy = cy - s * 0.38
+        _shape(layer, lambda dd: dd.pieslice([cx - r, oy - r, cx + r, oy + r], 0, 180, fill=255), (80, 170, 60),
+               (20, 90, 30), (10, 50, 14), ow)
+        r2 = r * 0.9
+        d.pieslice([cx - r2, oy - r2, cx + r2, oy + r2], 0, 180, fill=(236, 240, 210, 255))
+        r3 = r * 0.82
+        m = _mask(w, h, lambda dd: dd.pieslice([cx - r3, oy - r3, cx + r3, oy + r3], 0, 180, fill=255))
+        _fill(layer, m, (255, 110, 110), (214, 30, 50))
+        for k, (fx, fy) in enumerate(((-0.45, 0.2), (0.0, 0.32), (0.45, 0.2), (-0.22, 0.5), (0.22, 0.5),
+                                      (-0.62, 0.08), (0.62, 0.08))):
+            x, y = cx + fx * r3, oy + fy * r3
+            d.ellipse([x - s * 0.05, y - s * 0.09, x + s * 0.05, y + s * 0.09], fill=(30, 20, 20, 255))
+        _gloss(layer, m, [cx - r3 * 0.8, oy, cx, oy + r3 * 0.45], 0.25)
+    return layer
+
+
+def _on_reel(layer, w, h):
+    """A symbol's picture on the reel's ivory, with a soft shadow under it."""
+    cell = Image.new("RGBA", (w, h), (*REEL_IVORY, 255))
+    a = layer.getchannel("A")
+    shadow = Image.new("L", (w, h), 0)
+    shadow.paste(a, (int(w * 0.01), int(h * 0.035)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(h * 0.025)).point(lambda v: int(v * 0.4))
+    cell.paste(Image.new("RGBA", (w, h), (60, 40, 30, 255)), (0, 0), shadow)
+    cell.alpha_composite(layer)
+    return cell
+
+
+def slot_symbols():
+    """The reels' symbols, slot_symbols.png: SLOT_SYMBOLS in order, four to a row, each on the reel's plain ivory
+    (no shading: the reels are drawn round, and lit); then a reel turning too fast to see - the symbols smeared
+    down it, the same at its top as at its foot, so the cells follow one another round a reel without a seam."""
+    cw, ch = SLOT_CELL
+    k = 3
+    W, H = cw * k, ch * k
+    atlas = Image.new("RGB", (cw * SLOT_COLS, ch * SLOT_ROWS), REEL_IVORY)
+    for i, kind in enumerate(SLOT_SYMBOLS):
+        cell = _on_reel(slot_symbol(kind, W, H), W, H)
+        atlas.paste(down(cell, (cw, ch)).convert("RGB"), ((i % SLOT_COLS) * cw, (i // SLOT_COLS) * ch))
+    # the blur: symbols scattered over a cell (round: what leaves at its foot comes in at its top), smeared down
+    mix = Image.new("RGBA", (W, H), (*REEL_IVORY, 255))
+    for kind, fx, fy, sc in (("seven", 0.34, 0.1, 0.8), ("cherry", 0.7, 0.42, 0.75), ("bar", 0.48, 0.7, 0.75),
+                             ("bell", 0.2, 0.52, 0.65), ("plum", 0.84, 0.02, 0.6), ("star", 0.6, 0.25, 0.55),
+                             ("diamond", 0.12, 0.85, 0.6), ("clover", 0.88, 0.75, 0.55)):
+        sym = slot_symbol(kind, int(W * sc), int(H * sc))
+        x, y = int(W * fx - sym.width / 2), int(H * fy - sym.height / 2)
+        for dy in (-H, 0, H):
+            mix.paste(sym, (x, y + dy), sym)
+    arr = np.asarray(mix.convert("RGB"), float)
+    out = np.zeros_like(arr)
+    n = 40
+    for t in range(n):
+        out += np.roll(arr, int(t * H * 0.7 / n), axis=0)
+    out /= n
+    streak = 0.94 + 0.06 * noise(1, W, 60, 77)[0][None, :, None]
+    out = out * 0.78 + np.array(REEL_IVORY, float)[None, None, :] * 0.22
+    blur = to_image(np.clip(out * streak + 6, 0, 255)).resize((cw, ch), Image.LANCZOS)
+    b = len(SLOT_SYMBOLS)
+    atlas.paste(blur, ((b % SLOT_COLS) * cw, (b // SLOT_COLS) * ch))
+    return atlas
+
+
+def slot_bezel_uv(x, y):
+    """Where a point of the bezel round the reels (metres: x across, -0.28 to 0.28; y up, 1.18 to 1.52) is on a
+    machine's art (UVs, v up): in its second quarter from the top, a hair in from that quarter's top and foot (so
+    the topper's and the glass's colours never bleed onto it)."""
+    return (x + 0.28) / 0.56, 0.5025 + (y - 1.18) / 0.34 * 0.245
+
+
+def _reels_bezel(img, d, y0, q, W, top, bottom):
+    """The reels' quarter of a machine's art: the bezel round the three openings onto the reels (the openings
+    themselves are holes in casino_room.py's bezel; behind them, the game turns the reels), gold round each, the
+    lines' numbers down both sides in their colours."""
+    # (in the bezel's own metres, as slot_bezel_uv lays them on the picture)
+    def px(x):
+        return slot_bezel_uv(x, 1.18)[0] * W
+
+    def py(y):
+        return y0 + (0.75 - slot_bezel_uv(0.0, y)[1]) / 0.25 * q
+    grad = np.linspace(0, 1, q)[:, None]
+    band_ = (np.array(bottom, float)[None, None, :] * 0.35 * (1 - grad[..., None])
+             + np.array(bottom, float) * 0.7 * grad[..., None])
+    img.paste(to_image(np.repeat(band_, W, axis=1)), (0, y0))
+    for c in SLOT_REEL_X:
+        x0, x1 = px(c - SLOT_REEL_W / 2), px(c + SLOT_REEL_W / 2)
+        y_top, y_bot = py(SLOT_OPEN[1]), py(SLOT_OPEN[0])
+        d.rounded_rectangle([x0 - 14, y_top - 14, x1 + 14, y_bot + 14], radius=18, outline=GOLD, width=10)
+        d.rounded_rectangle([x0 - 4, y_top - 4, x1 + 4, y_bot + 4], radius=8, outline=GOLD_DARK, width=6)
+    f = font(int(q * 0.085))
+    for side in (-1, 1):
+        cx = px(side * (0.28 - SLOT_MARGIN / 2))
+        for line, tabs in enumerate(SLOT_TABS):
+            row, nudge = tabs[0] if side < 0 else tabs[1]
+            y = py(SLOT_ROW_Y[row] + nudge)
+            col = SLOT_LINES[line]
+            r = q * 0.052
+            d.rounded_rectangle([cx - r * 1.05, y - r * 0.78, cx + r * 1.05, y + r * 0.78], radius=r * 0.4,
+                                fill=tuple(int(v * 0.85) for v in col), outline=GOLD_LIGHT, width=4)
+            centred(d, cx, y, str(line + 1), f, (255, 252, 240), stroke=3, stroke_fill=tuple(int(v * 0.4) for v in col))
+
+
+# where the reels' openings are in the bezel (metres, in a machine's axes - x across its front, y up, z out of it
+# - as casino_room.py's slot_machine builds it and the game's mp/SlotProps turns the reels behind them): each
+# reel's middle across, its width; the openings' foot and top; the margins holding the lines' numbers; the rows'
+# middles (top, middle, bottom); the bezel's face
+SLOT_REEL_X = (-0.161, 0.0, 0.161)
+SLOT_REEL_W = 0.149
+SLOT_OPEN = (1.205, 1.495)
+SLOT_MARGIN = 0.0445
+SLOT_ROW_Y = (1.45, 1.35, 1.25)
+SLOT_BEZEL_Z = 0.17
+# the reels themselves (casino_props.py's slot_symbol_<n>): each turns round an axis along x, SLOT_AXIS high
+# and out from the machine's middle, a drum SLOT_DRUM_R round with a symbol every SLOT_STEP degrees (the middle
+# row's at 0, the top row's 30 up), each symbol SLOT_TILE_W across
+SLOT_AXIS = (1.35, -0.045)
+SLOT_DRUM_R = 0.2
+SLOT_STEP = 30.0
+SLOT_TILE_W = 0.145
+# each line's number tabs: its row at the left and how far up or down from the row's middle (where two share a
+# row), then the same at the right
+SLOT_TABS = [((1, 0.0), (1, 0.0)), ((0, -0.024), (0, -0.024)), ((2, 0.024), (2, 0.024)),
+             ((0, 0.024), (2, -0.024)), ((2, -0.024), (0, 0.024))]
+
+
+def slot_glass(w=128, h=256):
+    """The glass over a machine's reels, slot_glass.png: clear in the middle, darker toward the top and the foot
+    (the reels curving away into the dark), a faint sheen across it."""
+    v, u = np.mgrid[0:h, 0:w]
+    t = np.abs(v / (h - 1) * 2 - 1)
+    dark = 0.8 * t ** 2.2
+    sheen = 0.09 * np.exp(-(((u / (w - 1)) * 0.45 + v / (h - 1) - 0.3) / 0.07) ** 2)
+    a = dark + sheen * (1 - dark)
+    col = (sheen * (1 - dark))[..., None] * np.array([255.0, 250, 240]) + dark[..., None] * np.array([6.0, 4, 4])
+    col = col / np.maximum(a, 1e-6)[..., None]
+    rgba = np.concatenate([col, (a * 255)[..., None]], axis=2)
+    return Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), "RGBA")
 
 
 def slot_art(k, w=512, h=1024):
     """A slot machine's lit art, one theme (SLOT_THEMES[k]), from the top: its topper (a quarter of
-    the height), the window onto its three reels, the belly glass with what pays, and the cabinet's
-    face below."""
-    name, top, bottom, reels = SLOT_THEMES[k]
+    the height), the bezel round its three reels, the belly glass with what pays (as the game pays it),
+    and the cabinet's face below."""
+    name, top, bottom, pays = SLOT_THEMES[k]
     s = 2
     W, H = w * s, h * s
     img = Image.new("RGB", (W, H), (10, 10, 12))
@@ -981,33 +1411,44 @@ def slot_art(k, w=512, h=1024):
     glow = glow.filter(ImageFilter.GaussianBlur(14))
     img.paste(glow, (0, 0), glow)
     centred(d, W / 2, q / 2, name, f, (255, 250, 236), stroke=6, stroke_fill=GOLD_DARK)
-    # the reels' window
-    y0 = q
-    d.rectangle([0, y0, W, y0 + q], fill=(16, 14, 18))
-    rx0, rw, gap = W * 0.06, W * 0.28, W * 0.02
-    for j in range(3):
-        x0 = rx0 + j * (rw + gap)
-        shade = np.abs(np.linspace(-1, 1, q - 40))[:, None] ** 2
-        reel = np.array((250, 246, 236), float)[None, None, :] * (1 - 0.55 * shade[..., None])
-        img.paste(to_image(np.repeat(reel, int(rw), axis=1)), (int(x0), y0 + 20))
-        for row, off in enumerate((-1, 0, 1)):
-            kind = reels[(j * 2 + row) % len(reels)] if off else reels[j % len(reels)]
-            cy = y0 + q / 2 + off * (q - 40) * 0.36
-            symbol(d, kind, x0 + rw / 2, cy, rw * 0.3)
-        d.rectangle([x0, y0 + 20, x0 + rw, y0 + q - 20], outline=(150, 150, 160), width=6)
-    d.line([(W * 0.03, y0 + q / 2), (W * 0.97, y0 + q / 2)], fill=(230, 30, 40), width=8)
-    # the belly glass: what pays
+    # the bezel round the reels
+    _reels_bezel(img, d, q, q, W, top, bottom)
+    # the belly glass: what pays, times the line's bet, in two columns
     y0 = 2 * q
     grad = np.linspace(0, 1, q)[:, None]
     band_ = (np.array(bottom, float)[None, None, :] * (1 - grad[..., None]) + np.array(top, float) * 0.6 * grad[..., None])
     img.paste(to_image(np.repeat(band_, W, axis=1)), (0, y0))
     d.rounded_rectangle([16, y0 + 16, W - 16, y0 + q - 16], radius=24, outline=GOLD, width=8)
-    pays = [(reels[0], "1000"), (reels[1], "250"), (reels[2], "100"), (reels[3], "50")]
-    for j, (kind, amount) in enumerate(pays):
-        cy = y0 + q * (0.17 + 0.22 * j)
+    centred(d, W / 2, y0 + q * 0.1, "PAYS  ×  LINE BET", font(int(q * 0.07)), GOLD_LIGHT)
+    cw, ch = SLOT_CELL
+    icon_h = int(q * 0.145)
+    icon_w = int(icon_h * cw / ch)
+    icons = {}
+
+    def icon(kind):
+        if kind not in icons:
+            icons[kind] = down(_on_reel(slot_symbol(kind, cw * 2, ch * 2), cw * 2, ch * 2), (icon_w, icon_h))
+        return icons[kind]
+    per = (len(pays) + 1) // 2
+    for j, (symbols, count, times) in enumerate(pays):
+        col_, row = j // per, j % per
+        cx0 = W * (0.06 + 0.47 * col_)
+        cy = y0 + q * (0.27 + 0.19 * row)
         for t in range(3):
-            symbol(d, kind, W * (0.14 + 0.13 * t), cy, q * 0.07)
-        centred(d, W * 0.72, cy, amount, font(int(q * 0.12)), GOLD_LIGHT)
+            x = int(cx0 + t * (icon_w + 6))
+            y = int(cy - icon_h / 2)
+            if t < count:
+                kind = symbols[t % len(symbols)] if len(symbols) > 1 else symbols[0]
+                img.paste(icon(kind).convert("RGB"), (x, y))
+                d.rectangle([x, y, x + icon_w, y + icon_h], outline=GOLD_DARK, width=2)
+            else:
+                d.rectangle([x, y, x + icon_w, y + icon_h], fill=REEL_IVORY, outline=GOLD_DARK, width=2)
+                centred(d, x + icon_w / 2, cy, "ANY", font(int(icon_h * 0.3)), (150, 130, 110))
+        if len(symbols) > 1:
+            centred(d, cx0 + 1.5 * icon_w + 6, cy - icon_h / 2 - 2, "ANY MIX", font(int(icon_h * 0.26)), GOLD_LIGHT,
+                    stroke=2, stroke_fill=(30, 10, 10))
+        centred(d, cx0 + 3 * (icon_w + 6) + W * 0.065, cy, f"{times:,}", font(int(q * 0.088)), GOLD_LIGHT,
+                stroke=2, stroke_fill=(30, 10, 10))
     # the cabinet's face: its colour, gold lines, the casino's crest
     y0 = 3 * q
     d.rectangle([0, y0, W, H], fill=tuple(int(v * 0.55) for v in bottom))
@@ -1573,6 +2014,8 @@ def write_all(out_dir=OUT):
         "poker_cards.png": deck(),
         "poker_cards_large.png": deck(large=True),
     }
+    made["slot_symbols.png"] = slot_symbols()
+    made["slot_glass.png"] = slot_glass()
     for k in range(len(SLOT_THEMES)):
         made[f"slot_art_{k}.png"] = slot_art(k)
     paths = {}
