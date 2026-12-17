@@ -1835,11 +1835,11 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 | `lobby_textures.py` | the cloth textures in `textures/`: denim, jersey, fleece, rib, leather, canvas, rubber, knit, hair, the T-shirts' prints |
 | `glb_finish.py` | the pass over every earlier character export: the lips baked into the face, the skin and brows made neutral so the game can tint them, what the game does not read left out, the images made smaller (and the .glb reader `lobby_characters_v2.py` uses, sparse morph targets too) |
 | `arcade_room.py` | `arcade_room.glb` / `.blend` and `arcade_cabinet.glb` / `.blend`, and the rooms the prize counter unlocks, `arcade_theme_office.glb`, `arcade_theme_medieval.glb` and `arcade_theme_beach.glb` |
-| `arcade_art.py` | the arcade's textures in `textures/` (`arcade_room.py` runs it) |
+| `arcade_art.py` | the arcade's textures in `textures/` (`arcade_room.py` runs it), among them the air hockey table's surface (`arcade_hockey.png`: the air holes, the centre line and circle, each end's crease in its colour) |
 | `arcade_theme_art.py` | the prize counter's rooms' textures in `textures/` (`arcade_room.py` runs it) |
 | `casino_room.py` | `casino_room.glb` / `.blend`: the casino, its tables, slot machines, wheels, cage, bar and stage |
 | `casino_art.py` | the casino's textures in `textures/` (`casino_room.py` runs it): the felts, the wheels, the slot machines' art, carpet, marble, damask, wood, the dome's sky, the paintings, and the deck of cards (`poker_cards.png`, 128 x 180 a card, for the felt's cards; and `poker_cards_large.png`, 256 x 360 a card, clear round the corners, for the game's poker screen, where a player's two cards and the board are drawn large). The cards are laid out as real ones are, so they read either way up: the rank and suit in the top-left corner and again upside down in the bottom-right, the pips where a real deck has them with the lower half's upside down, and the jacks, queens and kings double-headed (one half drawn, then turned round); the casino's loose cards (`casino_cards.png`) use the same faces. For roulette: the layout the game shows large to bet on (`roulette_layout.png`, cut from the table's own felt), each stool's chips (`roulette_chips.png`, eight colours) and the wheel's bowl seen from above (`roulette_bowl.png`), round the turning part's picture (`roulette_wheel.png`), for the big wheel the game shows while the ball spins. For the slot machines: the reels' symbols (`slot_symbols.png`: the 18 symbols the game's reels use, in its order - blank, seven, bar, double bar, triple bar, cherry, bell, lemon, plum, coin, diamond, star, horseshoe, clover, grapes, gold bar, crown, melon - four to a row, 320 x 216 a cell, on the reels' plain ivory, then a reel turning too fast to see, smeared so it runs round without a seam; the game's slot screen draws the same symbols), each theme's lit art (`slot_art_<k>.png`: the topper, the bezel round the three openings onto the reels with the five lines' numbered tabs down both sides in their colours, the belly glass with what pays - as the game pays it - and the cabinet's face) and the glass over the reels (`slot_glass.png`: clear in the middle, darker toward the top and the foot) |
-| `casino_props.py` | `poker_props.glb` / `.blend`: what the game deals on the poker tables - the 52 cards and their back, the six chips (1 to 1K) and the dealer's button - and spins at the roulette tables - the wheel's turning part (`roulette_rotor`: the numbered wheel, its pockets between gold frets, the turret), the ball, the dolly set on the winning number and a chip in each stool's colour (`wheel_chip_0` to `_7`) - and turns in the slot machines: a reel's tile for each symbol (`slot_symbol_0` to `_17`, and `slot_blur` for a reel turning fast), one stop of the drum 0.2 m round the reel's axis (30 degrees of it, facing +z, from `slot_symbols.png`), which the game lays round each reel where the host's spin has it - each an object of its own |
+| `casino_props.py` | `poker_props.glb` / `.blend`: what the game deals on the poker tables - the 52 cards and their back, the six chips (1 to 1K) and the dealer's button - and spins at the roulette tables - the wheel's turning part (`roulette_rotor`: the numbered wheel, its pockets between gold frets, the turret), the ball, the dolly set on the winning number and a chip in each stool's colour (`wheel_chip_0` to `_7`) - and turns in the slot machines: a reel's tile for each symbol (`slot_symbol_0` to `_17`, and `slot_blur` for a reel turning fast), one stop of the drum 0.2 m round the reel's axis (30 degrees of it, facing +z, from `slot_symbols.png`), which the game lays round each reel where the host's spin has it - and what is played with on the arcade's air hockey table: the puck (`hockey_puck`), a mallet (`hockey_mallet`, white, for the game to tint each end's colour; its knob's top 0.093 m up, where the game puts a player's palm) and one segment of the score board's digits (`hockey_segment`, which the game lights seven to a digit) - each an object of its own |
 | `lobby_pets.py` | the pets, in `export/pets/`: `pet_<kind>_<n>.glb` / `.blend`, one a breed, colour or pattern (55 in all) - the shapes, coats, rig and clips every pet is made with |
 | `pets_species.py` | each pet's breeds and colours (in the game's order: the n-th is `pet_<kind>_<n>`) and what makes each one itself |
 | `pets_quadruped.py` | the four-legged body plan: the puppies, the kittens, the tiger and the stegosaurs |
@@ -1937,16 +1937,34 @@ a small part of it and the game draws only that.
 ### The arcade and its cabinet
 
 **The room** is 30 x 20 metres and 4.2 high: 29 cabinets in rows, three
-pinball tables, air hockey, a claw machine, a prize counter with its shelves of
+pinball tables, an air hockey table, a claw machine, a prize counter with its shelves of
 plush, a token machine, a snack machine, a lit dance floor with its speakers and
 a jukebox behind it (red lacquer and chrome, its arched crown lit, neon tubes up
 its sides, a record behind its window; `USE_jukebox`, kind `jukebox`), a
 mirror under a STYLE sign by the entrance, neon signs, posters, a patterned
-carpet, the ceiling's panels and 24 lamps (as glTF point lights, with a
+carpet, the ceiling's panels and 25 lamps (as glTF point lights, with a
 `range`). For the game it marks, with empties: `COL_*`, a solid box (the
 empty's cube as scaled); `SPAWN_*`, where a player appears (`yaw` in
 degrees); `CABINET_*`, where a cabinet stands; `USE_*`, something to walk up
-to and use, with its `kind`, `label`, `radius` and `facing`.
+to and use, with its `kind`, `label`, `radius` and `facing`; `SEAT_*`, where
+a player stands to use it.
+
+**The air hockey table** is played in Larson's Arcade (0.12.0), so it is
+made to the game's numbers (`HOCKEY_*` in `arcade_room.py`, which the game's
+`hockey/Rink` and `mp/HockeyProps` must agree with): a playing surface 2.08
+by 1.12 metres inside the rails, 0.80 m up, painted with its air holes,
+centre line and creases (`arcade_hockey.png`); cyan neon side rails, and at
+each end a rail in that end's colour (red at -x, end 0; blue at +x, end 1)
+split round its goal - a slot 0.30 m wide - with a dark chute under it for
+the puck to drop into; a pedestal under each end; and, hung from the
+ceiling over it, the score board: a black box with two dark glass windows
+for the digits on each of its four faces and AIR HOCKEY along two of them,
+where the game lights each score's segments in its end's colour. Its lamp is
+one of the shell's, so a prize-counter room takes its place with the rest.
+The game reads `USE_air_hockey` (kind `hockey`), in the middle of the
+surface at its height, and `SEAT_air_hockey_0` and `_1`, where each end's
+player stands, 1.42 m out from the middle, facing down the table. The puck
+and the mallets are the game's own, from `poker_props.glb`.
 
 By the prize counter stands **the casino's doorway**: a free-standing door frame
 of mahogany between marble pilasters, gilt, with CASINO in lights on a marquee
