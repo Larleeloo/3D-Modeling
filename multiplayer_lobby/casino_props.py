@@ -23,8 +23,18 @@ And for the roulette tables, where the game turns the wheel and rolls the ball a
   * wheel_chip_<k>, k 0 to 7 (casino_art.WHEEL_CHIPS): one of roulette's chips, a colour for each
     stool, standing on the origin as chip_<k> does.
 
+And for the slot machines, whose reels the game turns behind the openings in their bezels
+(casino_room.py's slot_machine):
+
+  * slot_symbol_<n>, n 0 to 17 (casino_art.SLOT_SYMBOLS: the game's casino/Reels symbols): one
+    symbol's stretch of a reel, a 30 degree piece of a drum casino_art.SLOT_DRUM_R round its axis
+    along x through the origin, facing +z (its middle at z = the radius), its top up; the game
+    turns it round x to its place on the reel and sets the reel behind its machine's bezel;
+  * slot_blur: the same, a reel turning too fast to see.
+
 Their pictures: casino_art.py's poker_cards.png (also the game's own assets/casino/poker_cards.png,
-for the cards on the screen), casino_chips.png, roulette_wheel.png and roulette_chips.png.
+for the cards on the screen), casino_chips.png, roulette_wheel.png, roulette_chips.png and
+slot_symbols.png (also the game's own assets/casino/slot_symbols.png, for its screen).
 
     /opt/bpy52/bin/python casino_props.py [out dir]      (default: export/)
 """
@@ -217,11 +227,34 @@ def roulette_dolly(brass, coll):
     return b.finish("roulette_dolly", coll, smooth_angle=50)
 
 
+def reel_tile(name, mat, cell, coll, seg=4):
+    """One symbol's stretch of a reel (cell: its place in slot_symbols.png, counted along the rows): a piece of
+    a drum round x through the origin, from casino_art.SLOT_STEP / 2 below the front to as far above, facing out,
+    its picture upright when it faces +z."""
+    b = Builder()
+    r, hw = CA.SLOT_DRUM_R, CA.SLOT_TILE_W / 2
+    col, row = cell % CA.SLOT_COLS, cell // CA.SLOT_COLS
+    inset = 0.0015
+    u0, u1 = col / CA.SLOT_COLS + inset, (col + 1) / CA.SLOT_COLS - inset
+    v1 = 1.0 - row / CA.SLOT_ROWS - inset           # (Blender's v: up; the cell's top)
+    v0 = 1.0 - (row + 1) / CA.SLOT_ROWS + inset
+    half = math.radians(CA.SLOT_STEP) / 2
+    for k in range(seg):
+        a, c = -half + 2 * half * k / seg, -half + 2 * half * (k + 1) / seg
+        va, vc = v0 + (v1 - v0) * k / seg, v0 + (v1 - v0) * (k + 1) / seg
+        pts = [(-hw, r * math.sin(a), r * math.cos(a)), (hw, r * math.sin(a), r * math.cos(a)),
+               (hw, r * math.sin(c), r * math.cos(c)), (-hw, r * math.sin(c), r * math.cos(c))]
+        m = (a + c) / 2
+        b.face(pts, mat, [(u0, va), (u1, va), (u1, vc), (u0, vc)], (0, math.sin(m), math.cos(m)))
+    return b.finish(name, coll, smooth_angle=40)
+
+
 def main(out_dir):
     t0 = time.time()
     os.makedirs(out_dir, exist_ok=True)
     for name, img in (("poker_cards.png", CA.deck()), ("casino_chips.png", CA.chips()),
-                      ("roulette_wheel.png", CA.roulette_wheel()), ("roulette_chips.png", CA.roulette_chips())):
+                      ("roulette_wheel.png", CA.roulette_wheel()), ("roulette_chips.png", CA.roulette_chips()),
+                      ("slot_symbols.png", CA.slot_symbols())):
         log("texture", CA.save(img, name, AR.TEX))
     AR.fresh()
     coll = collection("props")
@@ -250,8 +283,13 @@ def main(out_dir):
     roulette_dolly(brass, coll)
     for k in range(len(CA.WHEEL_CHIPS)):
         chip(f"wheel_chip_{k}", wheel_chips, k, coll)
+    # the slot machines' reels: lit from within, as the reels behind a machine's glass are
+    symbols = material("slot_symbols", tex="slot_symbols.png", rough=0.4, emit_tex=True, strength=0.55)
+    for i in range(len(CA.SLOT_SYMBOLS)):
+        reel_tile(f"slot_symbol_{i}", symbols, i, coll)
+    reel_tile("slot_blur", symbols, len(CA.SLOT_SYMBOLS), coll)
     log(f"{n} cards, their back, {len(CA.CHIPS)} chips and the button; roulette's wheel, ball, dolly and "
-        f"{len(CA.WHEEL_CHIPS)} chips ({time.time() - t0:.0f} s)")
+        f"{len(CA.WHEEL_CHIPS)} chips; {len(CA.SLOT_SYMBOLS)} reel symbols and a blur ({time.time() - t0:.0f} s)")
     AR.save_blend(os.path.join(out_dir, "poker_props.blend"))
     AR.export(os.path.join(out_dir, "poker_props.glb"), lights=False)
 

@@ -39,10 +39,12 @@ arcade_room.py) and:
                     fog_density, clear
 
 Its USE_ markers are all of kind "casino": the tables, the slot machines, the big
-wheels, the bar and the cashier (the poker and roulette tables are played; the
-rest's games come later), and SEAT_<table>_<n> marks where a player sits at the
-poker and roulette tables. The roulette wheels' turning parts and their balls are
-the game's to turn and roll (poker_props.glb, casino_props.py). It has no SPAWN_ (players
+wheels, the bar and the cashier (the poker and roulette tables and the slot
+machines are played; the rest's games come later), and SEAT_<table>_<n> marks
+where a player sits at the poker and roulette tables and on a slot machine's
+stool (SEAT_slots_<nn>_0). The roulette wheels' turning parts and their balls,
+and the slot machines' reels behind the openings in their bezels, are the game's
+to turn and roll (poker_props.glb, casino_props.py). It has no SPAWN_ (players
 arrive in the arcade) and no more than 32 lamps (the most the game lights at once).
 """
 
@@ -554,6 +556,13 @@ class Casino:
             self.m[f"slot_body_{k}"] = material(f"casino_slot_body_{k}", color=tuple(v * 0.55 for v in top),
                                                 rough=0.22, metal=0.2)
             self.m[f"slot_lamp_{k}"] = material(f"casino_slot_lamp_{k}", color=top, emit=top, strength=5.0)
+        # the dark well the reels turn in, and the glass over them (see-through: its picture's own alpha)
+        self.m["slot_well"] = material("casino_slot_well", color=(0.012, 0.01, 0.01), rough=0.95)
+        glass = material("casino_slot_glass", tex="slot_glass.png", rough=0.06, alpha=1.0)
+        nodes = glass.node_tree.nodes
+        pic = next(n for n in nodes if n.type == 'TEX_IMAGE')
+        glass.node_tree.links.new(pic.outputs["Alpha"], nodes.get("Principled BSDF").inputs["Alpha"])
+        self.m["slot_glass"] = glass
         for name, tex in (("felt_poker", "felt_poker.jpg"), ("felt_blackjack", "felt_blackjack.jpg"),
                           ("felt_roulette", "felt_roulette.jpg"), ("felt_craps", "felt_craps.jpg"),
                           ("felt_wheel", "felt_wheel.jpg")):
@@ -902,10 +911,11 @@ class Casino:
 
     # --- the slot machines
 
-    def slot_machine(self, fr, k):
+    def slot_machine(self, fr, k, ident):
         """A slot machine on fr (its front facing fr's), in theme k (CA.SLOT_THEMES): a lacquered cabinet in
-        the theme's colour, its lit art from the cabinet's face up to the topper, a button deck, a lever,
-        a lamp on top, and a stool before it."""
+        the theme's colour, its lit art from the cabinet's face up to the topper, three openings in its bezel
+        onto the reels (which the game turns), a button deck, a lever, a lamp on top, and a stool before it
+        (SEAT_<ident>_0)."""
         b, m = self.b, self.m
         body, art, top = m[f"slot_body_{k % 5}"], m[f"slot_{k % 5}"], m[f"slot_lamp_{k % 5}"]
         w, d = 0.3, 0.25
@@ -928,8 +938,7 @@ class Casino:
         obox(b, fr, (-w, 0.84, -d), (w, 1.55, d - 0.05), body, faces=("+x", "-x", "-z"))
         obox(b, fr, (-w + 0.02, 0.86, d - 0.06), (w - 0.02, 1.15, d - 0.05), art, faces=("+z",),
              rects={"+z": (0.02, 0.255, 0.98, 0.495)})
-        obox(b, fr, (-w + 0.02, 1.18, d - 0.09), (w - 0.02, 1.52, d - 0.08), art, faces=("+z",),
-             rects={"+z": (0.0, 0.505, 1.0, 0.745)})
+        self.slot_reels(fr, art)
         for lo, hi in (((-w, 1.15, d - 0.08), (w, 1.18, d - 0.04)), ((-w, 1.52, d - 0.08), (w, 1.55, d - 0.04)),
                        ((-w, 1.18, d - 0.08), (-w + 0.025, 1.52, d - 0.04)), ((w - 0.025, 1.18, d - 0.08), (w, 1.52, d - 0.04))):
             obox(b, fr, lo, hi, m["gold"])
@@ -946,7 +955,45 @@ class Casino:
         obox(b, fr, (w, 0.95, -0.06), (w + 0.05, 1.08, 0.06), m["gold"])
         tube(b, fr.p(w + 0.04, 1.02, 0), fr.p(w + 0.07, 1.38, 0.06), 0.012, m["brass"], seg=8)
         b.sphere(tuple(fr.p(w + 0.07, 1.4, 0.06)), 0.04, m["red"], seg=10, rings=6)
-        self.stool(fr.sub(0, d + 0.52, 180), seat=0.66, back=True)
+        # the stool: as low as the roulette tables' (the sitting clip's seat), the hands on the button deck
+        stool = fr.sub(0, d + 0.52, 180)
+        self.stool(stool, seat=0.52, back=True)
+        self.seat_mark(ident, 0, stool)
+
+    def slot_reels(self, fr, art):
+        """A machine's reels' window: the bezel (its art's second quarter) with an opening onto each reel, a dark
+        well behind them that the reels turn in (the game draws them: casino_props.py's slot_symbol_<n>, round
+        CA.SLOT_AXIS), and the glass over them, shading their top and foot."""
+        b, m = self.b, self.m
+        x0, x1, y0, y1, z = -0.28, 0.28, 1.18, 1.52, CA.SLOT_BEZEL_Z
+        ob, ot = CA.SLOT_OPEN
+        edges = [x0]
+        for c in CA.SLOT_REEL_X:
+            edges += [c - CA.SLOT_REEL_W / 2, c + CA.SLOT_REEL_W / 2]
+        edges.append(x1)
+        # (the bezel between the openings: the margins at either side and the two bars between, full height;
+        # above and below the openings, a strip right across)
+        rects = [(edges[2 * i], edges[2 * i + 1], ob, ot) for i in range(len(edges) // 2)]
+        rects += [(x0, x1, y0, ob), (x0, x1, ot, y1)]
+        for a0, a1, b0, b1 in rects:
+            pts = [fr.p(a0, b0, z), fr.p(a1, b0, z), fr.p(a1, b1, z), fr.p(a0, b1, z)]
+            uvs = [CA.slot_bezel_uv(a0, b0), CA.slot_bezel_uv(a1, b0), CA.slot_bezel_uv(a1, b1),
+                   CA.slot_bezel_uv(a0, b1)]
+            b.face([tuple(p) for p in pts], art, uvs, tuple(fr.d(0, 0, 1)))
+        # the well: its back, top, foot and sides, all facing in
+        zb = -0.24
+        well = m["slot_well"]
+        for pts, n in (([(x0, y0, zb), (x1, y0, zb), (x1, y1, zb), (x0, y1, zb)], (0, 0, 1)),
+                       ([(x0, y1, zb), (x1, y1, zb), (x1, y1, z), (x0, y1, z)], (0, -1, 0)),
+                       ([(x0, y0, zb), (x1, y0, zb), (x1, y0, z), (x0, y0, z)], (0, 1, 0)),
+                       ([(x0, y0, zb), (x0, y1, zb), (x0, y1, z), (x0, y0, z)], (1, 0, 0)),
+                       ([(x1, y0, zb), (x1, y1, zb), (x1, y1, z), (x1, y0, z)], (-1, 0, 0))):
+            b.face([tuple(fr.p(*q)) for q in pts], well, None, tuple(fr.d(*n)))
+        # the glass, between the reels and the bezel
+        zg = CA.SLOT_AXIS[1] + CA.SLOT_DRUM_R + 0.008
+        gx0, gx1 = edges[1], edges[-2]
+        b.face([tuple(fr.p(gx0, ob, zg)), tuple(fr.p(gx1, ob, zg)), tuple(fr.p(gx1, ot, zg)), tuple(fr.p(gx0, ot, zg))],
+               m["slot_glass"], [(0, 0), (1, 0), (1, 1), (0, 1)], tuple(fr.d(0, 0, 1)))
 
     def slots(self):
         """Four banks of eight slot machines, two each side of the red carpet, back to back, their faces
@@ -960,7 +1007,8 @@ class Casino:
                     fr = Frame(x, z, yaw)
                     n += 1
                     k = (bank * 3 + row * 2 + i) % 5
-                    self.slot_machine(fr, k)
+                    self.slot_machine(fr, k, f"slots_{n:02d}")
+                    # (the game finds the machine from this: 0.95 m in front of it, facing it - mp/SlotProps)
                     self.use_at(f"slots_{n:02d}", f"Slot machine {n} ({CA.SLOT_THEMES[k][0].title()})", fr, 0.95, 0.75)
             # the bank's ends: mahogany, gilt, a lit finial
             b, m = self.b, self.m
