@@ -39,10 +39,10 @@ arcade_room.py) and:
                     fog_density, clear
 
 Its USE_ markers are all of kind "casino": the tables, the slot machines, the big
-wheels, the bar and the cashier (the poker and roulette tables and the slot
-machines are played; the rest's games come later), and SEAT_<table>_<n> marks
-where a player sits at the poker and roulette tables and on a slot machine's
-stool (SEAT_slots_<nn>_0). The roulette wheels' turning parts and their balls,
+wheels, the bar and the cashier (the poker, roulette and blackjack tables and the
+slot machines are played; the rest's games come later), and SEAT_<table>_<n> marks
+where a player sits at the poker, roulette and blackjack tables and on a slot
+machine's stool (SEAT_slots_<nn>_0). The roulette wheels' turning parts and their balls,
 and the slot machines' reels behind the openings in their bezels, are the game's
 to turn and roll (poker_props.glb, casino_props.py). It has no SPAWN_ (players
 arrive in the arcade) and no more than 32 lamps (the most the game lights at once).
@@ -1128,22 +1128,20 @@ class Casino:
         obox(b, fr, (0.52, 0.76, zc + 0.04), (0.66, 0.86, zc + 0.26), m["red"])
         obox(b, fr, (0.53, 0.86, zc + 0.05), (0.65, 0.87, zc + 0.24), m["lacquer"])
         obox(b, fr, (-0.66, 0.76, zc + 0.05), (-0.54, 0.84, zc + 0.2), m["glass"])
-        # the dealer's hand, and two players' cards and wagers
-        self.card(fr, -0.05, zc + 0.3, 4)
-        self.card(fr, 0.05, zc + 0.3, 15)
+        # the seven stools round the curve, one at each betting circle (casino_art's felt_blackjack), the first
+        # on the dealer's left (first base: dealt to first), each with a SEAT_blackjack_<n>_<k> mark. As high as
+        # the poker tables' chairs: the game's sitting clip has its hands on the rail. The cards and the bets
+        # are the game's to lay on the felt (poker_props.glb's cards and chips).
         for k in range(7):
             a = math.radians(35 + 110 * k / 6)
             sx, sz = math.cos(a), math.sin(a)
-            spot = fr.p(sx * 0.7, 0.766, zc + sz * 0.7)
-            if k in (1, 2, 4, 5):
-                self.chip_stack(spot.x, spot.y, spot.z, 2 + k % 3, (k * 2) % 6)
-                for c, idx in enumerate(((8, 12), (1, 13), (11, 6), (3, 0))[k % 4]):
-                    self.card(fr, sx * 0.52 + 0.02 * c, zc + sz * 0.52 - 0.01 * c, idx, turn=-(math.degrees(a) - 90) + 6 * c)
             seat = fr.sub(sx * (R + 0.48), zc + sz * (R + 0.48), math.degrees(math.atan2(-sx, -sz)))
-            self.stool(seat, seat=0.7)
+            self.stool(seat, seat=0.52)
+            self.seat_mark(f"blackjack_{n}", k, seat)
         self.col_box(f"blackjack_{n}", fr, (-R - 0.3, 0, zc - 0.35), (R + 0.3, 0.95, zc + R + 0.7))
-        p = fr.p(0, 0, 0.1)
-        self.use(f"blackjack_{n}", f"Blackjack table {n}", p.x, p.z, 2.3, 0.0)
+        p = fr.p(0, 0, 0)
+        # (facing: the way a player on a stool faces - the table's own front turned round, as at the other tables)
+        self.use(f"blackjack_{n}", f"Blackjack table {n}", p.x, p.z, 2.5, (fr.yaw + 180.0) % 360.0)
         q = fr.p(0, 0, -0.05)
         self.pendant(f"blackjack_{n}", q.x, q.z, fr.yaw, 1.6)
 
