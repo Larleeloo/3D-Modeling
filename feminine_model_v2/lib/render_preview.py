@@ -204,12 +204,14 @@ def _set_hair_visibility(hair_obj, hair_wisps_obj, visible):
 
 def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
                                ref_glb_path=None, samples=32,
-                               hair_wisps_obj=None, eye_mats=None, facial_hair=None):
-    """Render all 9 studio showcase & verification sheets into out_dir."""
+                               hair_wisps_obj=None, eye_mats=None, facial_hair=None, shirts=None):
+    """Render all 13 studio showcase & verification sheets into out_dir."""
+    from .shirts_mesh import set_active_shirt
     os.makedirs(out_dir, exist_ok=True)
     cam, _ = setup_studio_scene(samples=samples, exposure=0.02)
     reset_pose(arm_obj)
     reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
+    set_active_shirt(shirts, None)
 
     full_views = [
         ("Front", (0.00, -4.30, 0.86), (0.00, 0.00, 0.86)),
@@ -524,6 +526,10 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
 
     # 10 & 11. All 25 Multiplayer Lobby Animations Showcase (Locomotion/Air/Sit/Talk + All 15 Emotes!)
     render_lobby_animation_sheets(arm_obj, out_dir, samples=min(samples, 12))
+
+    # 12 & 13. All 5 Detailed Shirts Showcase & Multi-Animation Stress-Test Matrix!
+    if shirts is not None:
+        render_shirt_showcase_sheets(arm_obj, shirts, ward, out_dir, samples=min(samples, 14))
     scene.cycles.samples = prev_samples
 
 
@@ -616,3 +622,101 @@ def render_lobby_animation_sheets(arm_obj, out_dir, samples=12):
     scene.frame_set(1)
     reset_pose(arm_obj)
     scene.cycles.samples = prev_samples
+
+
+def render_shirt_showcase_sheets(arm_obj, shirts, ward, out_dir, samples=14):
+    """Render sheets 12 (5 detailed shirts front 3/4, back 3/4 & detail closeup) and 13 (5x5 animation stress matrix)."""
+    from .shirts_mesh import SHIRT_SPECS, set_active_shirt
+    if shirts is None:
+        return
+    os.makedirs(out_dir, exist_ok=True)
+    scene = bpy.context.scene
+    cam = scene.camera
+    if cam is None:
+        cam, _ = setup_studio_scene(samples=samples, exposure=0.02)
+    prev_samples = scene.cycles.samples
+    scene.cycles.samples = samples
+    scene.render.fps = 30
+    scene.render.fps_base = 1.0
+
+    # Hide Base_Bralette while displaying outer shirts so open collars/sleeveless tops look clean; keep Base_Briefs!
+    bra = ward.get("bralette") if ward else None
+    prev_bra = (bra.hide_viewport, bra.hide_render) if bra else None
+    if bra is not None:
+        bra.hide_viewport = True
+        bra.hide_render = True
+
+    # --- Sheet 12: 3x5 Detailed Shirts Showcase (Idle Front 3/4, Idle Back 3/4, Upper Torso Detail Close-Up) ---
+    scene.render.resolution_x, scene.render.resolution_y = (340, 440)
+    showcase_rows = [
+        ("5 DETAILED SHIRTS - FRONT 3/4 (NATURAL IDLE POSE)",
+         "idle", 24, (0.68, -2.05, 1.24), (0.00, 0.00, 1.15), 68.0),
+        ("5 DETAILED SHIRTS - BACK 3/4 (HOOD, YOKE, SLEEVES & HEM FIT)",
+         "idle", 24, (-0.78, +2.00, 1.26), (0.00, 0.00, 1.16), 68.0),
+        ("5 DETAILED SHIRTS - UPPER TORSO DETAIL CLOSE-UP (COLLARS, BUTTONS, POCKETS, CUFFS)",
+         "idle", 24, (0.28, -1.18, 1.27), (0.00, -0.02, 1.23), 78.0),
+    ]
+    grid_12 = []
+    for r_i, (r_title, aname, fr, cpos, ctgt, lens) in enumerate(showcase_rows):
+        act = bpy.data.actions.get(aname)
+        if act is not None:
+            arm_obj.animation_data_create()
+            arm_obj.animation_data.action = act
+            scene.frame_set(fr)
+            bpy.context.view_layer.update()
+        _aim_camera(cam, cpos, ctgt, lens=lens)
+        cells = []
+        for c_i, (sname, lbl) in enumerate(SHIRT_SPECS):
+            set_active_shirt(shirts, sname)
+            p = os.path.join(out_dir, f"_tmp_sh12_{r_i}_{c_i}.png")
+            scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            cells.append((p, lbl))
+        grid_12.append((r_title, cells))
+    _stitch_grid(grid_12, os.path.join(out_dir, "12_shirts_showcase.png"))
+
+    # --- Sheet 13: 5x5 Extreme Animation Stress-Test Matrix (All 5 Shirts x 5 Extreme Animation States) ---
+    scene.cycles.samples = min(samples, 10)
+    scene.render.resolution_x, scene.render.resolution_y = (300, 380)
+    stress_rows = [
+        ("SPRINT (DEEP LEAN, PUMPING ELBOWS & STRIDE)",
+         "sprint", 5, (1.95, -1.75, 1.08), (0.00, 0.00, 0.96), 58.0),
+        ("EMOTE_CHEER (OVERHEAD ARMS 160 DEG - ARMPIT & SHOULDER STRESS)",
+         "emote_cheer", 12, (0.48, -2.95, 1.24), (0.00, 0.00, 1.12), 56.0),
+        ("EMOTE_CRY (HUNCHED TORSO & CROSSED ELBOWS 130 DEG - CHEST & SLEEVE STRESS)",
+         "emote_cry", 24, (0.42, -2.35, 1.22), (0.00, 0.00, 1.12), 62.0),
+        ("CASINO SIT (SEATED POSTURE & TABLE-RAIL FOREARMS - HEM & ELBOW STRESS)",
+         "sit", 35, (1.05, -2.15, 0.96), (0.00, -0.04, 0.78), 58.0),
+        ("EMOTE_PET (DEEP CROUCH SQUAT & FORWARD REACH - WAIST, HEM & SHOULDER STRESS)",
+         "emote_pet", 32, (1.15, -2.10, 0.88), (0.00, -0.04, 0.68), 58.0),
+    ]
+    grid_13 = []
+    for r_i, (r_title, aname, fr, cpos, ctgt, lens) in enumerate(stress_rows):
+        act = bpy.data.actions.get(aname)
+        if act is None:
+            continue
+        arm_obj.animation_data_create()
+        arm_obj.animation_data.action = act
+        scene.frame_set(fr)
+        bpy.context.view_layer.update()
+        _aim_camera(cam, cpos, ctgt, lens=lens)
+        cells = []
+        for c_i, (sname, lbl) in enumerate(SHIRT_SPECS):
+            set_active_shirt(shirts, sname)
+            p = os.path.join(out_dir, f"_tmp_sh13_{r_i}_{c_i}.png")
+            scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            cells.append((p, lbl))
+        grid_13.append((r_title, cells))
+    _stitch_grid(grid_13, os.path.join(out_dir, "13_shirts_animations.png"))
+
+    # Restore clean default state (all shirts hidden, Base_Bralette restored, rest T-pose)
+    set_active_shirt(shirts, None)
+    if bra is not None and prev_bra is not None:
+        bra.hide_viewport, bra.hide_render = prev_bra
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
+    scene.frame_set(1)
+    reset_pose(arm_obj)
+    scene.cycles.samples = prev_samples
+

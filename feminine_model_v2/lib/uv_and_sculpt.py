@@ -917,7 +917,7 @@ def _register_eye_color_variants(eye_objs, eye_mats):
     print(f"[pbr] Registered {len(var_names)} glTF KHR_materials_variants Eye Colors on Eye_L & Eye_R!")
 
 
-def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_obj=None, facial_hair=None):
+def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_obj=None, facial_hair=None, shirts=None):
     """Unwrap Body, bake HighPoly Normal & AO, generate PBR maps, and wire all Principled BSDF materials."""
     unwrap_body_clean(body_obj)
     body_tex = bake_body_normal_and_ao(body_obj, tex_dir, size=2048)
@@ -1070,8 +1070,14 @@ def setup_all_pbr_materials(body_obj, feat, hair_obj, ward, tex_dir, hair_wisps_
     ward["bralette"].data.materials.clear(); ward["bralette"].data.materials.append(m_ward)
     ward["briefs"].data.materials.clear(); ward["briefs"].data.materials.append(m_ward)
 
-    print("[pbr] Wired all game-ready PBR materials (including 6 Eye Colors, Hair_Wisps & 5 Facial Hair styles)!")
+    shirt_tex = {}
+    if shirts is not None:
+        from .shirt_textures import setup_shirt_pbr_materials
+        shirt_tex = setup_shirt_pbr_materials(shirts, tex_dir, size=1024)
+
+    print("[pbr] Wired all game-ready PBR materials (including 6 Eye Colors, Hair_Wisps, 5 Facial Hair & 5 Shirts)!")
     return dict(
         body=body_tex, eye=eye_tex_map, eye_mats=eye_mats,
-        hair=hair_tex, hair_wisps=hair_wisp_tex, stubble=stubble_tex, wardrobe=ward_tex,
+        hair=hair_tex, hair_wisps=hair_wisp_tex, stubble=stubble_tex,
+        wardrobe=ward_tex, shirts=shirt_tex,
     )
