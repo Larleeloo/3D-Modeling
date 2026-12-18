@@ -42,6 +42,10 @@ plays the game (its hockey/Rink and mp/HockeyProps):
     along x, its face toward +z, its middle on the origin: its material's tint is "led" (the game lights
     it in an end's colour, or leaves it dark).
 
+And for the arcade's claw machine (arcade_room.py's claw), where the game moves them as the host plays it (its
+crane/Crane and mp/CraneProps): its claw, gantry, joystick and drop button, crane_*, and its prizes, plush_<kind>
+(claw_props.py says what each is and where its origin lies).
+
 Their pictures: casino_art.py's poker_cards.png (also the game's own assets/casino/poker_cards.png,
 for the cards on the screen), casino_chips.png, roulette_wheel.png, roulette_chips.png and
 slot_symbols.png (also the game's own assets/casino/slot_symbols.png, for its screen).
@@ -61,6 +65,7 @@ sys.path.insert(0, HERE)
 import arcade_room as AR  # noqa: E402
 from arcade_room import Builder, material, collection  # noqa: E402
 import casino_art as CA  # noqa: E402
+import claw_props as CP  # noqa: E402
 
 # a card's size: a little over a real one, so the table can be read from a chair
 CARD_W, CARD_H = 0.063 * 1.35, 0.088 * 1.35
@@ -354,9 +359,13 @@ def main(out_dir):
     hockey_puck(puck, puck_edge, coll)
     hockey_mallet(mallet, rim, coll)
     hockey_segment(led, coll)
+    # the claw machine's: its claw and gantry, joystick and button, and its prizes
+    CP.crane_parts(coll)
+    plush = CP.plush_all(coll)
     log(f"{n} cards, their back, {len(CA.CHIPS)} chips and the button; roulette's wheel, ball, dolly and "
         f"{len(CA.WHEEL_CHIPS)} chips; {len(CA.SLOT_SYMBOLS)} reel symbols and a blur; the air hockey puck, mallet "
-        f"and segment ({time.time() - t0:.0f} s)")
+        f"and segment; the claw machine's claw, gantry and controls and {len(plush)} plush "
+        f"({time.time() - t0:.0f} s)")
     AR.save_blend(os.path.join(out_dir, "poker_props.blend"))
     AR.export(os.path.join(out_dir, "poker_props.glb"), lights=False)
 

@@ -1,7 +1,7 @@
 """
 The arcade's textures, made with numpy and Pillow (no Blender needed): the
 room's carpet, walls and ceiling, its posters and signs, the dance floor's
-tiles, a vending machine's front - and the arcade cabinet's art, with the
+tiles, a vending machine's front, the claw machine's art - and the arcade cabinet's art, with the
 template that shows where each part of the cabinet lies on it.
 
     python arcade_art.py [out_dir] [--new-art]    # writes every texture as a PNG
@@ -321,6 +321,169 @@ def hockey(w=1040, h=560, seed=17):
     return to8(img)
 
 
+# Where each part of the claw machine (arcade_room.py's claw) lies on its art, arcade_claw.png (1024 x 1024), in
+# pixels: x, y, width, height from the top left, each about as wide for its height as the part it covers.
+CLAW = {
+    "MARQUEE": (0, 0, 1024, 282),       # the lit front over the glass (1.2 x 0.33 m): the name, the timer's window
+    "DESK": (0, 282, 768, 237),         # the desk's top (1.2 x 0.37 m), the player at its bottom edge
+    "COIN": (768, 282, 256, 205),       # the coin panel on the front (0.25 x 0.2 m)
+    "BACKDROP": (0, 519, 512, 466),     # the back of the pit, inside the glass (1.1 x 1.0 m)
+    "SIDE": (512, 519, 512, 471),       # a side of the base (1.0 x 0.92 m), its front too
+}
+CLAW_SIZE = 1024
+# where on the desk's top (0 to 1 across from the left, up from the player's edge) the joystick and the drop
+# button stand (the game's mp/CraneView: STICK_U, BUTTON_U, their W)
+CLAW_STICK_AT, CLAW_BUTTON_AT = (0.30, 0.324), (0.683, 0.324)
+# where the seconds left are shown on the marquee (0 to 1 across, down from its top): the window's middle
+CLAW_TIMER_AT = (0.5, 0.70)
+
+
+def _stars(img, r, n, size, cols, x0=0, y0=0, w=None, h=None, glow=0.0):
+    """n little stars (a dot and a cross of light) scattered over a part of img."""
+    H, W = img.shape[:2]
+    w = W - x0 if w is None else w
+    h = H - y0 if h is None else h
+    for _ in range(n):
+        x, y = x0 + r.random() * w, y0 + r.random() * h
+        s = size * (0.4 + r.random() * 0.8)
+        c = np.array(cols[r.integers(len(cols))], float) / 255
+        yy, xx = np.ogrid[max(0, int(y - 4 * s)):min(H, int(y + 4 * s) + 1), max(0, int(x - 4 * s)):min(W, int(x + 4 * s) + 1)]
+        d = np.hypot(xx - x, yy - y)
+        cross = np.minimum(np.abs(xx - x), np.abs(yy - y))
+        light = np.clip(1.2 - d / s, 0, 1) + np.clip(1 - cross / (0.18 * s + 0.5), 0, 1) * np.clip(1 - d / (4 * s), 0, 1)
+        if glow:
+            light = light + glow * np.exp(-(d / (2.5 * s)) ** 2)
+        reg = img[yy.min():yy.max() + 1, xx.min():xx.max() + 1]
+        reg += np.clip(light, 0, 1.5)[..., None] * c
+        np.clip(reg, 0, 1, out=reg)
+
+
+def _bulbs(img, pts, r, cols):
+    """Round marquee bulbs, each lit with a soft halo."""
+    H, W = img.shape[:2]
+    for k, (x, y) in enumerate(pts):
+        c = np.array(cols[k % len(cols)], float) / 255
+        yy, xx = np.ogrid[max(0, int(y - 4 * r)):min(H, int(y + 4 * r) + 1), max(0, int(x - 4 * r)):min(W, int(x + 4 * r) + 1)]
+        d = np.hypot(xx - x, yy - y)
+        reg = img[yy.min():yy.max() + 1, xx.min():xx.max() + 1]
+        halo = np.exp(-(d / (1.6 * r)) ** 2)[..., None] * c * 0.8
+        core = (d < r)[..., None] * (c * 0.6 + 0.4)
+        reg[:] = np.maximum(reg + halo, core * (d < r)[..., None] + reg * (d >= r)[..., None])
+        np.clip(reg, 0, 1, out=reg)
+
+
+def _ring(img, cx, cy, r, width, color, a=1.0):
+    H, W = img.shape[:2]
+    yy, xx = np.mgrid[0:H, 0:W]
+    d = np.hypot(xx - cx, yy - cy)
+    m = np.abs(d - r) < width / 2
+    img[m] = img[m] * (1 - a) + np.array(color, float) / 255 * a
+
+
+def _arrow(img, cx, cy, dx, dy, size, color):
+    """A filled triangle pointing (dx, dy) with its middle at (cx, cy)."""
+    pil = Image.fromarray(to8(img))
+    d = ImageDraw.Draw(pil)
+    px, py = -dy, dx
+    tip = (cx + dx * size, cy + dy * size)
+    a = (cx - dx * size * 0.5 + px * size * 0.8, cy - dy * size * 0.5 + py * size * 0.8)
+    b = (cx - dx * size * 0.5 - px * size * 0.8, cy - dy * size * 0.5 - py * size * 0.8)
+    d.polygon([tip, a, b], fill=tuple(color))
+    img[:] = np.asarray(pil, float) / 255
+
+
+def claw_art(seed=41):
+    """The claw machine's art (CLAW above): its lit marquee (the name in pink neon, bulbs round it, the dark window
+    the game lights the seconds left in), the desk's top (MOVE round the joystick, DROP round the button), the coin
+    panel, the starry back of the pit with WIN! in it, and the candy-pink sides, stars on them."""
+    r = rng(seed)
+    n = CLAW_SIZE
+    img = np.zeros((n, n, 3))
+
+    def part(name):
+        x, y, w, h = CLAW[name]
+        return img[y:y + h, x:x + w], w, h
+
+    # the marquee
+    m, w, h = part("MARQUEE")
+    t = np.linspace(0, 1, h)[:, None, None]
+    m[:] = (np.array([38, 8, 70]) * (1 - t) + np.array([12, 2, 24]) * t) / 255
+    _stars(m, r, 40, 3.0, [(255, 255, 255), YELLOW, CYAN])
+    glow_text(m, "SKILL CRANE", w / 2, h * 0.30, 11, PINK, 1.3)
+    tx, ty = CLAW_TIMER_AT[0] * w, CLAW_TIMER_AT[1] * h
+    m[int(ty - 46):int(ty + 46), int(tx - 70):int(tx + 70)] = np.array([60, 10, 14]) / 255
+    m[int(ty - 42):int(ty + 42), int(tx - 66):int(tx + 66)] = np.array([8, 2, 3]) / 255
+    glow_text(m, "TIME", tx - 190, ty, 4, YELLOW, 0.8)
+    glow_text(m, "WIN!", tx + 190, ty, 4, CYAN, 0.8)
+    pts = [(x, 14) for x in np.linspace(20, w - 20, 25)] + [(x, h - 14) for x in np.linspace(20, w - 20, 25)]
+    pts += [(14, y) for y in np.linspace(48, h - 48, 4)] + [(w - 14, y) for y in np.linspace(48, h - 48, 4)]
+    _bulbs(m, pts, 6, [YELLOW, (255, 255, 255)])
+
+    # the desk's top: black, a pink line round it, the joystick's ring and arrows, the button's ring
+    m, w, h = part("DESK")
+    m[:] = np.array([14, 10, 20]) / 255
+    m += (noise(h, w, 30, seed + 1) - 0.5)[..., None] * 0.03
+    for k, col in ((8, PINK), (16, VIOLET)):
+        m[k:k + 3, k:w - k] = np.array(col) / 255
+        m[h - k - 3:h - k, k:w - k] = np.array(col) / 255
+        m[k:h - k, k:k + 3] = np.array(col) / 255
+        m[k:h - k, w - k - 3:w - k] = np.array(col) / 255
+    sx, sy = CLAW_STICK_AT[0] * w, (1 - CLAW_STICK_AT[1]) * h
+    bx, by = CLAW_BUTTON_AT[0] * w, (1 - CLAW_BUTTON_AT[1]) * h
+    _ring(m, sx, sy, 40, 5, CYAN)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        _arrow(m, sx + dx * 56, sy + dy * 56, dx, dy, 10, CYAN)
+    glow_text(m, "MOVE", sx, sy - 100 if sy > 120 else sy + 100, 5, CYAN, 0.9)
+    _ring(m, bx, by, 40, 5, YELLOW)
+    _ring(m, bx, by, 50, 2, ORANGE)
+    glow_text(m, "DROP", bx, by - 100 if by > 120 else by + 100, 5, YELLOW, 0.9)
+    _stars(m, r, 10, 4.0, [PINK, VIOLET], x0=(sx + bx) / 2 - 60, w=120)
+    glow_text(m, "GOOD LUCK!", w * 0.5, h * 0.30, 2, PINK, 0.6)
+
+    # the coin panel
+    m, w, h = part("COIN")
+    m[:] = np.array([46, 44, 56]) / 255
+    m[6:h - 6, 6:w - 6] = np.array([24, 22, 32]) / 255
+    m[30:110, w // 2 - 14:w // 2 + 14] = np.array([90, 40, 10]) / 255
+    m[38:102, w // 2 - 6:w // 2 + 6] = np.array([255, 150, 40]) / 255
+    glow = np.zeros((h, w))
+    glow[38:102, w // 2 - 6:w // 2 + 6] = 1
+    glow = np.asarray(Image.fromarray((glow * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(10)), float) / 255
+    m += glow[..., None] * np.array([255, 130, 30]) / 255 * 1.5
+    np.clip(m, 0, 1, out=m)
+    glow_text(m, "5 TOKENS", w / 2, 150, 3, YELLOW, 0.8)
+    glow_text(m, "A PLAY", w / 2, 182, 2, (255, 255, 255), 0.4)
+
+    # the back of the pit: a night sky, stars, WIN! in yellow neon
+    m, w, h = part("BACKDROP")
+    t = np.linspace(0, 1, h)[:, None, None]
+    m[:] = (np.array([30, 10, 80]) * (1 - t) ** 1.2 + np.array([190, 40, 140]) * (1 - (1 - t) ** 1.2)) / 255
+    yy, xx = np.mgrid[0:h, 0:w]
+    spot = np.exp(-(((xx - w / 2) / (w * 0.42)) ** 2 + ((yy - h * 0.3) / (h * 0.36)) ** 2))
+    m += spot[..., None] * np.array([90, 40, 120]) / 255 * 0.8
+    _stars(m, r, 70, 3.2, [(255, 255, 255), YELLOW, CYAN, PINK], glow=0.3)
+    glow_text(m, "WIN!", w / 2, h * 0.24, 16, YELLOW, 1.4)
+    glow_text(m, "PRIZES INSIDE", w / 2, h * 0.43, 4, CYAN, 1.0)
+    np.clip(m, 0, 1, out=m)
+
+    # the sides: candy pink to violet, a cyan wave, stars, a sheen
+    m, w, h = part("SIDE")
+    t = np.linspace(0, 1, h)[:, None, None]
+    m[:] = (np.array([235, 50, 150]) * (1 - t) + np.array([110, 30, 170]) * t) / 255
+    yy, xx = np.mgrid[0:h, 0:w]
+    wave = h * 0.62 + np.sin(xx / w * 2 * math.pi * 1.5) * h * 0.05
+    band = np.abs(yy - wave) < h * 0.035
+    m[band] = np.array(CYAN) / 255 * 0.9
+    edge = np.abs(np.abs(yy - wave) - h * 0.035) < 2.0
+    m[edge] = 1.0
+    _stars(m, r, 26, 7.0, [YELLOW, (255, 255, 255)], glow=0.2)
+    sheen = np.clip(1 - np.abs((xx + yy * 0.6) - w * 0.55) / (w * 0.06), 0, 1) * 0.12
+    m += sheen[..., None]
+    m += (noise(h, w, 16, seed + 2) - 0.5)[..., None] * 0.04
+    np.clip(m, 0, 1, out=m)
+    return to8(img)
+
+
 def poster(kind, w=512, h=768, seed=11):
     """A poster for a game the arcade does not have (yet): 'drive' (a road to
     the sunset), 'robots' (pixel robots and a score), 'space' (a ship among stars)."""
@@ -615,6 +778,7 @@ def write_all(out_dir=OUT, new_art=False):
         "arcade_ceiling.png": ceiling,
         "arcade_stage.png": stage,
         "arcade_hockey.png": hockey,
+        "arcade_claw.png": claw_art,
         "arcade_poster_drive.png": lambda: poster("drive"),
         "arcade_poster_robots.png": lambda: poster("robots"),
         "arcade_poster_space.png": lambda: poster("space"),
