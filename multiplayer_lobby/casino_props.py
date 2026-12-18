@@ -46,6 +46,11 @@ And for the arcade's claw machine (arcade_room.py's claw), where the game moves 
 crane/Crane and mp/CraneProps): its claw, gantry, joystick and drop button, crane_*, and its prizes, plush_<kind>
 (claw_props.py says what each is and where its origin lies).
 
+And for the arcade's pinball tables (arcade_room.py's pinball), where the game moves and lights them as the host
+plays them (its pinball/Pinball and mp/PinballProps): the ball, the flippers, the plunger, the pop bumpers' caps,
+the drop targets and standups, the inserts in the playfield, pinball_* (pinball_props.py says what each is and
+where its origin lies; the score on the backbox is lit in hockey_segment).
+
 Their pictures: casino_art.py's poker_cards.png (also the game's own assets/casino/poker_cards.png,
 for the cards on the screen), casino_chips.png, roulette_wheel.png, roulette_chips.png and
 slot_symbols.png (also the game's own assets/casino/slot_symbols.png, for its screen).
@@ -66,6 +71,7 @@ import arcade_room as AR  # noqa: E402
 from arcade_room import Builder, material, collection  # noqa: E402
 import casino_art as CA  # noqa: E402
 import claw_props as CP  # noqa: E402
+import pinball_props as PP  # noqa: E402
 
 # a card's size: a little over a real one, so the table can be read from a chair
 CARD_W, CARD_H = 0.063 * 1.35, 0.088 * 1.35
@@ -362,10 +368,12 @@ def main(out_dir):
     # the claw machine's: its claw and gantry, joystick and button, and its prizes
     CP.crane_parts(coll)
     plush = CP.plush_all(coll)
+    # the pinball tables': ball, flippers, plunger, bumper caps, targets, inserts
+    pins = PP.pinball_parts(coll)
     log(f"{n} cards, their back, {len(CA.CHIPS)} chips and the button; roulette's wheel, ball, dolly and "
         f"{len(CA.WHEEL_CHIPS)} chips; {len(CA.SLOT_SYMBOLS)} reel symbols and a blur; the air hockey puck, mallet "
-        f"and segment; the claw machine's claw, gantry and controls and {len(plush)} plush "
-        f"({time.time() - t0:.0f} s)")
+        f"and segment; the claw machine's claw, gantry and controls and {len(plush)} plush; {len(pins)} pinball "
+        f"parts ({time.time() - t0:.0f} s)")
     AR.save_blend(os.path.join(out_dir, "poker_props.blend"))
     AR.export(os.path.join(out_dir, "poker_props.glb"), lights=False)
 
