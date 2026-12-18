@@ -1110,7 +1110,9 @@ class Room:
         lit = material("claw_light", color=(1.0, 0.97, 0.92), emit=(1.0, 0.96, 0.9), strength=3.0)
         acrylic = material("claw_acrylic", color=(0.85, 0.95, 1.0), rough=0.05, alpha=0.3, double=True)
         rubber = material("claw_rubber", color=(0.03, 0.03, 0.035), rough=0.6)
-        chrome, glass = m["chrome"], m["glass"]
+        # (its own glass, clearer than the room's: the lamp inside lights it, and the plush must show through it)
+        glass = material("claw_glass", color=(0.06, 0.08, 0.1), rough=0.05, alpha=0.12, double=True)
+        chrome = m["chrome"]
         cyan, pink, yellow = (self.neon_mat("cyan", ART.CYAN, 5.0), self.neon_mat("pink", ART.PINK, 5.0),
                               self.neon_mat("yellow", ART.YELLOW, 4.0))
 
@@ -1172,7 +1174,6 @@ class Room:
             # a cyan line up each front post
             ul = su_ * (pu + 0.012)
             box(ul - 0.008, ul + 0.008, dy, CLAW_GLASS, -W - 0.004, -W, cyan, faces=("-w", "+u", "-u"))
-        box(-pu, pu, 0.0, CLAW_GLASS, pw, W, deep, faces=("+u", "-u"))
         # the gantry's rails, and the light over the pit
         for su_ in (-1, 1):
             ru = su_ * CLAW_RAIL_U
@@ -1186,8 +1187,7 @@ class Room:
             side(u, -W, W, CLAW_GLASS, CLAW_TOP, paint)
         box(-U, U, CLAW_TOP, CLAW_TOP + 0.001, -W, W, deep, faces=("+y",))
         for y0 in (CLAW_GLASS - 0.012, CLAW_TOP - 0.012):
-            box(-U - 0.004, U + 0.004, y0, y0 + 0.024, -W - 0.006, W + 0.004, chrome,
-                faces=("-w", "+u", "-u", "+y", "-y"))
+            box(-U - 0.004, U + 0.004, y0, y0 + 0.024, -W - 0.006, W + 0.004, chrome, faces=("-w", "+u", "-u"))
         # its lamp, over the plush
         self.light("claw", *P(0.0, 0.9, 0.0), (1.0, 0.95, 0.9), 8, 1.8)
         # what the game reads: the cabinet and its desk are solid; the crane to use; where its player stands
