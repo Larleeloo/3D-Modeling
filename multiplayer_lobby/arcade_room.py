@@ -37,13 +37,17 @@ What the game reads from the room (empties, read by the game's mp/RoomLayout):
     CABINET_<n>     where an arcade cabinet stands; "yaw": the way its screen faces,
                     "id": the USE_ marker that is its controls
     USE_<id>        something to walk up to and use: "kind" (cabinet, machine,
-                    wardrobe, jukebox, hockey, crane), "label", "radius" (metres) and "facing" (degrees,
-                    the way a player faces to use it); the air hockey table's (kind hockey) is in
+                    wardrobe, jukebox, hockey, crane, pinball), "label", "radius" (metres) and "facing"
+                    (degrees, the way a player faces to use it); the air hockey table's (kind hockey) is in
                     the middle of its playing surface, at its height, the claw machine's (kind crane)
-                    in the middle of its pit's floor, at its height
+                    in the middle of its pit's floor, at its height, a pinball table's (kind pinball) on
+                    its playfield between the flippers' feet, at its height (and its playfield's
+                    measures, for the game's tests: "slope", "length", "left", "outer", "flipper_u",
+                    "flipper_w", "saucer_u", "saucer_w")
     SEAT_<id>_<n>   where a player stands to use it: the air hockey table's two ends (0 at -x,
-                    1 at +x), the claw machine's controls (0), "usable", "index" and "yaw" (the way the
-                    player faces: down the table, at the claw machine's glass)
+                    1 at +x), the claw machine's controls (0), a pinball table's front (0), "usable",
+                    "index" and "yaw" (the way the player faces: down the table, at the claw machine's
+                    glass, up the pinball table)
     PORTAL_<to>     a doorway into another room (to: casino, built by casino_room.py): the
                     middle of its sill, "yaw" (the way its front faces: the game draws the
                     other room through it from in front only, and walking through from in
@@ -66,6 +70,8 @@ from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import arcade_art as ART  # noqa: E402
+import pinball_art as PART  # noqa: E402
+import pinball_layout as PL  # noqa: E402
 import arcade_theme_art as THART  # noqa: E402
 
 TEX = os.path.join(HERE, "textures")
@@ -611,10 +617,11 @@ class Room:
     def spawn(self, n, x, z, yaw):
         empty(f"SPAWN_{n:02d}", self.marks, G(x, 0, z), 'SINGLE_ARROW', 0.5, props={"yaw": float(yaw)})
 
-    def use(self, ident, kind, label, x, z, radius, facing, y=0.0):
+    def use(self, ident, kind, label, x, z, radius, facing, y=0.0, more=None):
         self.nuse += 1
-        empty(f"USE_{ident}", self.marks, G(x, y, z), 'SPHERE', 0.25,
-              props={"kind": kind, "label": label, "radius": float(radius), "facing": float(facing)})
+        props = {"kind": kind, "label": label, "radius": float(radius), "facing": float(facing)}
+        props.update(more or {})
+        empty(f"USE_{ident}", self.marks, G(x, y, z), 'SPHERE', 0.25, props=props)
 
     def light(self, name, x, y, z, rgb, watts, rng, shell=False):
         """A lamp; shell: one of the shell's, which an unlocked room's own lamps take the place of."""
@@ -793,26 +800,294 @@ class Room:
         self.use("tokens", "machine", "Token machine", x, z + 0.95, 0.9, 180)
 
     def pinball(self):
-        """Three pinball tables along the right wall, facing into the room."""
-        b, m = self.b, self.m
-        for i, z in enumerate((-4.3, -3.2, -2.1)):
-            xf, xb = X1 - 1.6, X1 - 0.12        # front (where one stands) and back
-            w = 0.36
-            for zz in (z - w + 0.04, z + w - 0.04):
-                for xx in (xf + 0.08, xb - 0.08):
-                    b.box((xx - 0.03, 0, zz - 0.03), (xx + 0.03, 0.7, zz + 0.03), m["chrome"])
-            # the cabinet, its glass sloping up toward the back
-            b.box((xf, 0.7, z - w), (xb, 0.95, z + w), m["black"])
-            b.face([(xf + 0.03, 0.951, z - w + 0.03), (xf + 0.03, 0.951, z + w - 0.03),
-                    (xb - 0.03, 0.951, z + w - 0.03), (xb - 0.03, 0.951, z - w + 0.03)], m["playfield"], None,
-                   (0, 1, 0))
-            b.box((xf + 0.02, 0.97, z - w + 0.02), (xb - 0.02, 0.975, z + w - 0.02), m["glass"])
-            # the backbox, lit
-            b.box((xb - 0.18, 0.95, z - w), (xb, 1.85, z + w), m["black"])
-            b.box((xb - 0.185, 1.25, z - w + 0.04), (xb - 0.18, 1.8, z + w - 0.04),
-                  self.neon_mat(["pink", "cyan", "yellow"][i], [ART.PINK, ART.CYAN, ART.YELLOW][i], 3.0))
-            self.use(f"pinball_{i + 1}", "machine", "Pinball", xf - 0.55, z, 0.8, 90)
-        self.col("pinball", (X1 - 1.6, 0, -4.3 - 0.36), (X1, 1.85, -2.1 + 0.36))
+        """The three pinball tables along the right wall, facing into the room, played on (Larsons-Multiplayer-Game's
+        pinball/Pinball; every measure is pinball_layout's, as the game's pinball/Playfield has it). Each is a
+        cabinet on four legs, its playfield inside under the glass, sloping up away from its player, the backbox at
+        its back: the backglass lit over the score panel (the game lights the score's digits in its windows:
+        mp/PinballProps), a neon line along its top in the table's colour. On the playfield: its art (pinball_art.py:
+        each table its own look, painted round the inserts the game lights), the walls round it and the arch over
+        its top, the shooter lane's wall and its gate, the top lanes' guides, the pop bumpers' bodies (the game
+        draws their caps, lit as they are hit), the housings of the drop targets and the standups (the game draws
+        the targets), the saucer, the slingshots, the in- and outlanes' guides, the apron over the drain; the
+        flipper buttons in the cabinet's sides. What moves - the balls, the flippers, the plungers - is the game's
+        (pinball_props.py).
+
+        Marks: USE_pinball_<n> (kind pinball, the table's name) on the playfield between the flippers' feet, at its
+        height, with the playfield's measures (the game's tests hold them to its own); SEAT_pinball_<n>_0 where
+        its player stands, in front of the cabinet facing up the table."""
+        for i, mz in enumerate(PL.MARK_Z):
+            self.pinball_table(i, mz)
+        # (the three cabinets solid together: the gaps between them are too narrow to stand in anyway)
+        self.col("pinball", (PL.MARK_X - 0.10, 0, PL.MARK_Z[0] + PL.CAB_LEFT - 0.02),
+                 (X1, 1.9, PL.MARK_Z[-1] + PL.CAB_RIGHT + 0.02))
+
+    def pinball_table(self, n, mz):
+        """Pinball table n (0, 1, 2: pinball_layout.THEMES), its mark's z mz."""
+        b = self.b
+        title, main, second = PL.THEMES[n]
+        mx, my = PL.MARK_X, PL.MARK_Y
+        cs, sn = PL.COS, PL.SIN
+        tan = sn / cs
+        H_AX, W_AX, U_AX = (-sn, cs, 0.0), (cs, sn, 0.0), (0.0, 0.0, 1.0)
+
+        def F(u, w, h=0.0):
+            """The playfield's point (u, w), h out of it, in the room."""
+            return (mx + PL.along(w, h), my + PL.rise(w, h), mz + u)
+
+        def R(u, a, y):
+            """The room's point u across the table, a along the floor from the mark, at height y."""
+            return (mx + a, y, mz + u)
+
+        def way(nu, nw, nh):
+            return tuple(nu * U_AX[k] + nw * W_AX[k] + nh * H_AX[k] for k in range(3))
+
+        def prism(poly, h0, h1, side, top=None, bottom=None):
+            """The polygon poly ((u, w) points, either way round) stood up out of the playfield from h0 to h1: its
+            sides in side, its top in top and its foot in bottom (None: open)."""
+            area = sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1]
+                       for i in range(len(poly)))
+            pts = poly if area > 0 else poly[::-1]
+            for i in range(len(pts)):
+                (ua, wa), (ub, wb) = pts[i], pts[(i + 1) % len(pts)]
+                b.face([F(ua, wa, h0), F(ub, wb, h0), F(ub, wb, h1), F(ua, wa, h1)], side, None,
+                       way(wb - wa, -(ub - ua), 0))
+            if top is not None:
+                b.face([F(u, w, h1) for u, w in pts], top, None, H_AX)
+            if bottom is not None:
+                b.face([F(u, w, h0) for u, w in pts], bottom, None, tuple(-v for v in H_AX))
+
+        def bar(ua, wa, ub, wb, half, h0, h1, mat, top=None):
+            """A wall from (ua, wa) to (ub, wb), half as thick either side, from h0 to h1."""
+            du, dw = ub - ua, wb - wa
+            ln = math.hypot(du, dw)
+            pu, pw = -dw / ln * half, du / ln * half
+            prism([(ua + pu, wa + pw), (ub + pu, wb + pw), (ub - pu, wb - pw), (ua - pu, wa - pw)], h0, h1, mat,
+                  top if top is not None else mat)
+
+        def post(u, w, r, h0, h1, mat, seg=12):
+            b.cylinder(F(u, w, h0), H_AX, r, h1 - h0, mat, seg=seg)
+
+        def art(name, s, t):
+            """The point (s across, t up: 0..1) of the cabinet art's region name, as a UV."""
+            x, y, w, h = PART.PINBALL_CAB[name]
+            k_w, k_h = PART.CAB_SIZE
+            return ((x + s * w) / k_w, 1 - (y + (1 - t) * h) / k_h)
+
+        # its materials (the shared ones made once)
+        if not hasattr(self, "pinball_m"):
+            self.pinball_m = {
+                "white": material("pinball_plastic", color=(0.86, 0.86, 0.9), rough=0.3),
+                "rubber": material("pinball_rubber", color=(0.02, 0.02, 0.025), rough=0.6),
+                "steel": material("pinball_steel", color=(0.72, 0.74, 0.78), rough=0.22, metal=1.0),
+                "inside": material("pinball_inside", color=(0.02, 0.015, 0.03), rough=0.7),
+                "glass": material("pinball_glass", color=(0.05, 0.06, 0.08), rough=0.04, alpha=0.1, double=True),
+                "foot": material("pinball_foot", color=(0.03, 0.03, 0.03), rough=0.6),
+            }
+        pm = self.pinball_m
+        c_main = tuple(v / 255 for v in main)
+        field = material(f"pinball_field_{n + 1}", tex=f"arcade_pinball_{n + 1}.jpg", rough=0.3, emit_tex=True,
+                         strength=0.5)
+        cab = material(f"pinball_cabinet_{n + 1}", tex=f"arcade_pinball_{n + 1}_cab.jpg", rough=0.4, emit_tex=True,
+                       strength=0.12)
+        lit = material(f"pinball_backglass_{n + 1}", tex=f"arcade_pinball_{n + 1}_cab.jpg", rough=0.3, emit_tex=True,
+                       strength=1.3)
+        panel = material(f"pinball_panel_{n + 1}", tex=f"arcade_pinball_{n + 1}_cab.jpg", rough=0.3, emit_tex=True,
+                         strength=0.7)
+        wall = material(f"pinball_wall_{n + 1}", color=tuple(v * 0.32 for v in c_main), rough=0.35)
+        # (the ledges either side of the playfield and round its arch: dark, a hint of the table's colour)
+        wall_top = material(f"pinball_wall_top_{n + 1}", color=tuple(0.045 + v * 0.07 for v in c_main), rough=0.32,
+                            emit=c_main, strength=0.025)
+        plastic = material(f"pinball_plastic_{n + 1}", color=c_main, rough=0.2, alpha=0.78, emit=c_main, strength=0.6)
+        button = material(f"pinball_button_{n + 1}", color=c_main, rough=0.25, emit=c_main, strength=0.8)
+        neon = self.neon_mat(f"pinball_{n + 1}", main, 4.0)
+        chrome, black = self.m["chrome"], self.m["black"]
+
+        # ---- the cabinet: its sides (the art outside), front (the coin door), back and foot; rails, lockdown bar
+        A0, A1, AH = PL.CAB_FRONT, PL.CAB_BACK, PL.HEAD_ALONG
+        DEPTH, T = 0.30, 0.018
+
+        def top(a):
+            return my + a * tan + PL.SIDE_TOP / cs
+
+        def foot(a):
+            return my + a * tan - DEPTH / cs
+
+        uL, uR = PL.CAB_LEFT, PL.CAB_RIGHT
+        uLi, uRi = uL + T, uR - T
+        y_head = top(AH)
+        y_lo, y_hi = foot(A0), y_head
+        prof = [(A0, foot(A0)), (A1, foot(A1)), (A1, y_head), (AH, y_head), (A0, top(A0))]
+        for u_out, u_in, k in ((uL, uLi, -1), (uR, uRi, 1)):
+            # (read from outside: on the left side the front is to the right of someone looking at it)
+            uvs = [art("SIDE", (A1 - a) / (A1 - A0) if k < 0 else (a - A0) / (A1 - A0), (y - y_lo) / (y_hi - y_lo))
+                   for a, y in prof]
+            b.face([R(u_out, a, y) for a, y in prof], cab, uvs, (0, 0, k))
+            b.face([R(u_in, a, y) for a, y in prof], pm["inside"], None, (0, 0, -k))
+            for (a0, y0), (a1, y1) in ((prof[3], prof[4]), (prof[2], prof[3])):
+                b.face([R(u_out, a0, y0), R(u_in, a0, y0), R(u_in, a1, y1), R(u_out, a1, y1)], black, None, (0, 1, 0))
+            # the rail along its top, to the backbox
+            r0, r1 = (u_out - 0.003, u_in + 0.005) if k < 0 else (u_in - 0.005, u_out + 0.003)
+            for (ra, rb) in ((r0, r1),):
+                pts = [R(ra, A0, top(A0)), R(rb, A0, top(A0)), R(rb, AH, top(AH)), R(ra, AH, top(AH))]
+                up = [R(ra, A0, top(A0) + 0.012), R(rb, A0, top(A0) + 0.012), R(rb, AH, top(AH) + 0.012),
+                      R(ra, AH, top(AH) + 0.012)]
+                b.face(up, chrome, None, (-sn, cs, 0))
+                b.face([pts[0], pts[3], up[3], up[0]], chrome, None, (0, 0, -1))
+                b.face([pts[1], pts[2], up[2], up[1]], chrome, None, (0, 0, 1))
+                b.face([pts[0], pts[1], up[1], up[0]], chrome, None, (-1, 0, 0))
+        # the front: the coin door's art; the back; the foot
+        b.face([R(uL, A0, foot(A0)), R(uR, A0, foot(A0)), R(uR, A0, top(A0)), R(uL, A0, top(A0))], cab,
+               [art("FRONT", 0, 0), art("FRONT", 1, 0), art("FRONT", 1, 1), art("FRONT", 0, 1)], (-1, 0, 0))
+        b.face([R(uL, A1, foot(A1)), R(uR, A1, foot(A1)), R(uR, A1, y_head), R(uL, A1, y_head)], black, None, (1, 0, 0))
+        b.face([R(uL, A0, foot(A0)), R(uR, A0, foot(A0)), R(uR, A1, foot(A1)), R(uL, A1, foot(A1))], black, None,
+               (0, -1, 0))
+        # the lockdown bar over the front
+        b.box((mx + A0 - 0.006, top(A0) - 0.006, mz + uL - 0.002),
+              (mx + A0 + 0.062, top(A0 + 0.062) + 0.016, mz + uR + 0.002), chrome)
+        # the plunger's way out of the front, and the flipper buttons in the sides
+        pa, py = PL.along(A0 / cs, PL.BALL), my + PL.rise(A0 / cs, PL.BALL)
+        b.cylinder(R(PL.SHOOTER_U, A0 - 0.004, py), (1, 0, 0), 0.024, 0.004, chrome, seg=20)
+        for u_out, k in ((uL, -1), (uR, 1)):
+            c = F(u_out, PL.BUTTON_W, PL.BUTTON_H)
+            b.cylinder(c, (0, 0, k), 0.019, 0.003, chrome, seg=20)
+            b.cylinder(c, (0, 0, k), 0.0135, PL.BUTTON_OUT, button, seg=18)
+        # the legs, each with its plate under the cabinet and its foot
+        for a in (A0 + 0.07, A1 - 0.08):
+            for u in (uL + 0.035, uR - 0.035):
+                y1 = foot(a)
+                b.box((mx + a - 0.021, 0.02, mz + u - 0.021), (mx + a + 0.021, y1, mz + u + 0.021), chrome)
+                b.box((mx + a - 0.034, y1 - 0.075, mz + u - 0.034), (mx + a + 0.034, y1, mz + u + 0.034), chrome)
+                b.cylinder((mx + a, 0.0, mz + u), (0, 1, 0), 0.02, 0.02, pm["foot"], seg=12)
+
+        # ---- the playfield: its art, and in front of it the floor under the apron and the shooter lane's foot
+        b.face([F(PL.LEFT, PL.FOOT), F(PL.OUTER, PL.FOOT), F(PL.OUTER, PL.LENGTH), F(PL.LEFT, PL.LENGTH)], field,
+               [(0, 0), (1, 0), (1, 1), (0, 1)], H_AX)
+        wf = A0 / cs
+        b.face([F(uLi, wf), F(uRi, wf), F(uRi, PL.FOOT), F(uLi, PL.FOOT)], pm["inside"], None, H_AX)
+        SH = 0.035
+        # the walls either side, up to the arch
+        prism([(uLi, wf), (PL.LEFT, wf), (PL.LEFT, PL.ARCH_W), (uLi, PL.ARCH_W)], 0, SH, wall, wall_top)
+        prism([(PL.OUTER, wf), (uRi, wf), (uRi, PL.ARCH_W), (PL.OUTER, PL.ARCH_W)], 0, SH, wall, wall_top)
+        # the arch: its face round the top, filled out to the cabinet's corners
+        cu, cw, ar = PL.ARCH_U, PL.ARCH_W, PL.ARCH_R
+        wt = PL.LENGTH + 0.04
+
+        def out_to(th):
+            du, dw = math.cos(th), math.sin(th)
+            ts = []
+            if du < -1e-9:
+                ts.append((uLi - cu) / du)
+            if du > 1e-9:
+                ts.append((uRi - cu) / du)
+            if dw > 1e-9:
+                ts.append((wt - cw) / dw)
+            t = min(t for t in ts if t > 0)
+            return cu + du * t, cw + dw * t
+
+        angles = sorted(set([math.pi * k / 40 for k in range(41)]
+                            + [math.atan2(wt - cw, uRi - cu), math.atan2(wt - cw, uLi - cu)]))
+        for a0, a1 in zip(angles, angles[1:]):
+            p0 = (cu + ar * math.cos(a0), cw + ar * math.sin(a0))
+            p1 = (cu + ar * math.cos(a1), cw + ar * math.sin(a1))
+            q0, q1 = out_to(a0), out_to(a1)
+            b.face([F(*p0, SH), F(*p1, SH), F(*q1, SH), F(*q0, SH)], wall_top, None, H_AX)
+            mid = (a0 + a1) / 2
+            b.face([F(*p0, 0), F(*p1, 0), F(*p1, SH), F(*p0, SH)], wall, None, way(-math.cos(mid), -math.sin(mid), 0))
+        # the shooter lane's wall, its post, the gate over its top
+        bar(PL.LANE_WALL_U, wf, PL.LANE_WALL_U, PL.LANE_TOP, PL.LANE_WALL_R, 0, SH, wall, wall_top)
+        post(PL.LANE_WALL_U, PL.LANE_TOP, 0.0045, 0, SH + 0.006, pm["steel"])
+        gu0, gw0, gu1, gw1 = PL.GATE
+        bar(gu0, gw0, gu1, gw1, 0.0012, 0.017, 0.020, pm["steel"])
+        # each outlane's wall jutting in; the drop targets' housing (the bank's face, a deflector either side); the
+        # standups'
+        for k in (1, -1):
+            prism([(k * PL.LEFT, PL.JUT_W0), (k * PL.JUT_U, PL.JUT_W1), (k * PL.LEFT, PL.JUT_FOOT)], 0, SH, wall, wall_top)
+        (la, lwa), (ta, twa), (tb, twb), (lb, lwb) = PL.TARGET_WALLS
+        prism([(la, lwa), (ta, twa), (la, twa)], 0, SH, wall, wall_top)
+        prism([(lb, lwb), (tb, twb), (lb, twb)], 0, SH, wall, wall_top)
+        prism([(PL.LEFT, twb), (PL.BANK_U, twb), (PL.BANK_U, twa), (PL.LEFT, twa)], 0, SH, pm["inside"], wall_top)
+        (ra, rwa), (sa, swa), (sb, swb), (rb, rwb) = PL.STANDUP_WALLS
+        prism([(ra, rwa), (sa, swa), (ra, swa)], 0, SH, wall, wall_top)
+        prism([(rb, rwb), (sb, swb), (rb, swb)], 0, SH, wall, wall_top)
+        prism([(PL.STANDUP_U + 0.004, swb), (PL.RIGHT, swb), (PL.RIGHT, swa), (PL.STANDUP_U + 0.004, swa)], 0, SH,
+              pm["inside"], wall_top)
+        # the top lanes' guides, and the guides between the in- and outlanes: plastic, a post at each end
+        guides = [(u, PL.LANE_W0, PL.LANE_W1) for u in PL.LANE_GUIDES]
+        guides += [(k * PL.GUIDE_U, PL.GUIDE_W0, PL.GUIDE_W1) for k in (1, -1)]
+        for u, w0, w1 in guides:
+            bar(u, w0, u, w1, PL.GUIDE_R, 0, 0.022, pm["white"])
+            for w in (w0, w1):
+                post(u, w, PL.GUIDE_R + 0.0012, 0.004, 0.016, pm["rubber"])
+                post(u, w, 0.0028, 0, 0.03, pm["steel"], seg=10)
+        # the inlanes' wire guides
+        iu0, iw0, iu1, iw1 = PL.INLANE
+        for k in (1, -1):
+            bar(k * iu0, iw0, k * iu1, iw1, 0.002, 0, 0.02, pm["steel"])
+        # the slingshots: white bodies, rubber round them, a post at each corner, a plastic over each
+        for k in (1, -1):
+            tri = [(k * u, w) for u, w in PL.SLING]
+            prism(tri, 0, 0.02, pm["white"], pm["white"])
+            for i in range(3):
+                (ua, wa), (ub, wb) = tri[i], tri[(i + 1) % 3]
+                bar(ua, wa, ub, wb, 0.003, 0.004, 0.016, pm["rubber"])
+            for u, w in tri:
+                post(u, w, PL.SLING_POST, 0.004, 0.016, pm["rubber"])
+                post(u, w, 0.0032, 0, 0.034, pm["steel"], seg=10)
+            gu, gw = sum(p[0] for p in tri) / 3, sum(p[1] for p in tri) / 3
+            grown = []
+            for u, w in tri:
+                d = math.hypot(u - gu, w - gw)
+                grown.append((u + (u - gu) / d * 0.012, w + (w - gw) / d * 0.012))
+            prism(grown, 0.032, 0.035, plastic, plastic)
+        # the pop bumpers' bodies: a dark base, the ring the ball meets, the body (the game draws the cap)
+        for bu, bw in PL.BUMPERS:
+            post(bu, bw, PL.BUMPER_R + 0.006, 0, 0.0015, pm["inside"], seg=24)
+            post(bu, bw, PL.BUMPER_R, 0.008, 0.013, pm["steel"], seg=24)
+            post(bu, bw, 0.024, 0, 0.034, pm["white"], seg=20)
+        # the saucer
+        post(PL.SAUCER_U, PL.SAUCER_W, 0.0195, 0, 0.0015, pm["steel"], seg=20)
+        post(PL.SAUCER_U, PL.SAUCER_W, 0.0150, 0.0015, 0.0019, pm["inside"], seg=20)
+        # the apron over the drain: its top the game's cards, its lip over the ball's way down
+        ua1 = PL.LANE_WALL_U + PL.LANE_WALL_R
+        prism([(uLi, wf), (ua1, wf), (ua1, 0.035), (uLi, 0.035)], 0.030, 0.042, black, None, pm["inside"])
+        b.face([F(uLi, wf, 0.0421), F(ua1, wf, 0.0421), F(ua1, 0.035, 0.0421), F(uLi, 0.035, 0.0421)], cab,
+               [art("APRON", 0, 0), art("APRON", 1, 0), art("APRON", 1, 1), art("APRON", 0, 1)], H_AX)
+        # the glass, under the rails from the lockdown bar to the backbox
+        g0, g1 = (A0 + 0.062 + PL.GLASS_H * sn) / cs, (AH + PL.GLASS_H * sn) / cs
+        b.face([F(uLi, g0, PL.GLASS_H), F(uRi, g0, PL.GLASS_H), F(uRi, g1, PL.GLASS_H), F(uLi, g1, PL.GLASS_H)],
+               pm["glass"], None, H_AX)
+
+        # ---- the backbox: dark, its face the score panel and the backglass over it, chrome round the glass, neon
+        y_top = 1.86
+        b.box((mx + AH, y_head, mz + uL), (mx + A1, y_top, mz + uR), black, faces=("+x", "+y", "-y", "+z", "-z"))
+        x_face = mx + AH
+        b.face([(x_face, y_head, mz + uL), (x_face, y_head, mz + uR), (x_face, y_top, mz + uR),
+                (x_face, y_top, mz + uL)], black, None, (-1, 0, 0))
+        fu0, fu1 = uL + PART.FACE_IN, uR - PART.FACE_IN
+        for name, y0, y1, mat in (("SCORE", PART.SCORE_Y0, PART.SCORE_Y1, panel),
+                                  ("BACKGLASS", PART.SCORE_Y1, PART.GLASS_Y1, lit)):
+            xf = x_face - 0.0015
+            b.face([(xf, my + y0, mz + fu0), (xf, my + y0, mz + fu1), (xf, my + y1, mz + fu1), (xf, my + y1, mz + fu0)],
+                   mat, [art(name, 0, 0), art(name, 1, 0), art(name, 1, 1), art(name, 0, 1)], (-1, 0, 0))
+        for u0, u1, y0, y1 in ((fu0 - 0.012, fu0, PART.SCORE_Y0, PART.GLASS_Y1),
+                               (fu1, fu1 + 0.012, PART.SCORE_Y0, PART.GLASS_Y1),
+                               (fu0, fu1, PART.SCORE_Y1 - 0.004, PART.SCORE_Y1 + 0.004),
+                               (fu0 - 0.012, fu1 + 0.012, PART.GLASS_Y1, PART.GLASS_Y1 + 0.012)):
+            b.box((x_face - 0.006, my + y0, mz + u0), (x_face, my + y1, mz + u1), chrome,
+                  faces=("-x", "+y", "-y", "+z", "-z"))
+        b.box((x_face - 0.012, y_top - 0.028, mz + uL), (x_face, y_top - 0.012, mz + uR), neon,
+              faces=("-x", "+y", "-y", "+z", "-z"))
+        for u0, u1 in ((uL, uL + 0.008), (uR - 0.008, uR)):
+            b.box((x_face - 0.012, y_head + 0.01, mz + u0), (x_face, y_top - 0.028, mz + u1), neon,
+                  faces=("-x", "+z", "-z"))
+
+        # ---- what the game reads: the table to use, where its player stands
+        more = {"slope": PL.SLOPE, "length": PL.LENGTH, "left": PL.LEFT, "outer": PL.OUTER,
+                "flipper_u": PL.FLIPPER_U, "flipper_w": PL.FLIPPER_W, "saucer_u": PL.SAUCER_U,
+                "saucer_w": PL.SAUCER_W}
+        self.use(f"pinball_{n + 1}", "pinball", title, mx, mz, 1.0, 90, y=my, more=more)
+        empty(f"SEAT_pinball_{n + 1}_0", self.marks, G(mx + PL.STAND, 0.0, mz), 'SINGLE_ARROW', 0.3,
+              props={"usable": f"pinball_{n + 1}", "index": 0, "yaw": 90.0})
 
     def air_hockey(self):
         """The air hockey table, played on (Larsons-Multiplayer-Game's hockey/Rink): its playing surface, the
@@ -2144,6 +2419,7 @@ def main(out_dir, new_art=False, only=None):
         return
     paths = ART.write_all(TEX, new_art=new_art)
     paths.update(THART.write_all(TEX))
+    paths.update(PART.write_all(TEX))
     write_swatch()
     log(f"textures: {len(paths) + 1} in {TEX}")
 
