@@ -204,16 +204,19 @@ def _set_hair_visibility(hair_obj, hair_wisps_obj, visible):
 
 def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
                                ref_glb_path=None, samples=32,
-                               hair_wisps_obj=None, eye_mats=None, facial_hair=None, shirts=None, pants=None):
-    """Render all 15 studio showcase & verification sheets into out_dir."""
+                               hair_wisps_obj=None, eye_mats=None, facial_hair=None,
+                               shirts=None, pants=None, footwear=None):
+    """Render all 17 studio showcase & verification sheets into out_dir."""
     from .shirts_mesh import set_active_shirt
     from .pants_mesh import set_active_pants
+    from .footwear_mesh import set_active_footwear
     os.makedirs(out_dir, exist_ok=True)
     cam, _ = setup_studio_scene(samples=samples, exposure=0.02)
     reset_pose(arm_obj)
     reset_facial_variants(body_obj, feat, eye_mats=eye_mats, facial_hair=facial_hair)
     set_active_shirt(shirts, None)
     set_active_pants(pants, None)
+    set_active_footwear(footwear, None)
 
     full_views = [
         ("Front", (0.00, -4.30, 0.86), (0.00, 0.00, 0.86)),
@@ -536,6 +539,10 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     # 14 & 15. All 5 Detailed Pants Showcase & Extreme Lower-Body Animation Stress-Test Matrix!
     if pants is not None:
         render_pants_showcase_sheets(arm_obj, pants, ward, out_dir, samples=min(samples, 14))
+
+    # 16 & 17. All 5 Detailed Footwear Showcase & Extreme Foot/Ankle/Toe Animation Stress-Test Matrix!
+    if footwear is not None:
+        render_footwear_showcase_sheets(arm_obj, footwear, ward, out_dir, samples=min(samples, 14))
     scene.cycles.samples = prev_samples
 
 
@@ -822,5 +829,94 @@ def render_pants_showcase_sheets(arm_obj, pants, ward, out_dir, samples=14):
     scene.frame_set(1)
     reset_pose(arm_obj)
     scene.cycles.samples = prev_samples
+
+
+def render_footwear_showcase_sheets(arm_obj, footwear, ward, out_dir, samples=14):
+    """Render sheets 16 (5 detailed feminine footwear Front 3/4, Side Profile & Back 3/4) and 17 (5x5 animation stress matrix)."""
+    from .footwear_mesh import FOOTWEAR_SPECS, set_active_footwear
+    if footwear is None:
+        return
+    os.makedirs(out_dir, exist_ok=True)
+    scene = bpy.context.scene
+    cam = scene.camera
+    if cam is None:
+        cam, _ = setup_studio_scene(samples=samples, exposure=0.02)
+    prev_samples = scene.cycles.samples
+    scene.cycles.samples = samples
+    scene.render.fps = 30
+    scene.render.fps_base = 1.0
+
+    # --- Sheet 16: 3x5 Detailed Footwear Showcase (Front 3/4 Close-Up, Side Profile, Back 3/4 Close-Up) ---
+    scene.render.resolution_x, scene.render.resolution_y = (340, 360)
+    showcase_rows = [
+        ("5 DETAILED FOOTWEAR - FRONT 3/4 CLOSE-UP (NATURAL IDLE POSE)",
+         "idle", 24, (0.38, -0.54, 0.25), (0.00, -0.02, 0.06), 64.0),
+        ("5 DETAILED FOOTWEAR - SIDE PROFILE (LAST SILHOUETTE, SOLE, HEEL & SHAFT FIT)",
+         "idle", 24, (0.68, -0.04, 0.14), (0.00, -0.02, 0.06), 62.0),
+        ("5 DETAILED FOOTWEAR - BACK 3/4 CLOSE-UP (HEEL COUNTERS, PULL-TABS, BADGES & SLING)",
+         "idle", 24, (-0.36, +0.54, 0.24), (0.00, 0.01, 0.07), 64.0),
+    ]
+    grid_16 = []
+    for r_i, (r_title, aname, fr, cpos, ctgt, lens) in enumerate(showcase_rows):
+        act = bpy.data.actions.get(aname)
+        if act is not None:
+            arm_obj.animation_data_create()
+            arm_obj.animation_data.action = act
+            scene.frame_set(fr)
+            bpy.context.view_layer.update()
+        _aim_camera(cam, cpos, ctgt, lens=lens)
+        cells = []
+        for c_i, (fname, lbl) in enumerate(FOOTWEAR_SPECS):
+            set_active_footwear(footwear, fname)
+            p = os.path.join(out_dir, f"_tmp_fw16_{r_i}_{c_i}.png")
+            scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            cells.append((p, lbl))
+        grid_16.append((r_title, cells))
+    _stitch_grid(grid_16, os.path.join(out_dir, "16_footwear_showcase.png"))
+
+    # --- Sheet 17: 5x5 Extreme Foot/Ankle/Toe Animation Stress-Test Matrix ---
+    scene.cycles.samples = min(samples, 10)
+    scene.render.resolution_x, scene.render.resolution_y = (300, 320)
+    stress_rows = [
+        ("SPRINT (57 DEG ANKLE & 46 DEG TOE PUSH-OFF STRESS)",
+         "sprint", 2, (1.18, -0.45, 0.30), (0.00, 0.02, 0.18), 58.0),
+        ("CROUCH_WALK (55 DEG DEEP ANKLE DORSIFLEXION CREASE)",
+         "crouch_walk", 9, (0.98, -0.62, 0.24), (0.00, 0.00, 0.14), 60.0),
+        ("CASINO SIT (SEATED ANKLE & HEEL POISE)",
+         "sit", 35, (0.78, -0.95, 0.26), (0.00, -0.22, 0.12), 62.0),
+        ("EMOTE_BALLET (EN POINTE 49 DEG PLANTARFLEXION & 48 DEG TOE BEND)",
+         "emote_ballet", 41, (0.96, -0.78, 0.36), (0.00, 0.00, 0.24), 56.0),
+        ("EMOTE_PET (DEEP CROUCH-SQUAT 48 DEG REAR TOE FLEX)",
+         "emote_pet", 11, (0.96, -0.62, 0.24), (0.00, -0.02, 0.14), 60.0),
+    ]
+    grid_17 = []
+    for r_i, (r_title, aname, fr, cpos, ctgt, lens) in enumerate(stress_rows):
+        act = bpy.data.actions.get(aname)
+        if act is None:
+            continue
+        arm_obj.animation_data_create()
+        arm_obj.animation_data.action = act
+        scene.frame_set(fr)
+        bpy.context.view_layer.update()
+        _aim_camera(cam, cpos, ctgt, lens=lens)
+        cells = []
+        for c_i, (fname, lbl) in enumerate(FOOTWEAR_SPECS):
+            set_active_footwear(footwear, fname)
+            p = os.path.join(out_dir, f"_tmp_fw17_{r_i}_{c_i}.png")
+            scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            cells.append((p, lbl))
+        grid_17.append((r_title, cells))
+    _stitch_grid(grid_17, os.path.join(out_dir, "17_footwear_animations.png"))
+
+    # Restore clean default state (all footwear hidden, rest T-pose)
+    set_active_footwear(footwear, None)
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
+    scene.frame_set(1)
+    reset_pose(arm_obj)
+    scene.cycles.samples = prev_samples
+
 
 

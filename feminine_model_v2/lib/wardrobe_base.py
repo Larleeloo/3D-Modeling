@@ -656,7 +656,7 @@ def _collect_lower_body_pose_samples(arm_obj):
         "Pose_Idle_Natural": [1],
         "Pose_Walk_Stride": [1],
         "idle": [1, 45],
-        "walk": [1, 8, 15, 22],
+        "walk": [1, 8, 14, 15, 22],
         "run": [1, 3, 6, 11, 16],
         "sprint": [1, 2, 3, 4, 5, 9, 11, 13],
         "crouch_idle": [1, 7, 13, 14, 24, 25, 28, 29, 36, 37],
@@ -670,16 +670,16 @@ def _collect_lower_body_pose_samples(arm_obj):
         "emote_cheer": [6, 12, 18],
         "emote_surprise": [8, 16, 22],
         "emote_cry": [9, 18, 34],
-        "emote_angry": [11, 15, 24],
-        "emote_dance": [1, 22, 53, 75],
+        "emote_angry": [10, 11, 15, 24],
+        "emote_dance": [1, 22, 25, 53, 75],
         "emote_fingergun": [15, 44],
         "emote_ballet": [13, 14, 15, 18, 19, 20, 28, 29, 40, 41, 42, 43, 44, 45, 46, 50, 51, 54, 55, 90, 107],
         "emote_dap": [7, 13, 31],
         "emote_bruh": [18],
         "emote_tacobell": [16, 40],
         "emote_sixseven": [10, 30, 50],
-        "emote_pet": [9, 15, 20, 28, 32, 46, 59, 65],
-        "emote_feed": [9, 15, 20, 26, 34, 44, 48, 55, 59],
+        "emote_pet": [9, 11, 15, 20, 28, 32, 46, 59, 65],
+        "emote_feed": [9, 15, 20, 26, 34, 44, 48, 55, 59, 61],
     }
     face_only = {"Pose_Smile", "Pose_Surprise", "Pose_Angry", "Pose_Blink"}
     samples = []
@@ -2318,6 +2318,485 @@ def conform_pants_zero_clipping(
         print(
             f"[pants_conform] {m['obj'].name:30s}: max_n_push={max(n_pushes, default=0.0):.2f} mm, "
             f"outer_hip_avg={hip_avg:.2f} mm across {len(samples)} extreme frames",
+            flush=True,
+        )
+
+
+def conform_footwear_zero_clipping(
+    footwear,
+    body_obj,
+    arm_obj,
+    target_clear=0.0026,
+    max_iters=8,
+    max_total_push=0.0090,
+    crease_max_push=0.0155,
+):
+    """Guarantee ZERO skin clipping on all 5 detailed feminine footwear pairs across ALL 28 body animations!
+
+    Uses 3D Inverse-LBS Deformed-Normal Ray-Cast Conformance isolated strictly to Left & Right feet
+    (z <= 0.24), checking covered foot, toe, instep, heel & ankle vertices/centroids/edges across peak
+    ankle (56 deg) & toe (48 deg) flexion frames, keeping flat outsole bottoms crisp, and propagating
+    exact 3D rest deltas onto rolled inner collar linings, 3D details (laces, bows, tongues, overlays,
+    lugs) & rigid metallic hardware (eyelets, pin buckles, rivets, aglets, badges).
+    """
+    if footwear is None or not footwear.get("meshes"):
+        return
+    fw_objs = list(footwear["meshes"])
+    scene = bpy.context.scene
+    z_max_ft = 0.24
+    ray_lim = 0.042
+
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
+    for pb in arm_obj.pose.bones:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+    scene.frame_set(1)
+    bpy.context.view_layer.update()
+
+    bme = body_obj.data
+    bme.calc_loop_triangles()
+    b_rest_verts = [v.co.copy() for v in bme.vertices]
+    b_all_tris = [tuple(t.vertices) for t in bme.loop_triangles]
+    b_rest_nors = _smooth_welded_normals(b_rest_verts, b_all_tris)
+
+    b_adj = [set() for _ in range(len(b_rest_verts))]
+    b_ft_tris = []
+    for tri in b_all_tris:
+        a, b, c = tri
+        b_adj[a].update((b, c)); b_adj[b].update((a, c)); b_adj[c].update((a, b))
+        if min(b_rest_verts[i].z for i in tri) <= z_max_ft:
+            b_ft_tris.append(tri)
+    bbvh_rest = BVHTree.FromPolygons(b_rest_verts, b_ft_tris, all_triangles=True)
+
+    meta_list = []
+    for obj in fw_objs:
+        me = obj.data
+        me.calc_loop_triangles()
+        n_v = len(me.vertices)
+        c_rest_v = [v.co.copy() for v in me.vertices]
+
+        out_vals = [1.0] * n_v
+        if me.attributes.get("cloth_outer") is not None:
+            me.attributes["cloth_outer"].data.foreach_get("value", out_vals)
+        outer_v = {i for i, val in enumerate(out_vals) if val > 0.5}
+
+        side_vals = [1.0 if c_rest_v[i].x >= 0.0 else -1.0 for i in range(n_v)]
+        if me.attributes.get("cloth_side") is not None:
+            me.attributes["cloth_side"].data.foreach_get("value", side_vals)
+
+        hem_pairs = [-1] * n_v
+        if me.attributes.get("hem_pair") is not None:
+            me.attributes["hem_pair"].data.foreach_get("value", hem_pairs)
+
+        rg_vals = [0] * n_v
+        if me.attributes.get("rigid_group") is not None:
+            me.attributes["rigid_group"].data.foreach_get("value", rg_vals)
+
+        vg_names = [vg.name for vg in obj.vertex_groups]
+        v_bw = [
+            [(vg_names[g.group], g.weight) for g in v.groups if g.weight > 1e-4]
+            for v in me.vertices
+        ]
+
+        outer_tris, outer_tris_l, outer_tris_r = [], [], []
+        for t in me.loop_triangles:
+            a, b, c = t.vertices
+            if a in outer_v and b in outer_v and c in outer_v:
+                outer_tris.append((a, b, c))
+                if side_vals[a] >= 0.0 and side_vals[b] >= 0.0 and side_vals[c] >= 0.0:
+                    outer_tris_l.append((a, b, c))
+                elif side_vals[a] < 0.0 and side_vals[b] < 0.0 and side_vals[c] < 0.0:
+                    outer_tris_r.append((a, b, c))
+
+        c_tri_rc_l, _ = _tri_rest_centroids_normals(c_rest_v, outer_tris_l)
+        c_tri_rc_r, _ = _tri_rest_centroids_normals(c_rest_v, outer_tris_r)
+        _, c_tri_rn = _tri_rest_centroids_normals(c_rest_v, outer_tris)
+
+        c_rest_n = [Vector((0.0, 0.0, 0.0)) for _ in range(n_v)]
+        for (i0, i1, i2), fn in zip(outer_tris, c_tri_rn):
+            c_rest_n[i0] += fn; c_rest_n[i1] += fn; c_rest_n[i2] += fn
+        for vi in range(n_v):
+            if c_rest_n[vi].length > 1e-8:
+                c_rest_n[vi].normalize()
+            else:
+                c_rest_n[vi] = me.vertices[vi].normal.copy().normalized()
+
+        adj = [set() for _ in range(n_v)]
+        for a, b, c in outer_tris:
+            adj[a].update((b, c)); adj[b].update((a, c)); adj[c].update((a, b))
+
+        sbvh_l = BVHTree.FromPolygons(c_rest_v, outer_tris_l, all_triangles=True)
+        sbvh_r = BVHTree.FromPolygons(c_rest_v, outer_tris_r, all_triangles=True)
+
+        detail_anchors = {}
+        for i in range(n_v):
+            if i in outer_v or hem_pairs[i] >= 0 or rg_vals[i] > 0:
+                continue
+            bvu, tu = (sbvh_l, outer_tris_l) if side_vals[i] >= 0.0 else (sbvh_r, outer_tris_r)
+            loc, _, ti, _ = bvu.find_nearest(c_rest_v[i])
+            if ti is not None:
+                i0, i1, i2 = tu[ti]
+                w0, w1, w2 = _bary_on_tri_clamped(loc, c_rest_v[i0], c_rest_v[i1], c_rest_v[i2])
+                detail_anchors[i] = (i0, i1, i2, w0, w1, w2)
+
+        rigid_anchors = []
+        by_rg = {}
+        for i, gid in enumerate(rg_vals):
+            if gid > 0:
+                by_rg.setdefault(gid, []).append(i)
+        for gid, idxs in by_rg.items():
+            ctr = sum((c_rest_v[i] for i in idxs), Vector((0, 0, 0))) / float(len(idxs))
+            bvu, tu = (sbvh_l, outer_tris_l) if side_vals[idxs[0]] >= 0.0 else (sbvh_r, outer_tris_r)
+            loc, _, ti, _ = bvu.find_nearest(ctr)
+            if ti is not None:
+                i0, i1, i2 = tu[ti]
+                w0, w1, w2 = _bary_on_tri_clamped(loc, c_rest_v[i0], c_rest_v[i1], c_rest_v[i2])
+                rigid_anchors.append((idxs, (i0, i1, i2, w0, w1, w2)))
+
+        def _ray_outward(bvh_u, origin, direction, max_d, min_dot=0.12):
+            cur = origin
+            rem = max_d
+            for _ in range(4):
+                loc_h, nor_h, ti_h, dist_h = bvh_u.ray_cast(cur, direction, rem)
+                if loc_h is None:
+                    return (None, None, None, None)
+                if nor_h.dot(direction) >= min_dot:
+                    return (loc_h, nor_h, ti_h, (loc_h - origin).length)
+                adv = dist_h + 0.0005
+                rem -= adv
+                if rem <= 0.0005:
+                    return (None, None, None, None)
+                cur = origin + direction * (max_d - rem)
+            return (None, None, None, None)
+
+        # Discover genuinely covered Body foot/toe/ankle points (piercing closed sandal strap undersides & footbed tops!)
+        raw_cov = {}
+        for bi, (bp, bn) in enumerate(zip(b_rest_verts, b_rest_nors)):
+            if bp.z > z_max_ft:
+                continue
+            sd = +1 if bp.x >= 0.0 else -1
+            cbu = sbvh_l if sd > 0 else sbvh_r
+            loc, cnor, _, _ = _ray_outward(cbu, bp - bn * 0.001, bn, ray_lim, min_dot=0.12)
+            if loc is not None:
+                raw_cov[bi] = sd
+
+        cov_v = {bi for bi in raw_cov if all(nb in raw_cov for nb in b_adj[bi])}
+        body_pts = [(((bi, 1.0),), raw_cov[bi], b_rest_verts[bi]) for bi in sorted(cov_v)]
+        seen_e = set()
+        for a, b, c in b_ft_tris:
+            if (a in cov_v) + (b in cov_v) + (c in cov_v) >= 2:
+                rc = (b_rest_verts[a] + b_rest_verts[b] + b_rest_verts[c]) / 3.0
+                sd = +1 if rc.x >= 0.0 else -1
+                body_pts.append((((a, 1.0 / 3.0), (b, 1.0 / 3.0), (c, 1.0 / 3.0)), sd, rc))
+            for u, v in ((a, b), (b, c), (c, a)):
+                if u not in cov_v and v not in cov_v:
+                    continue
+                ek = (u, v) if u < v else (v, u)
+                if ek in seen_e:
+                    continue
+                seen_e.add(ek)
+                both_cov = (u in cov_v and v in cov_v)
+                rm = b_rest_verts[u].lerp(b_rest_verts[v], 0.5)
+                sd = +1 if rm.x >= 0.0 else -1
+                if not both_cov:
+                    rn = b_rest_nors[u].lerp(b_rest_nors[v], 0.5)
+                    if rn.length < 1e-6:
+                        continue
+                    rn.normalize()
+                    cbu = sbvh_l if sd > 0 else sbvh_r
+                    loc_e, cn_e, _, _ = _ray_outward(cbu, rm - rn * 0.001, rn, ray_lim + 0.004, min_dot=0.10)
+                    if loc_e is None:
+                        continue
+                body_pts.append((((u, 0.5), (v, 0.5)), sd, rm))
+
+        meta_list.append(dict(
+            obj=obj, me=me, n_v=n_v, c_rest_v=c_rest_v, c_rest_n=c_rest_n,
+            outer_v=outer_v, hem_pairs=hem_pairs, v_bw=v_bw,
+            outer_tris_l=outer_tris_l, outer_tris_r=outer_tris_r,
+            c_tri_rc_l=c_tri_rc_l, c_tri_rc_r=c_tri_rc_r,
+            adj=adj, detail_anchors=detail_anchors, rigid_anchors=rigid_anchors,
+            body_pts=body_pts, cum_disp=[Vector((0.0, 0.0, 0.0)) for _ in range(n_v)],
+            suspects={}, done=False, last_pokes=0, need_full=True,
+        ))
+
+    def _ray_outward_def(bvh_u, origin, direction, max_d, min_dot=0.10):
+        cur = origin
+        rem = max_d
+        for _ in range(4):
+            loc_h, nor_h, ti_h, dist_h = bvh_u.ray_cast(cur, direction, rem)
+            if loc_h is None:
+                return (None, None, None, None)
+            if nor_h.dot(direction) >= min_dot:
+                return (loc_h, nor_h, ti_h, (loc_h - origin).length)
+            adv = dist_h + 0.0005
+            rem -= adv
+            if rem <= 0.0005:
+                return (None, None, None, None)
+            cur = origin + direction * (max_d - rem)
+        return (None, None, None, None)
+
+    samples = _collect_lower_body_pose_samples(arm_obj)
+    prev_hide = {o: o.hide_viewport for o in bpy.data.objects if o.type == "MESH"}
+    try:
+        for o in prev_hide:
+            o.hide_viewport = (o != body_obj)
+        frame_cache = []
+        for act, fr in samples:
+            arm_obj.animation_data_create()
+            arm_obj.animation_data.action = act
+            scene.frame_set(fr)
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            bv, _ = _eval_world_verts_tris(body_obj, dg)
+            bn = _smooth_welded_normals(bv, b_all_tris)
+            bbvh_ft = BVHTree.FromPolygons(bv, b_ft_tris, all_triangles=True)
+            bmats = {
+                pb.name: (arm_obj.matrix_world @ pb.matrix @ arm_obj.data.bones[pb.name].matrix_local.inverted()).to_3x3()
+                for pb in arm_obj.pose.bones
+            }
+            frame_cache.append((bv, bn, bbvh_ft, bmats))
+
+        body_obj.hide_viewport = True
+
+        for it in range(max_iters):
+            active_meta = [m for m in meta_list if not m["done"]]
+            if not active_meta:
+                break
+            active_objs = {m["obj"] for m in active_meta}
+            for o in prev_hide:
+                o.hide_viewport = (o not in active_objs)
+            for m in active_meta:
+                m["req_vecs"] = [[] for _ in range(m["n_v"])]
+                m["pokes"] = 0
+
+            for fi, ((act, fr), (bv, bn, bbvh_ft, bmats)) in enumerate(zip(samples, frame_cache)):
+                frame_active = [m for m in active_meta if (m["need_full"] or fi in m["suspects"])]
+                if not frame_active:
+                    continue
+                arm_obj.animation_data_create()
+                arm_obj.animation_data.action = act
+                scene.frame_set(fr)
+                bpy.context.view_layer.update()
+                dg = bpy.context.evaluated_depsgraph_get()
+
+                for m in frame_active:
+                    is_full = m["need_full"]
+                    cv, _ = _eval_world_verts_tris(m["obj"], dg)
+                    cbvh_l = BVHTree.FromPolygons(cv, m["outer_tris_l"], all_triangles=True)
+                    cbvh_r = BVHTree.FromPolygons(cv, m["outer_tris_r"], all_triangles=True)
+
+                    v_bw = m["v_bw"]
+                    req_vecs = m["req_vecs"]
+                    inv_cache = {}
+
+                    def _inv_lbs(vi):
+                        res = inv_cache.get(vi)
+                        if res is not None:
+                            return res
+                        L = Matrix(((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
+                        for bn_k, w_k in v_bw[vi]:
+                            m_k = bmats.get(bn_k)
+                            if m_k is not None:
+                                L += m_k * w_k
+                        if abs(L.determinant()) > 0.08:
+                            Linv = L.inverted()
+                        else:
+                            Lt = L.transposed()
+                            Linv = (Lt @ L + Matrix.Identity(3) * 0.05).inverted() @ Lt
+                        inv_cache[vi] = Linv
+                        return Linv
+
+                    pts_iter = m["body_pts"] if is_full else m["suspects"][fi]
+                    s_pts = [] if is_full else None
+
+                    for item in pts_iter:
+                        weights, sd, rpos = item
+                        p_def = Vector((0.0, 0.0, 0.0))
+                        p_nor = Vector((0.0, 0.0, 0.0))
+                        for vi, w in weights:
+                            p_def += bv[vi] * w
+                            p_nor += bn[vi] * w
+                        if p_nor.length < 1e-6:
+                            continue
+                        p_nor.normalize()
+
+                        if bbvh_ft.ray_cast(p_def + p_nor * 0.0014, p_nor, 0.025)[0] is not None:
+                            continue
+
+                        if sd > 0:
+                            cbvh, tu, crc = cbvh_l, m["outer_tris_l"], m["c_tri_rc_l"]
+                        else:
+                            cbvh, tu, crc = cbvh_r, m["outer_tris_r"], m["c_tri_rc_r"]
+
+                        ho = _ray_outward_def(cbvh, p_def + p_nor * 0.0002, p_nor, 0.048, min_dot=0.10)
+                        out_ok = (ho[0] is not None and (crc[ho[2]] - rpos).length < ray_lim)
+                        if out_ok:
+                            if is_full and ho[3] < 0.009:
+                                s_pts.append(item)
+                            if ho[3] < target_clear:
+                                req = (target_clear - ho[3]) * 1.15
+                                for vi in tu[ho[2]]:
+                                    req_vecs[vi].append((_inv_lbs(vi) @ (p_nor * req), False))
+                            continue
+
+                        hi = cbvh.ray_cast(p_def + p_nor * 0.0004, -p_nor, 0.018)
+                        if hi[0] is not None and hi[1].dot(p_nor) > 0.05 and (crc[hi[2]] - rpos).length < ray_lim:
+                            if is_full:
+                                s_pts.append(item)
+                            nloc, nnor, _, _ = cbvh.find_nearest(p_def)
+                            if nloc is not None and (p_def - nloc).dot(nnor) < -0.0020:
+                                continue
+                            m["pokes"] += 1
+                            req = (hi[3] + target_clear) * 1.22
+                            for vi in tu[hi[2]]:
+                                req_vecs[vi].append((_inv_lbs(vi) @ (p_nor * req), True))
+
+                    if is_full and s_pts:
+                        m["suspects"][fi] = s_pts
+
+            any_moved = False
+            for m in active_meta:
+                was_full = m["need_full"]
+                m["need_full"] = False
+                m["last_pokes"] = m["pokes"]
+                me = m["me"]
+                n_v = m["n_v"]
+                outer_v = m["outer_v"]
+                adj = m["adj"]
+                c_rest_v = m["c_rest_v"]
+                c_rest_n = m["c_rest_n"]
+                cum_disp = m["cum_disp"]
+                req_vecs = m["req_vecs"]
+
+                step_v = [Vector((0.0, 0.0, 0.0)) for _ in range(n_v)]
+                max_req = 0.0
+                for vi in outer_v:
+                    lst = req_vecs[vi]
+                    if not lst:
+                        continue
+                    tot = Vector((0.0, 0.0, 0.0))
+                    mx_len = 0.0
+                    for v, is_p in lst:
+                        vl = v.length
+                        if vl > mx_len:
+                            mx_len = vl
+                        tot += v * (2.5 if is_p else 1.0)
+                    if tot.length > 1e-8:
+                        d = tot.normalized() * min(mx_len, 0.0032)
+                        rn = c_rest_n[vi]
+                        if d.dot(rn) < 0.0:
+                            d = d - rn * d.dot(rn)
+                        step_v[vi] = d
+                        if mx_len > max_req:
+                            max_req = mx_len
+
+                if max_req < 0.00020:
+                    if was_full:
+                        m["done"] = True
+                    else:
+                        m["need_full"] = True
+                        m["suspects"] = {}
+                        any_moved = True
+                    continue
+
+                for _ in range(2):
+                    nxt = [v.copy() for v in step_v]
+                    for vi in outer_v:
+                        if c_rest_v[vi].z < -0.002:
+                            continue  # keep flat outsole bottom crisp!
+                        nbrs = adj[vi]
+                        if nbrs:
+                            avg = sum((step_v[nb] for nb in nbrs), Vector((0.0, 0.0, 0.0))) / float(len(nbrs))
+                            if avg.length > step_v[vi].length * 0.45:
+                                nxt[vi] = step_v[vi] * 0.65 + avg * 0.35
+                    step_v = nxt
+
+                delta_vec = [Vector((0.0, 0.0, 0.0)) for _ in range(n_v)]
+                moved_this = False
+                for vi in outer_v:
+                    d = step_v[vi]
+                    if d.length < 1e-6:
+                        continue
+                    rp = c_rest_v[vi]
+                    is_crease = ((-0.115 < rp.y < -0.065 and rp.z > 0.010) or (0.055 < rp.z < 0.120))
+                    n_cap = crease_max_push if is_crease else max_total_push
+                    t_cap = 0.0085 if is_crease else 0.0030
+                    rn = c_rest_n[vi]
+                    cand = cum_disp[vi] + d
+                    cn = max(0.0, min(n_cap, cand.dot(rn)))
+                    ct = cand - rn * cand.dot(rn)
+                    if ct.length > t_cap:
+                        ct = ct.normalized() * t_cap
+                    clamped = rn * cn + ct
+
+                    new_co = rp + clamped
+                    loc_b, nor_b, _, _ = bbvh_rest.find_nearest(new_co)
+                    if loc_b is not None:
+                        nb_n = nor_b.normalized()
+                        signed_b = (new_co - loc_b).dot(nb_n)
+                        if signed_b < 0.0036 and rp.z > -0.002:
+                            clamped += nb_n * (0.0036 - signed_b)
+
+                    delta = clamped - cum_disp[vi]
+                    if delta.length > 1e-6:
+                        me.vertices[vi].co += delta
+                        cum_disp[vi] = clamped
+                        delta_vec[vi] = delta
+                        moved_this = True
+
+                if not moved_this:
+                    if was_full:
+                        m["done"] = True
+                    else:
+                        m["need_full"] = True
+                        m["suspects"] = {}
+                        any_moved = True
+                    continue
+                any_moved = True
+
+                for vi, pair_vi in enumerate(m["hem_pairs"]):
+                    if 0 <= pair_vi < n_v and delta_vec[pair_vi].length > 1e-7:
+                        me.vertices[vi].co += delta_vec[pair_vi]
+
+                for vi, (i0, i1, i2, w0, w1, w2) in m["detail_anchors"].items():
+                    d_det = delta_vec[i0] * w0 + delta_vec[i1] * w1 + delta_vec[i2] * w2
+                    if d_det.length > 1e-7:
+                        me.vertices[vi].co += d_det
+
+                for idxs, (i0, i1, i2, w0, w1, w2) in m["rigid_anchors"]:
+                    d_rg = delta_vec[i0] * w0 + delta_vec[i1] * w1 + delta_vec[i2] * w2
+                    if d_rg.length > 1e-7:
+                        for vi in idxs:
+                            me.vertices[vi].co += d_rg
+
+                me.update()
+
+            print(f"[footwear_conform] pass {it + 1}/{max_iters} complete ({sum(not m['done'] for m in meta_list)} active)", flush=True)
+            if not any_moved:
+                break
+    finally:
+        for o, hv in prev_hide.items():
+            o.hide_viewport = hv
+
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
+    for pb in arm_obj.pose.bones:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+    scene.frame_set(1)
+    bpy.context.view_layer.update()
+
+    for m in meta_list:
+        ov = m["outer_v"]
+        n_pushes = [m["cum_disp"][i].dot(m["c_rest_n"][i]) * 1000.0 for i in ov]
+        print(
+            f"[footwear_conform] {m['obj'].name:32s}: max_n_push={max(n_pushes, default=0.0):.2f} mm "
+            f"across {len(samples)} extreme frames",
             flush=True,
         )
 

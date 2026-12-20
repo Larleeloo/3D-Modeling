@@ -1200,9 +1200,130 @@ def _skin_pants_meshes(pants_objs, body_obj, arm_obj):
         _bind_object(p_obj, arm_obj)
 
 
+def _skin_footwear_meshes(footwear_objs, body_obj, arm_obj):
+    """Skin all 5 detailed toggleable footwear pairs with side-isolated Body-locked (Leg, Foot, ToeBase)
+    weights, shell-locked 3D details (laces, bows, tongues, overlays, lugs), rigid hardware groups
+    (eyelets, pin buckles, rivets, aglets, badges), and paired rolled inner collar linings (<=3 bones/vert).
+    """
+    if not footwear_objs:
+        return
+
+    def _body_foot_weights(pt, side_sign):
+        """Exact match to _weight_body_mesh's feminine ankle & ToeBase blend curves (zero opposite-foot bleed!)."""
+        pref = "Left" if side_sign >= 0.0 else "Right"
+        t_ank = 1.0 - smoothstep(0.068, 0.118, pt.z)
+        t_toe = smoothstep(-0.072, -0.105, pt.y) * t_ank
+        w = {}
+        w_leg = 1.0 - t_ank
+        w_ft = t_ank * (1.0 - t_toe)
+        w_tb = t_ank * t_toe
+        if w_leg > 1e-4:
+            w[f"mixamorig:{pref}Leg"] = w_leg
+        if w_ft > 1e-4:
+            w[f"mixamorig:{pref}Foot"] = w_ft
+        if w_tb > 1e-4:
+            w[f"mixamorig:{pref}ToeBase"] = w_tb
+        return w or {f"mixamorig:{pref}Foot": 1.0}
+
+    def _sample_shell(bvh_s, tris_s, s_verts, s_weights, pt, side_sign):
+        loc, _, tri_idx, _ = bvh_s.find_nearest(pt)
+        if tri_idx is None:
+            return _body_foot_weights(pt, side_sign)
+        i0, i1, i2 = tris_s[tri_idx]
+        w0, w1, w2 = _barycentric_on_tri(loc, s_verts[i0], s_verts[i1], s_verts[i2])
+        comb = {}
+        for vi, fac in ((i0, w0), (i1, w1), (i2, w2)):
+            if fac <= 1e-6:
+                continue
+            for bn, wv in s_weights[vi].items():
+                comb[bn] = comb.get(bn, 0.0) + wv * fac
+        return comb or _body_foot_weights(pt, side_sign)
+
+    for fw_obj in footwear_objs:
+        tme = fw_obj.data
+        tme.calc_loop_triangles()
+        n_v = len(tme.vertices)
+        s_verts = [v.co.copy() for v in tme.vertices]
+
+        out_vals = [1.0] * n_v
+        if tme.attributes.get("cloth_outer") is not None:
+            tme.attributes["cloth_outer"].data.foreach_get("value", out_vals)
+        outer_v = {i for i, val in enumerate(out_vals) if val > 0.5}
+
+        side_vals = [1.0 if s_verts[i].x >= 0.0 else -1.0 for i in range(n_v)]
+        if tme.attributes.get("cloth_side") is not None:
+            tme.attributes["cloth_side"].data.foreach_get("value", side_vals)
+
+        hem_pairs = [-1] * n_v
+        if tme.attributes.get("hem_pair") is not None:
+            tme.attributes["hem_pair"].data.foreach_get("value", hem_pairs)
+
+        rg_vals = [0] * n_v
+        if tme.attributes.get("rigid_group") is not None:
+            tme.attributes["rigid_group"].data.foreach_get("value", rg_vals)
+
+        outer_tris_l, outer_tris_r = [], []
+        for t in tme.loop_triangles:
+            a, b, c = t.vertices
+            if a in outer_v and b in outer_v and c in outer_v:
+                if side_vals[a] >= 0.0 and side_vals[b] >= 0.0 and side_vals[c] >= 0.0:
+                    outer_tris_l.append((a, b, c))
+                elif side_vals[a] < 0.0 and side_vals[b] < 0.0 and side_vals[c] < 0.0:
+                    outer_tris_r.append((a, b, c))
+
+        out_w = [None] * n_v
+
+        # PASS 1: Outer footwear shell (sole, midsole, upper, shaft, sandal footbed & straps)
+        for i in outer_v:
+            out_w[i] = _body_foot_weights(s_verts[i], side_vals[i])
+
+        sbvh_l = BVHTree.FromPolygons(s_verts, outer_tris_l, all_triangles=True) if outer_tris_l else None
+        sbvh_r = BVHTree.FromPolygons(s_verts, outer_tris_r, all_triangles=True) if outer_tris_r else None
+
+        # PASS 2: Surface-attached 3D details (tongues, eyestays, laces, bows, overlays, pull-tabs, lugs)
+        for i in range(n_v):
+            if i in outer_v or rg_vals[i] > 0 or hem_pairs[i] >= 0:
+                continue
+            sv = side_vals[i]
+            if sv >= 0.0 and sbvh_l is not None:
+                out_w[i] = _sample_shell(sbvh_l, outer_tris_l, s_verts, out_w, s_verts[i], +1.0)
+            elif sv < 0.0 and sbvh_r is not None:
+                out_w[i] = _sample_shell(sbvh_r, outer_tris_r, s_verts, out_w, s_verts[i], -1.0)
+            else:
+                out_w[i] = _body_foot_weights(s_verts[i], sv)
+
+        # PASS 3: Rigid metallic hardware groups (eyelets, pin buckles, rivets, aglets, badges) -> 100% rigid!
+        by_rg = {}
+        for i, gid in enumerate(rg_vals):
+            if gid > 0:
+                by_rg.setdefault(gid, []).append(i)
+        for gid, idxs in by_rg.items():
+            ctr = sum((s_verts[i] for i in idxs), Vector((0, 0, 0))) / float(len(idxs))
+            sv0 = side_vals[idxs[0]]
+            if sv0 >= 0.0 and sbvh_l is not None:
+                gw = _sample_shell(sbvh_l, outer_tris_l, s_verts, out_w, ctr, +1.0)
+            elif sv0 < 0.0 and sbvh_r is not None:
+                gw = _sample_shell(sbvh_r, outer_tris_r, s_verts, out_w, ctr, -1.0)
+            else:
+                gw = _body_foot_weights(ctr, sv0)
+            for i in idxs:
+                out_w[i] = dict(gw)
+
+        # PASS 4: Paired rolled inner collar linings -> exact outer rim copy
+        for i, pair_idx in enumerate(hem_pairs):
+            if 0 <= pair_idx < n_v and out_w[pair_idx] is not None:
+                out_w[i] = dict(out_w[pair_idx])
+        for i in range(n_v):
+            if out_w[i] is None:
+                out_w[i] = _body_foot_weights(s_verts[i], side_vals[i])
+
+        _assign_weights_dict(fw_obj, out_w, max_bones=4)
+        _bind_object(fw_obj, arm_obj)
+
+
 def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward,
-                             hair_wisps_obj=None, facial_hair=None, shirts=None, pants=None):
-    """Skin Body, Face Features, Hair, Hair_Wisps, Facial Hair, Base Wardrobe, 5 Shirts & 5 Pants to the Armature."""
+                             hair_wisps_obj=None, facial_hair=None, shirts=None, pants=None, footwear=None):
+    """Skin Body, Face Features, Hair, Hair_Wisps, Facial Hair, Base Wardrobe, 5 Shirts, 5 Pants & 5 Footwear."""
     _weight_body_mesh(body_obj, arm_obj)
     _weight_rigid_part(feat["eye_l"], "eye.L", arm_obj)
     _weight_rigid_part(feat["eye_r"], "eye.R", arm_obj)
@@ -1221,17 +1342,20 @@ def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward,
     # Toggleable Base Wardrobe inherits exact region-isolated barycentric body skin weights -> 100% locked deformation!
     _transfer_weights_from_body(ward["bralette"], body_obj, arm_obj, region="torso")
     _transfer_weights_from_body(ward["briefs"], body_obj, arm_obj, region="lower_body")
-    # 5 Detailed Toggleable Shirts & 5 Detailed Toggleable Pants
+    # 5 Detailed Toggleable Shirts, 5 Detailed Toggleable Pants & 5 Detailed Toggleable Footwear
     if shirts is not None:
         _skin_shirt_meshes(shirts["meshes"], body_obj, arm_obj)
     if pants is not None:
         _skin_pants_meshes(pants["meshes"], body_obj, arm_obj)
+    if footwear is not None:
+        _skin_footwear_meshes(footwear["meshes"], body_obj, arm_obj)
     n_parts = (
         11
         + (1 if hair_wisps_obj is not None else 0)
         + (len(facial_hair["meshes"]) if facial_hair is not None else 0)
         + (len(shirts["meshes"]) if shirts is not None else 0)
         + (len(pants["meshes"]) if pants is not None else 0)
+        + (len(footwear["meshes"]) if footwear is not None else 0)
     )
     print(f"[rig] Skinned all {n_parts} character meshes (strict <= 4 bones/vert normalized)!")
 

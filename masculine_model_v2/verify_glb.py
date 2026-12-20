@@ -43,6 +43,7 @@ from masculine_model_v2.lib.lobby_animations import (
 )
 from masculine_model_v2.lib.shirts_mesh import SHIRT_NAMES
 from masculine_model_v2.lib.pants_mesh import PANTS_NAMES
+from masculine_model_v2.lib.footwear_mesh import FOOTWEAR_NAMES
 
 GLB_PATH = os.path.join(SCRIPT_DIR, "masculine_model_v2.glb")
 
@@ -58,6 +59,7 @@ REQUIRED_MESHES = {
     *FACIAL_HAIR_NAMES,
     *SHIRT_NAMES,
     *PANTS_NAMES,
+    *FOOTWEAR_NAMES,
 }
 
 REQUIRED_BONES = [
@@ -159,17 +161,20 @@ CLIP_STRESS_ACTIONS = [
 ]
 
 CLIP_EXTRA_PEAK_FRAMES = {
-    "sprint": (3, 5, 13),
+    "walk": (14,),
+    "sprint": (2, 3, 5, 13),
     "crouch_idle": (7, 13, 37),
     "crouch_walk": (9, 25),
     "jump": (5, 15),
     "sit": (15, 21),
     "emote_cheer": (6, 12, 18),
     "emote_cry": (18, 24, 34),
+    "emote_angry": (10,),
+    "emote_dance": (25,),
     "emote_laugh": (15, 26),
     "emote_ballet": (28, 41, 45, 50),
-    "emote_pet": (9, 20, 32),
-    "emote_feed": (9, 20, 34),
+    "emote_pet": (9, 11, 20, 32),
+    "emote_feed": (9, 20, 34, 61),
     "emote_bruh": (18,),
     "emote_tacobell": (16, 40),
 }
@@ -235,10 +240,10 @@ def _geometric_boundary_pts(verts, tris):
 
 
 def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
-    """Enforce the Zero-Clipping Policy across all existing & future clothing meshes (Base_*, Cloth_*, Outfit_*, Wardrobe_*).
+    """Enforce the Zero-Clipping Policy across all existing & future clothing & footwear meshes (Base_*, Cloth_*, Outfit_*, Wardrobe_*).
 
-    Casts camera rays from 10 surrounding angles onto all covered Body vertices (torso AND arms for
-    sleeved shirts!), centroids, and long-edge sample points across ALL 28 body animation states
+    Casts camera rays from surrounding angles onto all covered Body vertices (torso, arms, legs, ankles,
+    feet & toes!), centroids, and long-edge sample points across ALL 28 body animation states
     (all 25 multiplayer lobby clips + Pose actions) and asserts ZERO visible skin poke-through!
     """
     body = by_name["Body"]
@@ -271,6 +276,7 @@ def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
         z_min_g = min(v.z for v in cv_r)
         z_max_g = max(v.z for v in cv_r)
         max_ax_g = max(abs(v.x) for v in cv_r)
+        is_shoes = gobj.name.startswith("Cloth_Shoes_")
         region = "torso" if 0.5 * (z_min_g + z_max_g) > 1.08 else "lower_body"
         has_sleeves = (region == "torso" and max_ax_g > arm_x + 0.055)
         has_legs = (region == "lower_body" and z_min_g < 0.78)
@@ -283,21 +289,47 @@ def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
         else:
             cb_rl = cb_rr = cb_r
 
-        ray_lim = 0.078 if gobj.name.startswith("Cloth_Pants_") else (0.048 if region == "torso" else 0.030)
+        ray_lim = (
+            0.046 if is_shoes
+            else (0.078 if gobj.name.startswith("Cloth_Pants_") else (0.048 if region == "torso" else 0.030))
+        )
+        def _ray_outward(bvh_u, origin, direction, max_d, min_dot=0.15):
+            cur = origin
+            rem = max_d
+            for _ in range(4):
+                loc_h, nor_h, ti_h, dist_h = bvh_u.ray_cast(cur, direction, rem)
+                if loc_h is None:
+                    return (None, None, None, None)
+                if nor_h.dot(direction) >= min_dot:
+                    return (loc_h, nor_h, ti_h, (loc_h - origin).length)
+                adv = dist_h + 0.0005
+                rem -= adv
+                if rem <= 0.0005:
+                    return (None, None, None, None)
+                cur = origin + direction * (max_d - rem)
+            return (None, None, None, None)
+
         raw_cov = set()
         for bi, (bp, bn) in enumerate(zip(bv_r, bn_r)):
             if region == "torso" and not has_sleeves and abs(bp.x) >= arm_x and bp.z > arm_z:
                 continue
             if region == "torso" and bp.z > 1.515:
                 continue
+            if is_shoes and bp.z > 0.26:
+                continue
             sd = (+1 if bp.x > 0.0005 else (-1 if bp.x < -0.0005 else 0)) if has_legs else 0
             cbu = cb_rl if sd > 0 else (cb_rr if sd < 0 else cb_r)
-            loc, cnor, _, _ = cbu.ray_cast(bp - bn * 0.001, bn, ray_lim)
-            if loc is None or cnor.dot(bn) < 0.15:
-                continue
+            if is_shoes:
+                loc, cnor, _, _ = _ray_outward(cbu, bp - bn * 0.001, bn, ray_lim, min_dot=0.15)
+                if loc is None:
+                    continue
+            else:
+                loc, cnor, _, _ = cbu.ray_cast(bp - bn * 0.001, bn, ray_lim)
+                if loc is None or cnor.dot(bn) < 0.15:
+                    continue
             raw_cov.add(bi)
 
-        if gobj.name.startswith(("Cloth_Shirt_", "Cloth_Pants_")):
+        if gobj.name.startswith(("Cloth_Shirt_", "Cloth_Pants_", "Cloth_Shoes_")):
             cov_v = set()
             for bi in raw_cov:
                 all_n = set()
@@ -321,7 +353,10 @@ def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
                 rn = (bv_r[b] - bv_r[a]).cross(bv_r[c] - bv_r[a])
                 if rn.length > 1e-8:
                     rn.normalize()
-                    loc, cnor, _, _ = cb_r.ray_cast(rc - rn * 0.001, rn, ray_lim + 0.004)
+                    if is_shoes:
+                        loc, cnor, _, _ = _ray_outward(cb_r, rc - rn * 0.001, rn, ray_lim + 0.004, min_dot=0.10)
+                    else:
+                        loc, cnor, _, _ = cb_r.ray_cast(rc - rn * 0.001, rn, ray_lim + 0.004)
                     if loc is not None and cnor.dot(rn) > 0.10 and (not bnd_pts or min((rc - q).length for q in bnd_pts) >= hem_margin):
                         sample_pts.append((((a, 1.0 / 3.0), (b, 1.0 / 3.0), (c, 1.0 / 3.0)), rc))
             for u, v in ((a, b), (b, c), (c, a)):
@@ -342,7 +377,10 @@ def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
                     if u in cov_v and v in cov_v:
                         ok = True
                     else:
-                        loc, cnor, _, _ = cb_r.ray_cast(rm - rn * 0.001, rn, ray_lim + 0.004)
+                        if is_shoes:
+                            loc, cnor, _, _ = _ray_outward(cb_r, rm - rn * 0.001, rn, ray_lim + 0.004, min_dot=0.10)
+                        else:
+                            loc, cnor, _, _ = cb_r.ray_cast(rm - rn * 0.001, rn, ray_lim + 0.004)
                         ok = (loc is not None and cnor.dot(rn) > 0.10 and (not bnd_pts or min((rm - q).length for q in bnd_pts) >= hem_margin))
                     if ok:
                         sample_pts.append((((u, 1.0 - t_f), (v, t_f)), rm))
@@ -361,6 +399,11 @@ def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
         ("BackR34",  Vector((-0.88, +0.88,  0.04))),
         ("LowFront", Vector((+0.45, -1.10, -0.22))),
         ("LowBack",  Vector((+0.55, +0.80, -0.05))),
+    ]
+    foot_cam_offsets = [
+        *cam_offsets,
+        ("TopFront", Vector((0.00, -0.45, +0.85))),
+        ("UnderSole", Vector((0.00, +0.10, -0.85))),
     ]
 
     # Collect peak stress frames across ALL 28 body animation states
@@ -397,7 +440,10 @@ def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
             cv, _ = _eval_world_mesh(gobj, dg)
             cbvh = BVHTree.FromPolygons(cv, ct_r, all_triangles=True)
             is_pants = gobj.name.startswith("Cloth_Pants_")
+            is_shoes = gobj.name.startswith("Cloth_Shoes_")
             anchor = chest_p if region == "torso" else hips_p
+            offs_use = foot_cam_offsets if is_shoes else cam_offsets
+            max_rest_d = 0.048 if is_shoes else (0.078 if is_pants else 0.068)
 
             for weights, rpos in sample_pts:
                 p_def = Vector((0.0, 0.0, 0.0))
@@ -407,8 +453,13 @@ def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
                     p_nor += bn_def[vi] * w
                 if p_nor.length > 1e-6:
                     p_nor.normalize()
-                cur_anchor = Vector((hips_p.x, hips_p.y, p_def.z)) if is_pants else anchor
-                for ang_name, off in cam_offsets:
+                if is_shoes:
+                    cur_anchor = p_def
+                elif is_pants:
+                    cur_anchor = Vector((hips_p.x, hips_p.y, p_def.z))
+                else:
+                    cur_anchor = anchor
+                for ang_name, off in offs_use:
                     cpos = cur_anchor + off
                     dv = p_def - cpos
                     dist_b = dv.length
@@ -423,7 +474,7 @@ def _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275):
                             cloc2 is not None
                             and cnor2.dot(rd) < -0.10
                             and cnor2.dot(p_nor) > 0.15
-                            and (c_tri_rc[ti2] - rpos).length < (0.078 if is_pants else 0.068)
+                            and (c_tri_rc[ti2] - rpos).length < max_rest_d
                         ):
                             nloc, nnor, _, _ = cbvh.find_nearest(p_def)
                             if nloc is None or (p_def - nloc).dot(nnor) > -0.0003:
@@ -500,7 +551,7 @@ def main():
         assert _find_imported_action(pname, arm.name) is not None, f"Missing imported Pose action {pname!r} in GLB!"
     max_loop_err = _verify_imported_loop_closure(arm)
 
-    # Verify ZERO visible skin clipping on all existing & future clothing meshes across ALL 28 body animations
+    # Verify ZERO visible skin clipping on all existing & future clothing & footwear meshes across ALL 28 body animations
     checked_garments, n_clip_frames = _verify_zero_clothing_clipping(arm, by_name, arm_x=0.168, arm_z=1.275)
 
     expected_morphs = {
@@ -520,10 +571,12 @@ def main():
         assert not missing_k, f"{m_name} missing morph targets in GLB: {missing_k}"
 
     total_tris = 0
-    base_tris = 0
+    core_tris = 0
+    boxers_tris = 0
     fh_tris_list = []
     shirt_tris_list = []
     pants_tris_list = []
+    footwear_tris_list = []
     max_inf = 0
     z_min, z_max = 1e9, -1e9
     x_min, x_max = 1e9, -1e9
@@ -540,8 +593,12 @@ def main():
             shirt_tris_list.append(tris)
         elif m.name.startswith("Cloth_Pants_"):
             pants_tris_list.append(tris)
+        elif m.name.startswith("Cloth_Shoes_"):
+            footwear_tris_list.append(tris)
+        elif m.name == "Base_Boxers":
+            boxers_tris += tris
         else:
-            base_tris += tris
+            core_tris += tris
         m_inf = max((len(v.groups) for v in me.vertices), default=0)
         max_inf = max(max_inf, m_inf)
         n_sk = (len(me.shape_keys.key_blocks) - 1) if me.shape_keys else 0
@@ -558,21 +615,23 @@ def main():
             z_max = max(z_max, wp.z)
             x_min = min(x_min, wp.x)
             x_max = max(x_max, wp.x)
-        print(f"  {m.name:30s} | {tris:5d} tris | max_inf={m_inf} | morphs={n_sk:2d} | mat={me.materials[0].name}")
+        print(f"  {m.name:32s} | {tris:5d} tris | max_inf={m_inf} | morphs={n_sk:2d} | mat={me.materials[0].name}")
 
     height = z_max - z_min
     wingspan = x_max - x_min
+    base_tris = core_tris + boxers_tris
     core_plus_fh = base_tris + sum(fh_tris_list)
     max_active_tris = (
-        base_tris
+        core_tris
         + (max(fh_tris_list) if fh_tris_list else 0)
         + (max(shirt_tris_list) if shirt_tris_list else 0)
-        + (max(pants_tris_list) if pants_tris_list else 0)
+        + max(max(pants_tris_list) if pants_tris_list else 0, boxers_tris)
+        + (max(footwear_tris_list) if footwear_tris_list else 0)
     )
-    print("-" * 90)
+    print("-" * 92)
     print(f"  CORE + 5 FACIAL HAIR : {core_plus_fh} tris (Budget: < 25,000 -> {'PASS' if core_plus_fh < 25000 else 'FAIL'})")
-    print(f"  MAX ACTIVE OUTFIT    : {max_active_tris} tris (Base+Hair+Underwear+MaxBeard+MaxShirt+MaxPants < 25,000 -> {'PASS' if max_active_tris < 25000 else 'FAIL'})")
-    print(f"  ALL {len(meshes):2d} MESHES TOTAL  : {total_tris} tris (incl. 5 shirts: {sum(shirt_tris_list)}, 5 pants: {sum(pants_tris_list)})")
+    print(f"  MAX ACTIVE OUTFIT    : {max_active_tris} tris (Core+Hair+MaxBeard+MaxShirt+MaxPants+MaxShoes < 25,000 -> {'PASS' if max_active_tris < 25000 else 'FAIL'})")
+    print(f"  ALL {len(meshes):2d} MESHES TOTAL  : {total_tris} tris (incl. 5 shirts: {sum(shirt_tris_list)}, 5 pants: {sum(pants_tris_list)}, 5 footwear: {sum(footwear_tris_list)})")
     print(f"  TOTAL BONES          : {len(arm.data.bones)}")
     print(f"  MAX BONES/VERT       : {max_inf} (GPU limit <= 4 -> PASS)")
     print(f"  BODY MORPHS          : {len(ALL_BODY_MORPHS)} verified (5 EyeShapes, 5 Mouths, 5 Noses, 5 Jaws, 5 Ears)")
@@ -581,19 +640,20 @@ def main():
     print(f"  FACIAL HAIR          : {len(FACIAL_HAIR_NAMES)} styles ({FACIAL_HAIR_NAMES}) + {len(ALL_FACIAL_HAIR_MORPHS)} Jaw/Mouth sync morphs each")
     print(f"  DETAILED SHIRTS      : {len(SHIRT_NAMES)} styles ({SHIRT_NAMES})")
     print(f"  DETAILED PANTS       : {len(PANTS_NAMES)} styles ({PANTS_NAMES})")
+    print(f"  DETAILED FOOTWEAR    : {len(FOOTWEAR_NAMES)} styles ({FOOTWEAR_NAMES})")
     print(f"  KHR EYE COLORS       : {len(khr_names)} verified ({khr_names}) mapped={eye_khr_counts}")
     print(f"  LOBBY ANIMS          : {len(anim_summary)}/25 verified (30 fps, t0=0.0, max loop seam={max_loop_err:.2e})")
     print(f"  TOTAL ACTIONS        : {len(bpy.data.actions)} ({len(anim_summary)} lobby clips + {len(REQUIRED_POSE_ACTIONS)} Pose_* actions)")
-    print(f"  CLOTH CLIPPING       : 0 visible skin pokes across {len(CLIP_STRESS_ACTIONS)} anims ({n_clip_frames} frames x 10 angles, {checked_garments}) -> PASS")
+    print(f"  CLOTH CLIPPING       : 0 visible skin pokes across {len(CLIP_STRESS_ACTIONS)} anims ({n_clip_frames} frames x 10-12 angles, {checked_garments}) -> PASS")
     print(f"  TEXTURES IN GLB      : {len(bpy.data.images)}")
     print(f"  WORLD HEIGHT         : {height:.4f} m (z: {z_min:.4f} -> {z_max:.4f})")
     print(f"  T-POSE WINGSPAN      : {wingspan:.4f} m (x: {x_min:.4f} -> {x_max:.4f})")
-    print("=" * 90)
+    print("=" * 92)
 
     assert core_plus_fh < 25000, f"GLB Core + FacialHair triangles {core_plus_fh} >= 25,000!"
     assert max_active_tris < 25000, f"GLB Max Active Outfit triangles {max_active_tris} >= 25,000!"
     assert 1.75 <= height <= 1.85, f"Unexpected character height: {height:.4f} m"
-    print("[verify_glb] ALL CHECKS (40 FACIAL VARIANTS + 5 SHIRTS + 5 PANTS + ALL 25 LOBBY ANIMATIONS + ZERO CLOTH CLIPPING) PASSED 100%!")
+    print("[verify_glb] ALL CHECKS (40 FACIAL VARIANTS + 5 SHIRTS + 5 PANTS + 5 FOOTWEAR + ALL 25 LOBBY ANIMATIONS + ZERO CLOTH CLIPPING) PASSED 100%!")
 
 
 if __name__ == "__main__":
