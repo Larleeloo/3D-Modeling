@@ -33,7 +33,7 @@ ZERO-CLIPPING POLICY FOR ALL EXISTING AND FUTURE CLOTHING:
 import math
 import bpy
 import bmesh
-from mathutils import Vector
+from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
 from .math_utils import smoothstep, gauss, safe_face, bridge_rings, taubin_smooth_bm, mesh_stats
@@ -474,6 +474,21 @@ def _effective_outward_normal(def_nor, rest_nor, tri_bw, bone_rots):
     return def_nor
 
 
+def _precompute_tri_eff_normals(verts, tris, rest_nors, tri_bws, bone_rots, min_valid_dot=0.30):
+    """Precompute effective outward normal per deformed triangle (None if crease-folded)."""
+    out = [None] * len(tris)
+    for ti, ((a, b, c), rn, bw) in enumerate(zip(tris, rest_nors, tri_bws)):
+        fn = (verts[b] - verts[a]).cross(verts[c] - verts[a])
+        fl = fn.length
+        if fl <= 1e-8:
+            continue
+        fn *= (1.0 / fl)
+        en = _effective_outward_normal(fn, rn, bw, bone_rots)
+        if fn.dot(en) >= min_valid_dot:
+            out[ti] = en
+    return out
+
+
 def _nearest_local(bvh, pt, rest_pt, rest_nor, tri_rest_c, tri_rest_n,
                    search_r=0.024, max_rest_d=0.032, min_nor_dot=0.05):
     """Find closest deformed triangle within search_r whose rest-pose position & normal match locally."""
@@ -531,6 +546,55 @@ def _collect_extreme_pose_samples(arm_obj):
     }
     samples = []
     for act in sorted(bpy.data.actions, key=lambda a: a.name):
+        f0, f1 = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
+        if act.name in preferred:
+            frs = [max(f0, min(f1, fr)) for fr in preferred[act.name]]
+        elif f1 <= f0:
+            frs = [f0]
+        else:
+            frs = [f0, (f0 + f1) // 2, f1]
+        for fr in sorted(set(frs)):
+            samples.append((act, fr))
+    return samples
+
+
+def _collect_lower_body_pose_samples(arm_obj):
+    """Collect peak lower-body flexion & extension keyframes across ALL 28 body animation states."""
+    preferred = {
+        "Pose_Neutral": [1],
+        "Pose_Idle_Natural": [1],
+        "Pose_Walk_Stride": [1],
+        "idle": [1, 45],
+        "walk": [1, 8, 15, 22],
+        "run": [1, 3, 6, 11, 16],
+        "sprint": [1, 2, 3, 4, 5, 9, 11, 13],
+        "crouch_idle": [1, 7, 13, 14, 24, 25, 28, 29, 36, 37],
+        "crouch_walk": [1, 4, 5, 6, 7, 9, 10, 17, 25],
+        "jump": [5, 10, 11, 12, 13, 15, 16, 23],
+        "fall": [1, 6, 11, 15, 16],
+        "sit": [1, 15, 21, 45, 55, 60, 91, 95],
+        "talk": [52],
+        "emote_wave": [18],
+        "emote_laugh": [15, 26],
+        "emote_cheer": [6, 12, 18],
+        "emote_surprise": [8, 16, 22],
+        "emote_cry": [9, 18, 34],
+        "emote_angry": [11, 15, 24],
+        "emote_dance": [1, 22, 53, 75],
+        "emote_fingergun": [15, 44],
+        "emote_ballet": [13, 14, 15, 18, 19, 20, 28, 29, 40, 41, 42, 43, 44, 45, 46, 50, 51, 55, 90, 107],
+        "emote_dap": [7, 13, 31],
+        "emote_bruh": [18],
+        "emote_tacobell": [16, 40],
+        "emote_sixseven": [10, 30, 50],
+        "emote_pet": [9, 15, 20, 28, 32, 46, 59, 65],
+        "emote_feed": [9, 15, 20, 26, 34, 44, 48, 55, 61],
+    }
+    face_only = {"Pose_Smile", "Pose_Surprise", "Pose_Angry", "Pose_Blink"}
+    samples = []
+    for act in sorted(bpy.data.actions, key=lambda a: a.name):
+        if act.name in face_only:
+            continue
         f0, f1 = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
         if act.name in preferred:
             frs = [max(f0, min(f1, fr)) for fr in preferred[act.name]]
@@ -1173,15 +1237,27 @@ def conform_shirts_zero_clipping(
                     rn.normalize()
                 outer_long_edges.append((u, v, 0.5 * (side_vals[u] + side_vals[v]), rm, rn))
 
+        v_caps = []
+        for vi in range(n_v):
+            rp = c_rest_v[vi]
+            if vi in outer_v:
+                is_elbow = (0.36 < abs(rp.x) < 0.48)
+                is_shoulder = (0.13 < abs(rp.x) < 0.27 and 1.31 < rp.z < 1.505)
+                is_ax_crease = (is_shoulder and abs(rp.y) > 0.018 and rp.z < 1.445)
+                v_caps.append(0.0235 if is_elbow else (0.0205 if is_ax_crease else (0.0120 if is_shoulder else max_total_push)))
+            else:
+                v_caps.append(max_total_push)
+
         meta_list.append(dict(
             obj=obj, me=me, n_v=n_v, c_rest_v=c_rest_v, c_rest_n=c_rest_n,
             outer_v=outer_v, side_vals=side_vals, hem_pairs=hem_pairs,
             outer_tris=outer_tris, outer_long_edges=outer_long_edges,
             c_tri_rc=c_tri_rc, c_tri_rn=c_tri_rn, c_bw_all=c_bw_all,
-            adj=adj, collar_verts=collar_verts,
+            adj=adj, collar_verts=collar_verts, v_caps=v_caps,
             detail_anchors=detail_anchors, rigid_anchors=rigid_anchors,
             covered_body=covered_body, covered_edges=covered_edges,
             cum_push=[0.0] * n_v, worst=999.0, done=False,
+            clean_frames=set(), clean_worst=999.0, suspects={},
         ))
 
     samples = _collect_extreme_pose_samples(arm_obj)
@@ -1208,6 +1284,11 @@ def conform_shirts_zero_clipping(
                 BVHTree.FromPolygons(bv, b_join_l_tris, all_triangles=True),
                 BVHTree.FromPolygons(bv, b_join_r_tris, all_triangles=True),
                 BVHTree.FromPolygons(bv, b_upper_tris, all_triangles=True),
+                _precompute_tri_eff_normals(bv, b_torso_tris, b_rn_t, b_bw_t, bone_rots),
+                _precompute_tri_eff_normals(bv, b_arm_l_tris, b_rn_l, b_bw_l, bone_rots),
+                _precompute_tri_eff_normals(bv, b_arm_r_tris, b_rn_r, b_bw_r, bone_rots),
+                _precompute_tri_eff_normals(bv, b_join_l_tris, b_rn_jl, b_bw_jl, bone_rots),
+                _precompute_tri_eff_normals(bv, b_join_r_tris, b_rn_jr, b_bw_jr, bone_rots),
             ))
 
         body_obj.hide_viewport = True
@@ -1222,46 +1303,75 @@ def conform_shirts_zero_clipping(
             for m in active_meta:
                 m["need"] = [0.0] * m["n_v"]
                 m["iter_worst"] = 999.0
+                cp, caps, adj_m = m["cum_push"], m["v_caps"], m["adj"]
+                c_self = [cp[i] >= caps[i] - 1e-6 for i in range(m["n_v"])]
+                m["capped_nb"] = [c_self[i] and all(c_self[nb] for nb in adj_m[i]) for i in range(m["n_v"])]
 
-            for (act, fr), (bv, bone_rots, bbvh_t, bbvh_l, bbvh_r, bbvh_jl, bbvh_jr, bbvh_up) in zip(samples, frame_cache):
+            for fi, ((act, fr), (bv, bone_rots, bbvh_t, bbvh_l, bbvh_r, bbvh_jl, bbvh_jr, bbvh_up,
+                                 ben_t, ben_l, ben_r, ben_jl, ben_jr)) in enumerate(zip(samples, frame_cache)):
+                frame_active = [m for m in active_meta if fi not in m["clean_frames"]]
+                if not frame_active:
+                    continue
                 arm_obj.animation_data_create()
                 arm_obj.animation_data.action = act
                 scene.frame_set(fr)
                 bpy.context.view_layer.update()
                 dg = bpy.context.evaluated_depsgraph_get()
 
-                for m in active_meta:
+                for m in frame_active:
+                    prev_iw = m["iter_worst"]
+                    m["iter_worst"] = 999.0
                     obj = m["obj"]
                     cv, _ = _eval_world_verts_tris(obj, dg)
                     outer_tris = m["outer_tris"]
-                    cbvh = BVHTree.FromPolygons(cv, outer_tris, all_triangles=True)
                     side_vals = m["side_vals"]
                     c_rest_v = m["c_rest_v"]
                     c_rest_n = m["c_rest_n"]
-                    need = m["need"]
+                    need = [0.0] * m["n_v"]
+
+                    if it == 0:
+                        ov_iter = m["outer_v"]
+                        ot_iter = list(enumerate(outer_tris))
+                        ole_iter = m["outer_long_edges"]
+                        cb_iter = m["covered_body"]
+                        ce_iter = m["covered_edges"]
+                        col_iter = m["collar_verts"]
+                        s_ov, s_ot, s_ole, s_cb, s_ce, s_col = [], [], [], [], [], []
+                    else:
+                        ov_iter, ot_iter, ole_iter, cb_iter, ce_iter, col_iter = m["suspects"][fi]
 
                     def _b_region(sv):
                         if sv > 0.75:
-                            return bbvh_l, b_rc_l, b_rn_l, b_bw_l
+                            return bbvh_l, b_rc_l, b_rn_l, ben_l
                         if sv < -0.75:
-                            return bbvh_r, b_rc_r, b_rn_r, b_bw_r
+                            return bbvh_r, b_rc_r, b_rn_r, ben_r
                         if sv > 0.25:
-                            return bbvh_jl, b_rc_jl, b_rn_jl, b_bw_jl
+                            return bbvh_jl, b_rc_jl, b_rn_jl, ben_jl
                         if sv < -0.25:
-                            return bbvh_jr, b_rc_jr, b_rn_jr, b_bw_jr
-                        return bbvh_t, b_rc_t, b_rn_t, b_bw_t
+                            return bbvh_jr, b_rc_jr, b_rn_jr, ben_jr
+                        return bbvh_t, b_rc_t, b_rn_t, ben_t
 
                     # 1. Outer shirt vertices vs isolated deformed Body
-                    for vi in m["outer_v"]:
-                        bbvh, brc, brn, bbw = _b_region(side_vals[vi])
+                    v_far = [True] * m["n_v"] if it == 0 else None
+                    for vi in ov_iter:
+                        bbvh, brc, brn, ben = _b_region(side_vals[vi])
                         hit = _nearest_local(bbvh, cv[vi], c_rest_v[vi], c_rest_n[vi], brc, brn,
                                              search_r=0.030, max_rest_d=0.042, min_nor_dot=0.02)
                         if hit is not None:
-                            loc, bn, bti, _ = hit
-                            bn_eff = _effective_outward_normal(bn, brn[bti], bbw[bti], bone_rots)
-                            if bn.dot(bn_eff) < 0.30:
+                            loc, bn, bti, dist_h = hit
+                            if it == 0 and dist_h < 0.018:
+                                v_far[vi] = False
+                            bn_eff = ben[bti]
+                            if bn_eff is None:
+                                if it == 0:
+                                    s_ov.append(vi)
                                 continue
                             s = (cv[vi] - loc).dot(bn_eff)
+                            if it == 0:
+                                if s < 0.018:
+                                    v_far[vi] = False
+                                if s < 0.0055:
+                                    s_ov.append(vi)
                             if s < m["iter_worst"]:
                                 m["iter_worst"] = s
                             if s < target_clear:
@@ -1271,18 +1381,26 @@ def conform_shirts_zero_clipping(
 
                     # 2. Outer shirt triangle centroids & unique long-edge midpoints vs Body
                     c_tri_rc, c_tri_rn = m["c_tri_rc"], m["c_tri_rn"]
-                    for tri_idx, (i0, i1, i2) in enumerate(outer_tris):
+                    for tri_idx, (i0, i1, i2) in ot_iter:
+                        if it == 0 and v_far[i0] and v_far[i1] and v_far[i2]:
+                            p0, p1, p2 = cv[i0], cv[i1], cv[i2]
+                            if (p0 - p1).length_squared <= 0.000676 and (p1 - p2).length_squared <= 0.000676 and (p2 - p0).length_squared <= 0.000676:
+                                continue
                         sv_m = (side_vals[i0] + side_vals[i1] + side_vals[i2]) / 3.0
-                        bbvh, brc, brn, bbw = _b_region(sv_m)
+                        bbvh, brc, brn, ben = _b_region(sv_m)
                         pt = (cv[i0] + cv[i1] + cv[i2]) / 3.0
                         hit = _nearest_local(bbvh, pt, c_tri_rc[tri_idx], c_tri_rn[tri_idx], brc, brn,
                                              search_r=0.028, max_rest_d=0.042, min_nor_dot=0.02)
                         if hit is not None:
                             loc, bn, bti, _ = hit
-                            bn_eff = _effective_outward_normal(bn, brn[bti], bbw[bti], bone_rots)
-                            if bn.dot(bn_eff) < 0.30:
+                            bn_eff = ben[bti]
+                            if bn_eff is None:
+                                if it == 0:
+                                    s_ot.append((tri_idx, (i0, i1, i2)))
                                 continue
                             s = (pt - loc).dot(bn_eff)
+                            if it == 0 and s < 0.0055:
+                                s_ot.append((tri_idx, (i0, i1, i2)))
                             if s < m["iter_worst"]:
                                 m["iter_worst"] = s
                             if s < target_clear * 0.85:
@@ -1291,17 +1409,23 @@ def conform_shirts_zero_clipping(
                                     if req > need[vi]:
                                         need[vi] = req
 
-                    for u, v, sv_e, rm_e, rn_e in m["outer_long_edges"]:
-                        bbvh, brc, brn, bbw = _b_region(sv_e)
+                    for u, v, sv_e, rm_e, rn_e in ole_iter:
+                        if it == 0 and v_far[u] and v_far[v] and (cv[u] - cv[v]).length_squared <= 0.000784:
+                            continue
+                        bbvh, brc, brn, ben = _b_region(sv_e)
                         pt = (cv[u] + cv[v]) * 0.5
                         hit = _nearest_local(bbvh, pt, rm_e, rn_e, brc, brn,
                                              search_r=0.028, max_rest_d=0.042, min_nor_dot=0.02)
                         if hit is not None:
                             loc, bn, bti, _ = hit
-                            bn_eff = _effective_outward_normal(bn, brn[bti], bbw[bti], bone_rots)
-                            if bn.dot(bn_eff) < 0.30:
+                            bn_eff = ben[bti]
+                            if bn_eff is None:
+                                if it == 0:
+                                    s_ole.append((u, v, sv_e, rm_e, rn_e))
                                 continue
                             s = (pt - loc).dot(bn_eff)
+                            if it == 0 and s < 0.0055:
+                                s_ole.append((u, v, sv_e, rm_e, rn_e))
                             if s < m["iter_worst"]:
                                 m["iter_worst"] = s
                             if s < target_clear * 0.85:
@@ -1312,113 +1436,157 @@ def conform_shirts_zero_clipping(
                                     need[v] = req
 
                     # 3. Covered Body vertices & edges (torso + arms!) poking outside deformed shirt shell
-                    crc, crn, cbw = m["c_tri_rc"], m["c_tri_rn"], m["c_bw_all"]
+                    if cb_iter or ce_iter:
+                        cbvh = BVHTree.FromPolygons(cv, outer_tris, all_triangles=True)
+                        crc, crn, cbw = m["c_tri_rc"], m["c_tri_rn"], m["c_bw_all"]
+                        c_eff = _precompute_tri_eff_normals(cv, outer_tris, crn, cbw, bone_rots)
 
-                    def _nearest_valid_cloth(pt_def, r_pt, r_nor, sr, mrd, mnd):
-                        h = _nearest_local(cbvh, pt_def, r_pt, r_nor, crc, crn,
-                                           search_r=sr, max_rest_d=mrd, min_nor_dot=mnd)
-                        if h is None:
-                            return None
-                        loc_, cn_, ti_, _ = h
-                        ce_ = _effective_outward_normal(cn_, crn[ti_], cbw[ti_], bone_rots)
-                        if cn_.dot(ce_) >= 0.30:
-                            return (loc_, cn_, ti_, ce_)
-                        mrd2 = mrd * mrd
-                        best_v = None
-                        best_d = 1e9
-                        for loc_, cn_, ti_, dist_ in cbvh.find_nearest_range(pt_def, sr):
-                            if dist_ >= best_d:
-                                continue
-                            if (crc[ti_] - r_pt).length_squared > mrd2:
-                                continue
-                            if crn[ti_].dot(r_nor) < mnd:
-                                continue
-                            ce_ = _effective_outward_normal(cn_, crn[ti_], cbw[ti_], bone_rots)
-                            if cn_.dot(ce_) < 0.30:
-                                continue
-                            best_v = (loc_, cn_, ti_, ce_)
-                            best_d = dist_
-                        return best_v
+                        def _nearest_valid_cloth(pt_def, r_pt, r_nor, sr, mrd, mnd):
+                            h = _nearest_local(cbvh, pt_def, r_pt, r_nor, crc, crn,
+                                               search_r=sr, max_rest_d=mrd, min_nor_dot=mnd)
+                            if h is None:
+                                return None
+                            loc_, cn_, ti_, _ = h
+                            ce_ = c_eff[ti_]
+                            if ce_ is not None:
+                                return (loc_, cn_, ti_, ce_)
+                            mrd2 = mrd * mrd
+                            best_v = None
+                            best_d = 1e9
+                            for loc_, cn_, ti_, dist_ in cbvh.find_nearest_range(pt_def, sr):
+                                if dist_ >= best_d:
+                                    continue
+                                ce_ = c_eff[ti_]
+                                if ce_ is None:
+                                    continue
+                                if (crc[ti_] - r_pt).length_squared > mrd2:
+                                    continue
+                                if crn[ti_].dot(r_nor) < mnd:
+                                    continue
+                                best_v = (loc_, cn_, ti_, ce_)
+                                best_d = dist_
+                            return best_v
 
-                    def _check_direct_cov_tri(pt_def, ti_c):
-                        if ti_c is None:
-                            return
-                        a0, a1, a2 = outer_tris[ti_c]
-                        tc_def = (cv[a0] + cv[a1] + cv[a2]) / 3.0
-                        if (pt_def - tc_def).length > 0.040:
-                            return
-                        tn_def = (cv[a1] - cv[a0]).cross(cv[a2] - cv[a0])
-                        if tn_def.length <= 1e-8:
-                            return
-                        tn_def.normalize()
-                        ce_cov = _effective_outward_normal(tn_def, crn[ti_c], cbw[ti_c], bone_rots)
-                        if tn_def.dot(ce_cov) < 0.25:
-                            return
-                        clr_cov = -(pt_def - tc_def).dot(ce_cov)
-                        if clr_cov < m["iter_worst"]:
-                            m["iter_worst"] = clr_cov
-                        if clr_cov < target_clear * 0.85:
-                            req_cov = (target_clear * 0.85 - clr_cov) * 1.25
-                            for vi in (a0, a1, a2):
-                                if req_cov > need[vi]:
-                                    need[vi] = req_cov
+                        def _check_direct_cov_tri(pt_def, ti_c):
+                            if ti_c is None:
+                                return 999.0
+                            a0, a1, a2 = outer_tris[ti_c]
+                            tc_def = (cv[a0] + cv[a1] + cv[a2]) / 3.0
+                            if (pt_def - tc_def).length > 0.040:
+                                return 999.0
+                            tn_def = (cv[a1] - cv[a0]).cross(cv[a2] - cv[a0])
+                            if tn_def.length <= 1e-8:
+                                return 999.0
+                            tn_def.normalize()
+                            ce_cov = _effective_outward_normal(tn_def, crn[ti_c], cbw[ti_c], bone_rots)
+                            if tn_def.dot(ce_cov) < 0.25:
+                                return 999.0
+                            clr_cov = -(pt_def - tc_def).dot(ce_cov)
+                            if clr_cov < m["iter_worst"]:
+                                m["iter_worst"] = clr_cov
+                            if clr_cov < target_clear * 0.85:
+                                req_cov = (target_clear * 0.85 - clr_cov) * 1.25
+                                for vi in (a0, a1, a2):
+                                    if req_cov > need[vi]:
+                                        need[vi] = req_cov
+                            return clr_cov
 
-                    for bi, ti_cov in m["covered_body"]:
-                        bp_r = b_rest_verts[bi]
-                        is_arm_v = abs(bp_r.x) > 0.30
-                        is_sh_v = (0.12 < abs(bp_r.x) <= 0.30 and bp_r.z > 1.30)
-                        mrd = 0.095 if is_arm_v else (0.064 if is_sh_v else 0.048)
-                        mnd = -0.35 if is_arm_v else (-0.05 if is_sh_v else 0.05)
-                        res_c = _nearest_valid_cloth(bv[bi], bp_r, b_rest_nors[bi], 0.036, mrd, mnd)
-                        if res_c is not None:
-                            loc, cn, ti, cn_eff = res_c
-                            clr = -(bv[bi] - loc).dot(cn_eff)
-                            if clr < m["iter_worst"]:
-                                m["iter_worst"] = clr
-                            if clr < target_clear * 0.85:
-                                req = (target_clear * 0.85 - clr) * 1.25
-                                for vi in outer_tris[ti]:
-                                    if req > need[vi]:
-                                        need[vi] = req
-                        if is_sh_v or is_arm_v:
-                            _check_direct_cov_tri(bv[bi], ti_cov)
+                        b_far = {} if it == 0 else None
+                        for bi, ti_cov in cb_iter:
+                            bp_r = b_rest_verts[bi]
+                            is_arm_v = abs(bp_r.x) > 0.30
+                            is_sh_v = (0.12 < abs(bp_r.x) <= 0.30 and bp_r.z > 1.30)
+                            mrd = 0.095 if is_arm_v else (0.064 if is_sh_v else 0.048)
+                            mnd = -0.35 if is_arm_v else (-0.05 if is_sh_v else 0.05)
+                            res_c = _nearest_valid_cloth(bv[bi], bp_r, b_rest_nors[bi], 0.036, mrd, mnd)
+                            min_c = 999.0
+                            if res_c is not None:
+                                loc, cn, ti, cn_eff = res_c
+                                clr = -(bv[bi] - loc).dot(cn_eff)
+                                min_c = clr
+                                if it == 0:
+                                    b_far[bi] = (clr >= 0.018)
+                                if clr < m["iter_worst"]:
+                                    m["iter_worst"] = clr
+                                if clr < target_clear * 0.85:
+                                    req = (target_clear * 0.85 - clr) * 1.25
+                                    for vi in outer_tris[ti]:
+                                        if req > need[vi]:
+                                            need[vi] = req
+                            elif it == 0:
+                                b_far[bi] = True
+                            if is_sh_v or is_arm_v:
+                                dc = _check_direct_cov_tri(bv[bi], ti_cov)
+                                if dc < min_c:
+                                    min_c = dc
+                            if it == 0 and min_c < 0.0055:
+                                s_cb.append((bi, ti_cov))
 
-                    for u, v, t_f, rmid, rnor, ti_cov in m["covered_edges"]:
-                        mid_def = bv[u].lerp(bv[v], t_f)
-                        is_arm_e = abs(rmid.x) > 0.30
-                        is_sh_e = (0.12 < abs(rmid.x) <= 0.30 and rmid.z > 1.30)
-                        mrd = 0.095 if is_arm_e else (0.064 if is_sh_e else 0.050)
-                        mnd = -0.35 if is_arm_e else (-0.08 if is_sh_e else 0.0)
-                        res_c = _nearest_valid_cloth(mid_def, rmid, rnor, 0.036, mrd, mnd)
-                        if res_c is not None:
-                            loc, cn, ti, cn_eff = res_c
-                            clr = -(mid_def - loc).dot(cn_eff)
-                            if clr < m["iter_worst"]:
-                                m["iter_worst"] = clr
-                            if clr < target_clear * 0.85:
-                                req = (target_clear * 0.85 - clr) * 1.25
-                                for vi in outer_tris[ti]:
-                                    if req > need[vi]:
-                                        need[vi] = req
-                        if is_sh_e or is_arm_e:
-                            _check_direct_cov_tri(mid_def, ti_cov)
+                        for u, v, t_f, rmid, rnor, ti_cov in ce_iter:
+                            is_arm_e = abs(rmid.x) > 0.30
+                            is_sh_e = (0.12 < abs(rmid.x) <= 0.30 and rmid.z > 1.30)
+                            if it == 0 and not is_sh_e and not is_arm_e and b_far.get(u, False) and b_far.get(v, False) and (bv[u] - bv[v]).length_squared <= 0.000784:
+                                continue
+                            mid_def = bv[u].lerp(bv[v], t_f)
+                            mrd = 0.095 if is_arm_e else (0.064 if is_sh_e else 0.050)
+                            mnd = -0.35 if is_arm_e else (-0.08 if is_sh_e else 0.0)
+                            res_c = _nearest_valid_cloth(mid_def, rmid, rnor, 0.036, mrd, mnd)
+                            min_c = 999.0
+                            if res_c is not None:
+                                loc, cn, ti, cn_eff = res_c
+                                clr = -(mid_def - loc).dot(cn_eff)
+                                min_c = clr
+                                if clr < m["iter_worst"]:
+                                    m["iter_worst"] = clr
+                                if clr < target_clear * 0.85:
+                                    req = (target_clear * 0.85 - clr) * 1.25
+                                    for vi in outer_tris[ti]:
+                                        if req > need[vi]:
+                                            need[vi] = req
+                            if is_sh_e or is_arm_e:
+                                dc = _check_direct_cov_tri(mid_def, ti_cov)
+                                if dc < min_c:
+                                    min_c = dc
+                            if it == 0 and min_c < 0.0055:
+                                s_ce.append((u, v, t_f, rmid, rnor, ti_cov))
 
                     # 4. Collar & resting hood clearance vs upper body/neck/head
-                    for vi in m["collar_verts"]:
+                    for vi in col_iter:
                         hit = _nearest_local(bbvh_up, cv[vi], c_rest_v[vi], c_rest_n[vi], b_rc_up, b_rn_up,
                                              search_r=0.026, max_rest_d=0.054, min_nor_dot=-0.20)
                         if hit is not None:
                             loc, bn, bti, _ = hit
                             bn_eff = _effective_outward_normal(bn, b_rn_up[bti], b_bw_up[bti], bone_rots)
                             s = (cv[vi] - loc).dot(bn_eff)
+                            if it == 0 and s < 0.0055:
+                                s_col.append(vi)
                             if s < 0.0020:
                                 req = (0.0020 - s) * 1.20
                                 if req > need[vi]:
                                     need[vi] = req
 
+                    tot_need = m["need"]
+                    capped_nb = m["capped_nb"]
+                    f_can_move = False
+                    for vi, req in enumerate(need):
+                        if req > 0.0:
+                            if req > tot_need[vi]:
+                                tot_need[vi] = req
+                            if not capped_nb[vi]:
+                                f_can_move = True
+                    f_worst = m["iter_worst"]
+                    if prev_iw < m["iter_worst"]:
+                        m["iter_worst"] = prev_iw
+                    if not f_can_move:
+                        m["clean_frames"].add(fi)
+                        if f_worst < m["clean_worst"]:
+                            m["clean_worst"] = f_worst
+                    elif it == 0:
+                        m["suspects"][fi] = (s_ov, s_ot, s_ole, s_cb, s_ce, s_col)
+
             any_moved = False
             for m in active_meta:
-                m["worst"] = m["iter_worst"]
+                m["worst"] = min(m["iter_worst"], m["clean_worst"])
                 need = m["need"]
                 if max(need) < 0.00018:
                     m["done"] = True
@@ -1510,6 +1678,520 @@ def conform_shirts_zero_clipping(
         print(
             f"[shirt_conform] {m['obj'].name:26s}: worst_clear={m['worst']*1000.0:+.2f} mm, "
             f"max_rest_push={max(m['cum_push'])*1000.0:.2f} mm across {len(samples)} extreme frames",
+            flush=True,
+        )
+
+
+def _smooth_welded_normals(verts, tris):
+    """Compute area-weighted smooth vertex normals welded across UV seam splits."""
+    keys = [(round(v.x * 10000), round(v.y * 10000), round(v.z * 10000)) for v in verts]
+    acc = {}
+    for a, b, c in tris:
+        fn = (verts[b] - verts[a]).cross(verts[c] - verts[a])
+        for vi in (a, b, c):
+            k = keys[vi]
+            if k in acc:
+                acc[k] += fn
+            else:
+                acc[k] = fn.copy()
+    for k, nv in acc.items():
+        if nv.length > 1e-10:
+            nv.normalize()
+        else:
+            acc[k] = Vector((0.0, 0.0, 1.0))
+    return [acc.get(k, Vector((0.0, 0.0, 1.0))) for k in keys]
+
+
+def conform_pants_zero_clipping(
+    pants,
+    body_obj,
+    arm_obj,
+    target_clear=0.0030,
+    max_iters=7,
+    max_total_push=0.0080,
+    crease_max_push=0.0155,
+):
+    """Guarantee ZERO skin clipping on all 5 detailed masculine pants across ALL 28 body animation states
+    with ZERO outer-hip bulge!
+
+    Uses 3D Inverse-LBS Deformed-Normal Ray-Cast Conformance:
+      - Evaluates Body ONCE per stress frame across all 5 pants simultaneously (with smooth welded
+        normals, self-fold occlusion filtering, and exact per-bone 3x3 LBS linear matrices).
+      - Checks covered Body vertices, triangle centroids, and long-edge midpoints along +p_nor
+        (82 mm clearance ray covering wide-leg drapes) and -p_nor (inward poke depth), mapping
+        every correction back to rest space via regularized inverse-LBS (`L_i^-1 @ (p_nor * req)`).
+      - Strictly caps normal push on the outer hip (<= 8.0 mm) while allowing smooth hip/knee
+        tangential glide and propagating exact 3D deltas identically onto rolled inner hems,
+        surface-attached 3D details (belt loops, fly, pockets, cargo flaps, cuffs, cords),
+        and rigid hardware (buttons, snaps, rivets, grommets, aglets).
+    """
+    if pants is None or not pants.get("meshes"):
+        return
+    pants_objs = list(pants["meshes"])
+    scene = bpy.context.scene
+    z_max_lo = 1.20
+    z_groin = 0.832
+    z_knee = 0.518
+    ray_lim = 0.078
+
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
+    for pb in arm_obj.pose.bones:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+    scene.frame_set(1)
+    bpy.context.view_layer.update()
+
+    bme = body_obj.data
+    bme.calc_loop_triangles()
+    b_rest_verts = [v.co.copy() for v in bme.vertices]
+    b_all_tris = [tuple(t.vertices) for t in bme.loop_triangles]
+    b_rest_nors = _smooth_welded_normals(b_rest_verts, b_all_tris)
+
+    b_adj = [set() for _ in range(len(b_rest_verts))]
+    b_lo_tris = []
+    for tri in b_all_tris:
+        a, b, c = tri
+        b_adj[a].update((b, c)); b_adj[b].update((a, c)); b_adj[c].update((a, b))
+        if min(b_rest_verts[i].z for i in tri) <= z_max_lo:
+            b_lo_tris.append(tri)
+    bbvh_rest = BVHTree.FromPolygons(b_rest_verts, b_lo_tris, all_triangles=True)
+
+    meta_list = []
+    for obj in pants_objs:
+        me = obj.data
+        me.calc_loop_triangles()
+        n_v = len(me.vertices)
+        c_rest_v = [v.co.copy() for v in me.vertices]
+
+        out_vals = [1.0] * n_v
+        if me.attributes.get("cloth_outer") is not None:
+            me.attributes["cloth_outer"].data.foreach_get("value", out_vals)
+        outer_v = {i for i, val in enumerate(out_vals) if val > 0.5}
+
+        side_vals = [0.0] * n_v
+        if me.attributes.get("cloth_side") is not None:
+            me.attributes["cloth_side"].data.foreach_get("value", side_vals)
+
+        hem_pairs = [-1] * n_v
+        if me.attributes.get("hem_pair") is not None:
+            me.attributes["hem_pair"].data.foreach_get("value", hem_pairs)
+
+        rg_vals = [0] * n_v
+        if me.attributes.get("rigid_group") is not None:
+            me.attributes["rigid_group"].data.foreach_get("value", rg_vals)
+
+        vg_names = [vg.name for vg in obj.vertex_groups]
+        v_bw = [
+            [(vg_names[g.group], g.weight) for g in v.groups if g.weight > 1e-4]
+            for v in me.vertices
+        ]
+
+        outer_tris, outer_tris_l, outer_tris_r = [], [], []
+        outer_tris_pl, outer_tris_pr = [], []
+        for t in me.loop_triangles:
+            a, b, c = t.vertices
+            if a in outer_v and b in outer_v and c in outer_v:
+                outer_tris.append((a, b, c))
+                sa, sb, sc = side_vals[a], side_vals[b], side_vals[c]
+                cx = (c_rest_v[a].x + c_rest_v[b].x + c_rest_v[c].x) / 3.0
+                if min(sa, sb, sc) >= -0.05 and max(sa, sb, sc) > 0.5:
+                    outer_tris_l.append((a, b, c))
+                if max(sa, sb, sc) <= +0.05 and min(sa, sb, sc) < -0.5:
+                    outer_tris_r.append((a, b, c))
+                if cx >= -0.001:
+                    outer_tris_pl.append((a, b, c))
+                if cx <= +0.001:
+                    outer_tris_pr.append((a, b, c))
+
+        c_tri_rc, c_tri_rn = _tri_rest_centroids_normals(c_rest_v, outer_tris)
+        c_tri_rc_pl, _ = _tri_rest_centroids_normals(c_rest_v, outer_tris_pl)
+        c_tri_rc_pr, _ = _tri_rest_centroids_normals(c_rest_v, outer_tris_pr)
+
+        c_rest_n = [Vector((0.0, 0.0, 0.0)) for _ in range(n_v)]
+        for (i0, i1, i2), fn in zip(outer_tris, c_tri_rn):
+            c_rest_n[i0] += fn; c_rest_n[i1] += fn; c_rest_n[i2] += fn
+        for vi in range(n_v):
+            if c_rest_n[vi].length > 1e-8:
+                c_rest_n[vi].normalize()
+            else:
+                c_rest_n[vi] = me.vertices[vi].normal.copy().normalized()
+
+        adj = [set() for _ in range(n_v)]
+        for a, b, c in outer_tris:
+            adj[a].update((b, c)); adj[b].update((a, c)); adj[c].update((a, b))
+
+        sbvh_all = BVHTree.FromPolygons(c_rest_v, outer_tris, all_triangles=True)
+        sbvh_l = BVHTree.FromPolygons(c_rest_v, outer_tris_l, all_triangles=True) if outer_tris_l else sbvh_all
+        sbvh_r = BVHTree.FromPolygons(c_rest_v, outer_tris_r, all_triangles=True) if outer_tris_r else sbvh_all
+        sbvh_pl = BVHTree.FromPolygons(c_rest_v, outer_tris_pl, all_triangles=True) if outer_tris_pl else sbvh_all
+        sbvh_pr = BVHTree.FromPolygons(c_rest_v, outer_tris_pr, all_triangles=True) if outer_tris_pr else sbvh_all
+        tl_u = outer_tris_l if outer_tris_l else outer_tris
+        tr_u = outer_tris_r if outer_tris_r else outer_tris
+        tpl_u = outer_tris_pl if outer_tris_pl else outer_tris
+        tpr_u = outer_tris_pr if outer_tris_pr else outer_tris
+
+        detail_anchors = {}
+        for i in range(n_v):
+            if i in outer_v or hem_pairs[i] >= 0 or rg_vals[i] > 0:
+                continue
+            sv = side_vals[i]
+            pt = c_rest_v[i]
+            if sv > 3.05:
+                bvu, tu = sbvh_l, tl_u
+            elif sv < -3.05:
+                bvu, tu = sbvh_r, tr_u
+            elif pt.x > 0.018:
+                bvu, tu = sbvh_pl, tpl_u
+            elif pt.x < -0.018:
+                bvu, tu = sbvh_pr, tpr_u
+            else:
+                bvu, tu = sbvh_all, outer_tris
+            loc, _, ti, _ = bvu.find_nearest(pt)
+            if ti is not None:
+                i0, i1, i2 = tu[ti]
+                w0, w1, w2 = _bary_on_tri_clamped(loc, c_rest_v[i0], c_rest_v[i1], c_rest_v[i2])
+                detail_anchors[i] = (i0, i1, i2, w0, w1, w2)
+
+        rigid_anchors = []
+        by_rg = {}
+        for i, gid in enumerate(rg_vals):
+            if gid > 0:
+                by_rg.setdefault(gid, []).append(i)
+        for gid, idxs in by_rg.items():
+            ctr = sum((c_rest_v[i] for i in idxs), Vector((0, 0, 0))) / float(len(idxs))
+            sv0 = side_vals[idxs[0]]
+            if sv0 > 3.05:
+                bvu, tu = sbvh_l, tl_u
+            elif sv0 < -3.05:
+                bvu, tu = sbvh_r, tr_u
+            elif ctr.x > 0.018:
+                bvu, tu = sbvh_pl, tpl_u
+            elif ctr.x < -0.018:
+                bvu, tu = sbvh_pr, tpr_u
+            else:
+                bvu, tu = sbvh_all, outer_tris
+            loc, _, ti, _ = bvu.find_nearest(ctr)
+            if ti is not None:
+                i0, i1, i2 = tu[ti]
+                w0, w1, w2 = _bary_on_tri_clamped(loc, c_rest_v[i0], c_rest_v[i1], c_rest_v[i2])
+                rigid_anchors.append((idxs, (i0, i1, i2, w0, w1, w2)))
+
+        # Discover genuinely covered Body vertices, triangle centroids & edges (exact parity with verify_glb!)
+        raw_cov = {}
+        for bi, (bp, bn) in enumerate(zip(b_rest_verts, b_rest_nors)):
+            if bp.z > z_max_lo:
+                continue
+            sd = +1 if bp.x > 0.0005 else (-1 if bp.x < -0.0005 else 0)
+            cbu = sbvh_pl if sd > 0 else (sbvh_pr if sd < 0 else sbvh_all)
+            loc, cnor, _, _ = cbu.ray_cast(bp - bn * 0.001, bn, ray_lim)
+            if loc is not None and cnor.dot(bn) >= 0.12:
+                raw_cov[bi] = sd
+
+        cov_v = {bi for bi in raw_cov if all(nb in raw_cov for nb in b_adj[bi])}
+        body_pts = [(((bi, 1.0),), raw_cov[bi], b_rest_verts[bi]) for bi in sorted(cov_v)]
+        seen_e = set()
+        for a, b, c in b_lo_tris:
+            if (a in cov_v) + (b in cov_v) + (c in cov_v) >= 2:
+                rc = (b_rest_verts[a] + b_rest_verts[b] + b_rest_verts[c]) / 3.0
+                sd = +1 if rc.x > 0.0005 else (-1 if rc.x < -0.0005 else 0)
+                body_pts.append((((a, 1.0 / 3.0), (b, 1.0 / 3.0), (c, 1.0 / 3.0)), sd, rc))
+            for u, v in ((a, b), (b, c), (c, a)):
+                if u not in cov_v and v not in cov_v:
+                    continue
+                ek = (u, v) if u < v else (v, u)
+                if ek in seen_e:
+                    continue
+                seen_e.add(ek)
+                both_cov = (u in cov_v and v in cov_v)
+                elen = (b_rest_verts[u] - b_rest_verts[v]).length
+                for t_f in ((0.30, 0.50, 0.70) if elen >= 0.035 else (0.50,)):
+                    rm = b_rest_verts[u].lerp(b_rest_verts[v], t_f)
+                    sd = +1 if rm.x > 0.0005 else (-1 if rm.x < -0.0005 else 0)
+                    if not both_cov:
+                        rn = b_rest_nors[u].lerp(b_rest_nors[v], t_f)
+                        if rn.length < 1e-6:
+                            continue
+                        rn.normalize()
+                        cbu = sbvh_pl if sd > 0 else (sbvh_pr if sd < 0 else sbvh_all)
+                        loc_e, cn_e, _, _ = cbu.ray_cast(rm - rn * 0.001, rn, ray_lim + 0.004)
+                        if loc_e is None or cn_e.dot(rn) < 0.10:
+                            continue
+                    body_pts.append((((u, 1.0 - t_f), (v, t_f)), sd, rm))
+
+        meta_list.append(dict(
+            obj=obj, me=me, n_v=n_v, c_rest_v=c_rest_v, c_rest_n=c_rest_n,
+            outer_v=outer_v, hem_pairs=hem_pairs, v_bw=v_bw,
+            outer_tris=outer_tris, outer_tris_pl=outer_tris_pl, outer_tris_pr=outer_tris_pr,
+            c_tri_rc=c_tri_rc, c_tri_rc_pl=c_tri_rc_pl, c_tri_rc_pr=c_tri_rc_pr,
+            adj=adj, detail_anchors=detail_anchors, rigid_anchors=rigid_anchors,
+            body_pts=body_pts, cum_disp=[Vector((0.0, 0.0, 0.0)) for _ in range(n_v)],
+            suspects={}, done=False, last_pokes=0,
+        ))
+
+    samples = _collect_lower_body_pose_samples(arm_obj)
+    prev_hide = {o: o.hide_viewport for o in bpy.data.objects if o.type == "MESH"}
+    try:
+        for o in prev_hide:
+            o.hide_viewport = (o != body_obj)
+        frame_cache = []
+        for act, fr in samples:
+            arm_obj.animation_data_create()
+            arm_obj.animation_data.action = act
+            scene.frame_set(fr)
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            bv, _ = _eval_world_verts_tris(body_obj, dg)
+            bn = _smooth_welded_normals(bv, b_all_tris)
+            bbvh_lo = BVHTree.FromPolygons(bv, b_lo_tris, all_triangles=True)
+            bmats = {
+                pb.name: (arm_obj.matrix_world @ pb.matrix @ arm_obj.data.bones[pb.name].matrix_local.inverted()).to_3x3()
+                for pb in arm_obj.pose.bones
+            }
+            frame_cache.append((bv, bn, bbvh_lo, bmats))
+
+        body_obj.hide_viewport = True
+
+        for it in range(max_iters):
+            active_meta = [m for m in meta_list if not m["done"]]
+            if not active_meta:
+                break
+            active_objs = {m["obj"] for m in active_meta}
+            for o in prev_hide:
+                o.hide_viewport = (o not in active_objs)
+            for m in active_meta:
+                m["req_vecs"] = [[] for _ in range(m["n_v"])]
+                m["pokes"] = 0
+
+            for fi, ((act, fr), (bv, bn, bbvh_lo, bmats)) in enumerate(zip(samples, frame_cache)):
+                frame_active = [m for m in active_meta if (it == 0 or fi in m["suspects"])]
+                if not frame_active:
+                    continue
+                arm_obj.animation_data_create()
+                arm_obj.animation_data.action = act
+                scene.frame_set(fr)
+                bpy.context.view_layer.update()
+                dg = bpy.context.evaluated_depsgraph_get()
+
+                for m in frame_active:
+                    cv, _ = _eval_world_verts_tris(m["obj"], dg)
+                    outer_tris = m["outer_tris"]
+                    outer_tris_pl = m["outer_tris_pl"]
+                    outer_tris_pr = m["outer_tris_pr"]
+                    c_tri_rc = m["c_tri_rc"]
+                    c_tri_rc_pl = m["c_tri_rc_pl"]
+                    c_tri_rc_pr = m["c_tri_rc_pr"]
+                    cbvh_all = BVHTree.FromPolygons(cv, outer_tris, all_triangles=True)
+                    cbvh_pl = BVHTree.FromPolygons(cv, outer_tris_pl, all_triangles=True)
+                    cbvh_pr = BVHTree.FromPolygons(cv, outer_tris_pr, all_triangles=True)
+
+                    v_bw = m["v_bw"]
+                    req_vecs = m["req_vecs"]
+                    inv_cache = {}
+
+                    def _inv_lbs(vi):
+                        res = inv_cache.get(vi)
+                        if res is not None:
+                            return res
+                        L = Matrix(((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
+                        for bn_k, w_k in v_bw[vi]:
+                            m_k = bmats.get(bn_k)
+                            if m_k is not None:
+                                L += m_k * w_k
+                        if abs(L.determinant()) > 0.08:
+                            Linv = L.inverted()
+                        else:
+                            Lt = L.transposed()
+                            Linv = (Lt @ L + Matrix.Identity(3) * 0.05).inverted() @ Lt
+                        inv_cache[vi] = Linv
+                        return Linv
+
+                    pts_iter = m["body_pts"] if it == 0 else m["suspects"][fi]
+                    s_pts = [] if it == 0 else None
+
+                    for item in pts_iter:
+                        weights, sd, rpos = item
+                        p_def = Vector((0.0, 0.0, 0.0))
+                        p_nor = Vector((0.0, 0.0, 0.0))
+                        for vi, w in weights:
+                            p_def += bv[vi] * w
+                            p_nor += bn[vi] * w
+                        if p_nor.length < 1e-6:
+                            continue
+                        p_nor.normalize()
+
+                        if bbvh_lo.ray_cast(p_def + p_nor * 0.0018, p_nor, 0.042)[0] is not None:
+                            continue
+
+                        if sd > 0:
+                            cbvh, tu, crc = cbvh_pl, outer_tris_pl, c_tri_rc_pl
+                        elif sd < 0:
+                            cbvh, tu, crc = cbvh_pr, outer_tris_pr, c_tri_rc_pr
+                        else:
+                            cbvh, tu, crc = cbvh_all, outer_tris, c_tri_rc
+
+                        ho = cbvh.ray_cast(p_def + p_nor * 0.0002, p_nor, 0.082)
+                        out_ok = (ho[0] is not None and ho[1].dot(p_nor) > 0.10 and (crc[ho[2]] - rpos).length < ray_lim)
+                        if out_ok:
+                            if it == 0 and ho[3] < 0.0068:
+                                s_pts.append(item)
+                            if ho[3] < target_clear:
+                                req = (target_clear - ho[3]) * 1.15
+                                for vi in tu[ho[2]]:
+                                    req_vecs[vi].append(_inv_lbs(vi) @ (p_nor * req))
+                            continue
+
+                        hi = cbvh.ray_cast(p_def + p_nor * 0.0004, -p_nor, 0.024)
+                        if hi[0] is not None and hi[1].dot(p_nor) > 0.05 and (crc[hi[2]] - rpos).length < ray_lim:
+                            nloc, nnor, _, _ = cbvh.find_nearest(p_def)
+                            if nloc is not None and (p_def - nloc).dot(nnor) < -0.0020:
+                                continue
+                            if it == 0:
+                                s_pts.append(item)
+                            m["pokes"] += 1
+                            req = (hi[3] + target_clear) * 1.20
+                            for vi in tu[hi[2]]:
+                                req_vecs[vi].append(_inv_lbs(vi) @ (p_nor * req))
+
+                    if it == 0 and s_pts:
+                        m["suspects"][fi] = s_pts
+
+            any_moved = False
+            for m in active_meta:
+                m["last_pokes"] = m["pokes"]
+                me = m["me"]
+                n_v = m["n_v"]
+                outer_v = m["outer_v"]
+                adj = m["adj"]
+                c_rest_v = m["c_rest_v"]
+                c_rest_n = m["c_rest_n"]
+                cum_disp = m["cum_disp"]
+                req_vecs = m["req_vecs"]
+
+                step_v = [Vector((0.0, 0.0, 0.0)) for _ in range(n_v)]
+                max_req = 0.0
+                for vi in outer_v:
+                    lst = req_vecs[vi]
+                    if not lst:
+                        continue
+                    tot = Vector((0.0, 0.0, 0.0))
+                    mx_len = 0.0
+                    for v in lst:
+                        vl = v.length
+                        if vl > mx_len:
+                            mx_len = vl
+                        tot += v
+                    if tot.length > 1e-8:
+                        d = tot.normalized() * min(mx_len, 0.0040)
+                        rn = c_rest_n[vi]
+                        if d.dot(rn) < 0.0:
+                            d = d - rn * d.dot(rn)
+                        step_v[vi] = d
+                        if mx_len > max_req:
+                            max_req = mx_len
+
+                if max_req < 0.00022:
+                    m["done"] = True
+                    continue
+
+                for _ in range(2):
+                    nxt = [v.copy() for v in step_v]
+                    for vi in outer_v:
+                        nbrs = adj[vi]
+                        if nbrs:
+                            avg = sum((step_v[nb] for nb in nbrs), Vector((0.0, 0.0, 0.0))) / float(len(nbrs))
+                            if avg.length > step_v[vi].length * 0.45:
+                                nxt[vi] = step_v[vi] * 0.60 + avg * 0.40
+                    step_v = nxt
+
+                delta_vec = [Vector((0.0, 0.0, 0.0)) for _ in range(n_v)]
+                moved_this = False
+                for vi in outer_v:
+                    d = step_v[vi]
+                    if d.length < 1e-6:
+                        continue
+                    rp = c_rest_v[vi]
+                    is_knee = (abs(rp.z - z_knee) < 0.076)
+                    is_front_crease = (z_groin - 0.042 < rp.z < z_groin + 0.068 and rp.y < -0.020 and abs(rp.x) < 0.125)
+                    is_joint_t = (abs(rp.z - z_knee) < 0.085 or (z_groin - 0.055 < rp.z < z_groin + 0.145))
+                    n_cap = crease_max_push if (is_knee or is_front_crease) else max_total_push
+                    t_cap = 0.0115 if is_joint_t else 0.0035
+
+                    rn = c_rest_n[vi]
+                    cand = cum_disp[vi] + d
+                    cn = max(0.0, min(n_cap, cand.dot(rn)))
+                    ct = cand - rn * cand.dot(rn)
+                    if ct.length > t_cap:
+                        ct = ct.normalized() * t_cap
+                    clamped = rn * cn + ct
+
+                    new_co = rp + clamped
+                    loc_b, nor_b, _, _ = bbvh_rest.find_nearest(new_co)
+                    if loc_b is not None:
+                        nb_n = nor_b.normalized()
+                        signed_b = (new_co - loc_b).dot(nb_n)
+                        if signed_b < 0.0048:
+                            clamped += nb_n * (0.0048 - signed_b)
+
+                    delta = clamped - cum_disp[vi]
+                    if delta.length > 1e-6:
+                        me.vertices[vi].co += delta
+                        cum_disp[vi] = clamped
+                        delta_vec[vi] = delta
+                        moved_this = True
+
+                if not moved_this:
+                    m["done"] = True
+                    continue
+                any_moved = True
+
+                for vi, pair_vi in enumerate(m["hem_pairs"]):
+                    if 0 <= pair_vi < n_v and delta_vec[pair_vi].length > 1e-7:
+                        me.vertices[vi].co += delta_vec[pair_vi]
+
+                for vi, (i0, i1, i2, w0, w1, w2) in m["detail_anchors"].items():
+                    d_det = delta_vec[i0] * w0 + delta_vec[i1] * w1 + delta_vec[i2] * w2
+                    if d_det.length > 1e-7:
+                        me.vertices[vi].co += d_det
+
+                for idxs, (i0, i1, i2, w0, w1, w2) in m["rigid_anchors"]:
+                    d_rg = delta_vec[i0] * w0 + delta_vec[i1] * w1 + delta_vec[i2] * w2
+                    if d_rg.length > 1e-7:
+                        for vi in idxs:
+                            me.vertices[vi].co += d_rg
+
+                me.update()
+
+            print(f"[pants_conform] pass {it + 1}/{max_iters} complete ({sum(not m['done'] for m in meta_list)} active)", flush=True)
+            if not any_moved:
+                break
+    finally:
+        for o, hv in prev_hide.items():
+            o.hide_viewport = hv
+
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
+    for pb in arm_obj.pose.bones:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+    scene.frame_set(1)
+    bpy.context.view_layer.update()
+
+    for m in meta_list:
+        ov = m["outer_v"]
+        n_pushes = [m["cum_disp"][i].dot(m["c_rest_n"][i]) * 1000.0 for i in ov]
+        hip_pushes = [
+            m["cum_disp"][i].dot(m["c_rest_n"][i]) * 1000.0
+            for i in ov if abs(m["c_rest_v"][i].x) > 0.13 and 0.87 <= m["c_rest_v"][i].z <= 0.99
+        ]
+        hip_avg = (sum(hip_pushes) / len(hip_pushes)) if hip_pushes else 0.0
+        print(
+            f"[pants_conform] {m['obj'].name:30s}: max_n_push={max(n_pushes, default=0.0):.2f} mm, "
+            f"outer_hip_avg={hip_avg:.2f} mm across {len(samples)} extreme frames",
             flush=True,
         )
 

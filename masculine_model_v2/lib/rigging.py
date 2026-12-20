@@ -962,9 +962,217 @@ def _skin_shirt_meshes(shirt_objs, body_obj, arm_obj):
         _bind_object(s_obj, arm_obj)
 
 
+def _skin_pants_meshes(pants_objs, body_obj, arm_obj):
+    """Skin all 5 detailed toggleable masculine pants with side-isolated barycentric Body weights
+    (zero opposite-leg cross-bleed!), shell-locked 3D details (pockets, belt loops, flaps, cuffs,
+    drawstrings), and 100% rigid hardware groups (buttons, snaps, rivets, grommets, aglets).
+    """
+    if not pants_objs:
+        return
+    bme = body_obj.data
+    bme.calc_loop_triangles()
+    b_verts = [v.co.copy() for v in bme.vertices]
+    b_tris = [tuple(t.vertices) for t in bme.loop_triangles]
+
+    vg_names = [vg.name for vg in body_obj.vertex_groups]
+    body_w = [
+        {vg_names[g.group]: g.weight for g in v.groups if g.weight > 1e-4}
+        for v in bme.vertices
+    ]
+
+    z_max_lo = 1.20
+    z_groin = 0.832
+    tris_all, tris_l, tris_r = [], [], []
+    for tri in b_tris:
+        if min(b_verts[i].z for i in tri) > z_max_lo:
+            continue
+        tris_all.append(tri)
+        cx = (b_verts[tri[0]].x + b_verts[tri[1]].x + b_verts[tri[2]].x) / 3.0
+        if cx >= -0.001:
+            tris_l.append(tri)
+        if cx <= +0.001:
+            tris_r.append(tri)
+
+    bvh_all = BVHTree.FromPolygons(b_verts, tris_all, all_triangles=True)
+    bvh_l = BVHTree.FromPolygons(b_verts, tris_l, all_triangles=True)
+    bvh_r = BVHTree.FromPolygons(b_verts, tris_r, all_triangles=True)
+
+    def _sample_body(bvh_u, tris_u, pt, nor=None, max_ray=0.078, strip_opp=None):
+        loc, tri_idx = None, None
+        if nor is not None and nor.length > 0.5:
+            rloc, rnor, rti, _ = bvh_u.ray_cast(pt + nor * 0.006, -nor, max_ray)
+            if rloc is not None and rnor.dot(nor) > 0.10:
+                loc, tri_idx = rloc, rti
+        if tri_idx is None:
+            loc, _, tri_idx, _ = bvh_u.find_nearest(pt)
+        if tri_idx is None:
+            return {"mixamorig:Hips": 1.0}
+        i0, i1, i2 = tris_u[tri_idx]
+        w0, w1, w2 = _barycentric_on_tri(loc, b_verts[i0], b_verts[i1], b_verts[i2])
+        comb = {}
+        for vi, fac in ((i0, w0), (i1, w1), (i2, w2)):
+            if fac <= 1e-6:
+                continue
+            for bn, wv in body_w[vi].items():
+                if strip_opp is not None and strip_opp in bn:
+                    keep_side = "Left" if strip_opp == "Right" else "Right"
+                    bn_fix = bn.replace(strip_opp, keep_side)
+                    comb[bn_fix] = comb.get(bn_fix, 0.0) + wv * fac
+                else:
+                    comb[bn] = comb.get(bn, 0.0) + wv * fac
+        return comb or {"mixamorig:Hips": 1.0}
+
+    def _sample_shell(bvh_s, tris_s, s_verts, s_weights, pt):
+        loc, _, tri_idx, _ = bvh_s.find_nearest(pt)
+        if tri_idx is None:
+            return {"mixamorig:Hips": 1.0}
+        i0, i1, i2 = tris_s[tri_idx]
+        w0, w1, w2 = _barycentric_on_tri(loc, s_verts[i0], s_verts[i1], s_verts[i2])
+        comb = {}
+        for vi, fac in ((i0, w0), (i1, w1), (i2, w2)):
+            if fac <= 1e-6:
+                continue
+            for bn, wv in s_weights[vi].items():
+                comb[bn] = comb.get(bn, 0.0) + wv * fac
+        return comb or {"mixamorig:Hips": 1.0}
+
+    for p_obj in pants_objs:
+        tme = p_obj.data
+        tme.calc_loop_triangles()
+        n_v = len(tme.vertices)
+        s_verts = [v.co.copy() for v in tme.vertices]
+
+        out_vals = [1.0] * n_v
+        if tme.attributes.get("cloth_outer") is not None:
+            tme.attributes["cloth_outer"].data.foreach_get("value", out_vals)
+        outer_v = {i for i, val in enumerate(out_vals) if val > 0.5}
+
+        side_vals = [0.0] * n_v
+        if tme.attributes.get("cloth_side") is not None:
+            tme.attributes["cloth_side"].data.foreach_get("value", side_vals)
+
+        hem_pairs = [-1] * n_v
+        if tme.attributes.get("hem_pair") is not None:
+            tme.attributes["hem_pair"].data.foreach_get("value", hem_pairs)
+
+        rg_vals = [0] * n_v
+        if tme.attributes.get("rigid_group") is not None:
+            tme.attributes["rigid_group"].data.foreach_get("value", rg_vals)
+
+        outer_tris, outer_tris_l, outer_tris_r = [], [], []
+        outer_tris_pl, outer_tris_pr = [], []
+        t_nors = [Vector((0.0, 0.0, 0.0)) for _ in range(n_v)]
+        for t in tme.loop_triangles:
+            a, b, c = t.vertices
+            if a in outer_v and b in outer_v and c in outer_v:
+                outer_tris.append((a, b, c))
+                sa, sb, sc = side_vals[a], side_vals[b], side_vals[c]
+                cx = (s_verts[a].x + s_verts[b].x + s_verts[c].x) / 3.0
+                if min(sa, sb, sc) >= -0.05 and max(sa, sb, sc) > 0.5:
+                    outer_tris_l.append((a, b, c))
+                if max(sa, sb, sc) <= +0.05 and min(sa, sb, sc) < -0.5:
+                    outer_tris_r.append((a, b, c))
+                if cx >= -0.001:
+                    outer_tris_pl.append((a, b, c))
+                if cx <= +0.001:
+                    outer_tris_pr.append((a, b, c))
+                fn = (s_verts[b] - s_verts[a]).cross(s_verts[c] - s_verts[a])
+                t_nors[a] += fn
+                t_nors[b] += fn
+                t_nors[c] += fn
+        for i in range(n_v):
+            if t_nors[i].length > 1e-8:
+                t_nors[i].normalize()
+            else:
+                t_nors[i] = tme.vertices[i].normal.copy().normalized()
+
+        out_w = [None] * n_v
+
+        # PASS 1: Outer shell vertices -> side-isolated barycentric Body transfer
+        for i in outer_v:
+            sv = side_vals[i]
+            pt = s_verts[i]
+            ni = t_nors[i]
+            if sv > 0.5:
+                out_w[i] = _sample_body(bvh_l, tris_l, pt, ni, strip_opp="Right" if pt.z < z_groin + 0.006 else None)
+            elif sv < -0.5:
+                out_w[i] = _sample_body(bvh_r, tris_r, pt, ni, strip_opp="Left" if pt.z < z_groin + 0.006 else None)
+            elif abs(pt.x) <= 0.0025:
+                cl = _sample_body(bvh_l, tris_l, pt, ni)
+                cr = _sample_body(bvh_r, tris_r, pt, ni)
+                comb = {}
+                for bn in set(cl.keys()) | set(cr.keys()):
+                    comb[bn] = 0.5 * cl.get(bn, 0.0) + 0.5 * cr.get(bn, 0.0)
+                out_w[i] = comb
+            elif pt.x > 0.0:
+                out_w[i] = _sample_body(bvh_l, tris_l, pt, ni)
+            else:
+                out_w[i] = _sample_body(bvh_r, tris_r, pt, ni)
+
+        # Build outer-shell BVHs for exact 3D detail, cuff & hardware locking
+        sbvh_all = BVHTree.FromPolygons(s_verts, outer_tris, all_triangles=True)
+        sbvh_l = BVHTree.FromPolygons(s_verts, outer_tris_l, all_triangles=True) if outer_tris_l else sbvh_all
+        sbvh_r = BVHTree.FromPolygons(s_verts, outer_tris_r, all_triangles=True) if outer_tris_r else sbvh_all
+        sbvh_pl = BVHTree.FromPolygons(s_verts, outer_tris_pl, all_triangles=True) if outer_tris_pl else sbvh_all
+        sbvh_pr = BVHTree.FromPolygons(s_verts, outer_tris_pr, all_triangles=True) if outer_tris_pr else sbvh_all
+        tl_u = outer_tris_l if outer_tris_l else outer_tris
+        tr_u = outer_tris_r if outer_tris_r else outer_tris
+        tpl_u = outer_tris_pl if outer_tris_pl else outer_tris
+        tpr_u = outer_tris_pr if outer_tris_pr else outer_tris
+
+        # PASS 2: Surface-attached 3D details (belt loops, fly, pockets, cargo bellows/flaps, cuffs, drawstrings)
+        for i in range(n_v):
+            if i in outer_v or rg_vals[i] > 0 or hem_pairs[i] >= 0:
+                continue
+            sv = side_vals[i]
+            pt = s_verts[i]
+            if sv > 3.05:
+                out_w[i] = _sample_shell(sbvh_l, tl_u, s_verts, out_w, pt)
+            elif sv < -3.05:
+                out_w[i] = _sample_shell(sbvh_r, tr_u, s_verts, out_w, pt)
+            elif pt.x > 0.018:
+                out_w[i] = _sample_shell(sbvh_pl, tpl_u, s_verts, out_w, pt)
+            elif pt.x < -0.018:
+                out_w[i] = _sample_shell(sbvh_pr, tpr_u, s_verts, out_w, pt)
+            else:
+                out_w[i] = _sample_shell(sbvh_all, outer_tris, s_verts, out_w, pt)
+
+        # PASS 3: Rigid hardware groups (buttons, snaps, rivets, grommets, aglets) -> 100% rigid!
+        by_rg = {}
+        for i, gid in enumerate(rg_vals):
+            if gid > 0:
+                by_rg.setdefault(gid, []).append(i)
+        for gid, idxs in by_rg.items():
+            ctr = sum((s_verts[i] for i in idxs), Vector((0, 0, 0))) / float(len(idxs))
+            sv0 = side_vals[idxs[0]]
+            if sv0 > 3.05:
+                gw = _sample_shell(sbvh_l, tl_u, s_verts, out_w, ctr)
+            elif sv0 < -3.05:
+                gw = _sample_shell(sbvh_r, tr_u, s_verts, out_w, ctr)
+            elif ctr.x > 0.018:
+                gw = _sample_shell(sbvh_pl, tpl_u, s_verts, out_w, ctr)
+            elif ctr.x < -0.018:
+                gw = _sample_shell(sbvh_pr, tpr_u, s_verts, out_w, ctr)
+            else:
+                gw = _sample_shell(sbvh_all, outer_tris, s_verts, out_w, ctr)
+            for i in idxs:
+                out_w[i] = dict(gw)
+
+        # PASS 4: Paired rolled inner hems -> exact outer rim copy
+        for i, pair_idx in enumerate(hem_pairs):
+            if 0 <= pair_idx < n_v and out_w[pair_idx] is not None:
+                out_w[i] = dict(out_w[pair_idx])
+        for i in range(n_v):
+            if out_w[i] is None:
+                out_w[i] = {"mixamorig:Hips": 1.0}
+
+        _assign_weights_dict(p_obj, out_w, max_bones=4)
+        _bind_object(p_obj, arm_obj)
+
+
 def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward,
-                             hair_wisps_obj=None, facial_hair=None, shirts=None):
-    """Skin Body, Face Features, Hair, Hair_Wisps, Facial Hair, Base_Boxers & 5 Shirts to the Armature."""
+                             hair_wisps_obj=None, facial_hair=None, shirts=None, pants=None):
+    """Skin Body, Face Features, Hair, Hair_Wisps, Facial Hair, Base_Boxers, 5 Shirts & 5 Pants to the Armature."""
     _weight_body_mesh(body_obj, arm_obj)
     _weight_rigid_part(feat["eye_l"], "eye.L", arm_obj)
     _weight_rigid_part(feat["eye_r"], "eye.R", arm_obj)
@@ -980,14 +1188,17 @@ def skin_all_character_parts(arm_obj, body_obj, feat, hair_obj, ward,
         _skin_facial_hair_meshes(facial_hair["meshes"], body_obj, arm_obj)
     # Region-isolated exact barycentric body skin weights so Base_Boxers stretches with zero clipping across all animations!
     _transfer_weights_from_body(ward["boxers"], body_obj, arm_obj, region="lower_body")
-    # 5 Detailed Toggleable Shirts
+    # 5 Detailed Toggleable Shirts & 5 Detailed Toggleable Pants
     if shirts is not None:
         _skin_shirt_meshes(shirts["meshes"], body_obj, arm_obj)
+    if pants is not None:
+        _skin_pants_meshes(pants["meshes"], body_obj, arm_obj)
     n_parts = (
         10
         + (1 if hair_wisps_obj is not None else 0)
         + (len(facial_hair["meshes"]) if facial_hair is not None else 0)
         + (len(shirts["meshes"]) if shirts is not None else 0)
+        + (len(pants["meshes"]) if pants is not None else 0)
     )
     print(f"[rig] Skinned all {n_parts} masculine character meshes (strict <= 4 bones/vert normalized)!")
 

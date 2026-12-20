@@ -200,8 +200,8 @@ def _set_hair_visibility(hair_obj, hair_wisps_obj, visible):
 
 def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
                                ref_glb_path=None, samples=32,
-                               hair_wisps_obj=None, eye_mats=None, facial_hair=None, shirts=None):
-    """Render all 13 studio showcase & verification sheets into out_dir."""
+                               hair_wisps_obj=None, eye_mats=None, facial_hair=None, shirts=None, pants=None):
+    """Render all 15 studio showcase & verification sheets into out_dir."""
     os.makedirs(out_dir, exist_ok=True)
     cam, _ = setup_studio_scene(samples=samples, exposure=0.02)
     reset_pose(arm_obj)
@@ -209,6 +209,9 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     if shirts is not None:
         from .shirts_mesh import set_active_shirt
         set_active_shirt(shirts, None)
+    if pants is not None:
+        from .pants_mesh import set_active_pants
+        set_active_pants(pants, None)
 
     full_views = [
         ("Front", (0.00, -4.65, 0.92), (0.00, 0.00, 0.92)),
@@ -514,6 +517,10 @@ def render_all_showcase_sheets(arm_obj, body_obj, feat, hair_obj, ward, out_dir,
     # 12 & 13. 5 Detailed Toggleable Shirts Showcase & Extreme Animation Stress Matrix!
     if shirts is not None:
         render_shirt_showcase_sheets(arm_obj, shirts, ward, out_dir, samples=min(samples, 14))
+
+    # 14 & 15. 5 Detailed Toggleable Pants Showcase & Extreme Lower-Body Animation Stress Matrix!
+    if pants is not None:
+        render_pants_showcase_sheets(arm_obj, pants, ward, out_dir, samples=min(samples, 14))
     scene.cycles.samples = prev_samples
 
 
@@ -703,3 +710,101 @@ def render_shirt_showcase_sheets(arm_obj, shirts, ward, out_dir, samples=14):
     scene.frame_set(1)
     reset_pose(arm_obj)
     scene.cycles.samples = prev_samples
+
+
+def render_pants_showcase_sheets(arm_obj, pants, ward, out_dir, samples=14):
+    """Render sheets 14 (5 detailed masculine pants front 3/4, back 3/4 & detail closeup) and 15 (5x5 animation stress matrix)."""
+    from .pants_mesh import PANTS_SPECS, set_active_pants
+    if pants is None:
+        return
+    os.makedirs(out_dir, exist_ok=True)
+    scene = bpy.context.scene
+    cam = scene.camera
+    if cam is None:
+        cam, _ = setup_studio_scene(samples=samples, exposure=0.02)
+    prev_samples = scene.cycles.samples
+    scene.cycles.samples = samples
+    scene.render.fps = 30
+    scene.render.fps_base = 1.0
+
+    # Hide Base_Boxers while displaying outer pants so waistbands & legs render cleanly!
+    boxers = ward.get("boxers") if ward else None
+    prev_box = (boxers.hide_viewport, boxers.hide_render) if boxers else None
+    if boxers is not None:
+        boxers.hide_viewport = True
+        boxers.hide_render = True
+
+    # --- Sheet 14: 3x5 Detailed Pants Showcase (Idle Front 3/4, Idle Back 3/4, Waist/Pockets/Hardware Close-Up) ---
+    scene.render.resolution_x, scene.render.resolution_y = (340, 440)
+    showcase_rows = [
+        ("5 DETAILED PANTS - FRONT 3/4 (NATURAL IDLE POSE)",
+         "idle", 24, (0.88, -2.72, 0.66), (0.00, 0.00, 0.59), 58.0),
+        ("5 DETAILED PANTS - BACK 3/4 (REAR POCKETS, SEAT, CALF & CUFF FIT)",
+         "idle", 24, (-0.94, +2.68, 0.66), (0.00, 0.00, 0.59), 58.0),
+        ("5 DETAILED PANTS - WAIST, POCKETS & HARDWARE CLOSE-UP (LOOPS, BUTTONS, CARGO, DRAWSTRINGS)",
+         "idle", 24, (0.62, -1.52, 0.92), (0.00, -0.02, 0.84), 70.0),
+    ]
+    grid_14 = []
+    for r_i, (r_title, aname, fr, cpos, ctgt, lens) in enumerate(showcase_rows):
+        act = bpy.data.actions.get(aname)
+        if act is not None:
+            arm_obj.animation_data_create()
+            arm_obj.animation_data.action = act
+            scene.frame_set(fr)
+            bpy.context.view_layer.update()
+        _aim_camera(cam, cpos, ctgt, lens=lens)
+        cells = []
+        for c_i, (pname, lbl) in enumerate(PANTS_SPECS):
+            set_active_pants(pants, pname)
+            p = os.path.join(out_dir, f"_tmp_pt14_{r_i}_{c_i}.png")
+            scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            cells.append((p, lbl))
+        grid_14.append((r_title, cells))
+    _stitch_grid(grid_14, os.path.join(out_dir, "14_pants_showcase.png"))
+
+    # --- Sheet 15: 5x5 Extreme Lower-Body Animation Stress-Test Matrix (All 5 Pants x 5 Extreme Animations) ---
+    scene.cycles.samples = min(samples, 10)
+    scene.render.resolution_x, scene.render.resolution_y = (300, 380)
+    stress_rows = [
+        ("SPRINT (DEEP STRIDE, HIP FLEXION & REAR LEG EXTENSION)",
+         "sprint", 5, (2.20, -1.92, 0.92), (0.00, 0.00, 0.76), 54.0),
+        ("CROUCH_IDLE (DEEP 120 DEG KNEE & HIP FLEXION SQUAT)",
+         "crouch_idle", 13, (1.45, -2.08, 0.76), (0.00, 0.00, 0.60), 56.0),
+        ("CASINO SIT (SEATED 90 DEG HIP, SEAT & KNEE FLEXION)",
+         "sit", 35, (1.35, -2.20, 0.88), (0.00, -0.04, 0.68), 56.0),
+        ("EMOTE_BALLET (HIGH PASSE LEG LIFT & ABDUCTION - GROIN & INNER-THIGH STRESS)",
+         "emote_ballet", 45, (1.75, -2.28, 0.96), (0.00, 0.00, 0.78), 54.0),
+        ("EMOTE_PET (DEEP ASYMMETRIC CROUCH-SQUAT - MAX KNEE & ANKLE STRESS)",
+         "emote_pet", 32, (1.40, -2.14, 0.75), (0.00, -0.04, 0.58), 56.0),
+    ]
+    grid_15 = []
+    for r_i, (r_title, aname, fr, cpos, ctgt, lens) in enumerate(stress_rows):
+        act = bpy.data.actions.get(aname)
+        if act is None:
+            continue
+        arm_obj.animation_data_create()
+        arm_obj.animation_data.action = act
+        scene.frame_set(fr)
+        bpy.context.view_layer.update()
+        _aim_camera(cam, cpos, ctgt, lens=lens)
+        cells = []
+        for c_i, (pname, lbl) in enumerate(PANTS_SPECS):
+            set_active_pants(pants, pname)
+            p = os.path.join(out_dir, f"_tmp_pt15_{r_i}_{c_i}.png")
+            scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            cells.append((p, lbl))
+        grid_15.append((r_title, cells))
+    _stitch_grid(grid_15, os.path.join(out_dir, "15_pants_animations.png"))
+
+    # Restore clean default state (all pants hidden, Base_Boxers restored, rest T-pose)
+    set_active_pants(pants, None)
+    if boxers is not None and prev_box is not None:
+        boxers.hide_viewport, boxers.hide_render = prev_box
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
+    scene.frame_set(1)
+    reset_pose(arm_obj)
+    scene.cycles.samples = prev_samples
+

@@ -33,8 +33,10 @@ from feminine_model_v2.lib.wardrobe_base import (
     build_base_wardrobe,
     conform_base_wardrobe_zero_clipping,
     conform_shirts_zero_clipping,
+    conform_pants_zero_clipping,
 )
 from feminine_model_v2.lib.shirts_mesh import build_all_shirts, set_active_shirt
+from feminine_model_v2.lib.pants_mesh import build_all_pants, set_active_pants
 from feminine_model_v2.lib.uv_and_sculpt import setup_all_pbr_materials
 from feminine_model_v2.lib.face_variants import build_all_facial_variants, reset_facial_variants
 from feminine_model_v2.lib.rigging import (
@@ -48,6 +50,7 @@ from feminine_model_v2.lib.render_preview import (
     setup_studio_scene,
     render_all_showcase_sheets,
     render_shirt_showcase_sheets,
+    render_pants_showcase_sheets,
 )
 
 
@@ -57,6 +60,7 @@ def _parse_args():
     p.add_argument("--samples", type=int, default=24, help="Cycles render samples for showcase sheets (default: 24)")
     p.add_argument("--skip-renders", action="store_true", help="Skip rendering showcase sheets")
     p.add_argument("--shirts-only-renders", action="store_true", help="Render only sheets 12 & 13 (5 shirts showcase & animations)")
+    p.add_argument("--pants-only-renders", action="store_true", help="Render only sheets 14 & 15 (5 pants showcase & animations)")
     return p.parse_args(argv)
 
 
@@ -80,6 +84,7 @@ def _audit_topology_and_weights(mesh_objs):
     base_tris = 0
     fh_tris_list = []
     shirt_tris_list = []
+    pants_tris_list = []
     max_inf_global = 0
     for obj in mesh_objs:
         st = mesh_stats(obj)
@@ -89,22 +94,29 @@ def _audit_topology_and_weights(mesh_objs):
             fh_tris_list.append(st["tris"])
         elif obj.name.startswith("Cloth_Shirt_"):
             shirt_tris_list.append(st["tris"])
+        elif obj.name.startswith("Cloth_Pants_"):
+            pants_tris_list.append(st["tris"])
         else:
             base_tris += st["tris"]
         max_inf = max((len(v.groups) for v in obj.data.vertices), default=0)
         max_inf_global = max(max_inf_global, max_inf)
         n_sk = (len(obj.data.shape_keys.key_blocks) - 1) if obj.data.shape_keys else 0
         print(
-            f"  {obj.name:26s} | {st['tris']:5d} tris | {st['verts']:4d} verts | "
+            f"  {obj.name:30s} | {st['tris']:5d} tris | {st['verts']:4d} verts | "
             f"tri={st['tri_faces']} ngon={st['ngons']} nm={st['non_manifold']} bnd={st['boundary_edges']} | "
             f"max_inf={max_inf} | morphs={n_sk}"
         )
-    max_active_tris = base_tris + (max(fh_tris_list) if fh_tris_list else 0) + (max(shirt_tris_list) if shirt_tris_list else 0)
+    max_active_tris = (
+        base_tris
+        + (max(fh_tris_list) if fh_tris_list else 0)
+        + (max(shirt_tris_list) if shirt_tris_list else 0)
+        + (max(pants_tris_list) if pants_tris_list else 0)
+    )
     core_plus_fh = base_tris + sum(fh_tris_list)
     print("-" * 78)
-    print(f"  {'CORE + FACIAL HAIR':26s} | {core_plus_fh:5d} tris (Base={base_tris}, 5 FacialHair={sum(fh_tris_list)})")
-    print(f"  {'MAX ACTIVE OUTFIT':26s} | {max_active_tris:5d} tris (Budget: < 25,000 -> {'PASS' if max_active_tris < 25000 else 'FAIL'})")
-    print(f"  {'GRAND TOTAL (ALL MESHES)':26s} | {grand_tris:5d} tris | {grand_verts:5d} verts | max_bones/vert={max_inf_global}")
+    print(f"  {'CORE + FACIAL HAIR':30s} | {core_plus_fh:5d} tris (Base={base_tris}, 5 FacialHair={sum(fh_tris_list)})")
+    print(f"  {'MAX ACTIVE OUTFIT':30s} | {max_active_tris:5d} tris (Base+MaxFH+MaxShirt+MaxPants < 25,000 -> {'PASS' if max_active_tris < 25000 else 'FAIL'})")
+    print(f"  {'GRAND TOTAL (ALL MESHES)':30s} | {grand_tris:5d} tris | {grand_verts:5d} verts | max_bones/vert={max_inf_global}")
     print("=" * 78 + "\n", flush=True)
     assert core_plus_fh < 25000, f"Core + FacialHair budget exceeded: {core_plus_fh} >= 25000!"
     assert max_active_tris < 25000, f"Max active outfit triangle budget exceeded: {max_active_tris} >= 25000!"
@@ -113,7 +125,7 @@ def _audit_topology_and_weights(mesh_objs):
 
 
 def export_glb(char_objs, arm_obj, glb_path):
-    """Export character + armature + 40 facial variants + 5 detailed shirts + all 25 multiplayer lobby animations as .glb."""
+    """Export character + armature + 40 facial variants + 5 shirts + 5 pants + all 25 lobby animations as .glb."""
     bpy.context.scene.render.fps = 30
     bpy.context.scene.render.fps_base = 1.0
     if arm_obj.animation_data:
@@ -186,6 +198,7 @@ def main():
     hair_wisps_obj = build_hair_wisps(body_obj, "Hair_Wisps")
     facial_hair = build_all_facial_hair(body_obj)
     shirts = build_all_shirts(body_obj)
+    pants = build_all_pants(body_obj)
 
     all_meshes = [
         body_obj,
@@ -195,12 +208,13 @@ def main():
         *facial_hair["meshes"],
         ward["bralette"], ward["briefs"],
         *shirts["meshes"],
+        *pants["meshes"],
     ]
 
-    # 3. Clean UV Unwrap, High-Poly Sculpt (~145k tris), Cycles Normal/AO Bake & PBR Materials (+ 6 KHR Eye Colors + 5 Shirts!)
+    # 3. Clean UV Unwrap, High-Poly Sculpt (~145k tris), Cycles Normal/AO Bake & PBR Materials (+ 6 KHR Eye Colors + 5 Shirts + 5 Pants!)
     pbr_info = setup_all_pbr_materials(
         body_obj, feat, hair_obj, ward, tex_dir,
-        hair_wisps_obj=hair_wisps_obj, facial_hair=facial_hair, shirts=shirts,
+        hair_wisps_obj=hair_wisps_obj, facial_hair=facial_hair, shirts=shirts, pants=pants,
     )
 
     # 4. Build All 40 In-Game Toggleable Facial Variations (Shape Keys + KHR Eye Colors + 5 Facial Hair Styles!)
@@ -210,14 +224,15 @@ def main():
     arm_obj = build_armature("Armature")
     skin_all_character_parts(
         arm_obj, body_obj, feat, hair_obj, ward,
-        hair_wisps_obj=hair_wisps_obj, facial_hair=facial_hair, shirts=shirts,
+        hair_wisps_obj=hair_wisps_obj, facial_hair=facial_hair, shirts=shirts, pants=pants,
     )
     create_pose_actions(arm_obj)
     build_all_lobby_animations(arm_obj, body_obj, gender="feminine")
     conform_base_wardrobe_zero_clipping(ward, body_obj, arm_obj)
     conform_shirts_zero_clipping(shirts, body_obj, arm_obj)
+    conform_pants_zero_clipping(pants, body_obj, arm_obj)
 
-    # 6. Organize clean Outliner Collections (Facial_Hair, Wardrobe_Base & Wardrobe_Shirts toggleable!)
+    # 6. Organize clean Outliner Collections (Facial_Hair, Wardrobe_Base, Wardrobe_Shirts & Wardrobe_Pants toggleable!)
     _move_to_collection(arm_obj, "Rig")
     _move_to_collection(body_obj, "Character_Body")
     for k in ("eye_l", "eye_r", "lashes", "brows", "teeth_upper", "teeth_lower", "tongue"):
@@ -230,15 +245,18 @@ def main():
     _move_to_collection(ward["briefs"], "Wardrobe_Base")
     for sh_obj in shirts["meshes"]:
         _move_to_collection(sh_obj, "Wardrobe_Shirts")
+    for pt_obj in pants["meshes"]:
+        _move_to_collection(pt_obj, "Wardrobe_Pants")
 
     # 7. Strict Topology & GPU Weight Audit
     _audit_topology_and_weights(all_meshes)
 
-    # 8. Setup Studio Lighting/Camera for the .blend viewport & Pack all PBR textures (Facial_Hair & Wardrobe_Shirts hidden by default)
+    # 8. Setup Studio Lighting/Camera for the .blend viewport & Pack all PBR textures (Facial_Hair, Shirts & Pants hidden by default)
     bpy.context.scene.render.fps = 30
     bpy.context.scene.render.fps_base = 1.0
     reset_facial_variants(body_obj, feat, eye_mats=pbr_info["eye_mats"], facial_hair=facial_hair)
     set_active_shirt(shirts, None)
+    set_active_pants(pants, None)
     setup_studio_scene(samples=args.samples, exposure=0.02)
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
@@ -252,6 +270,8 @@ def main():
     if not args.skip_renders:
         if args.shirts_only_renders:
             render_shirt_showcase_sheets(arm_obj, shirts, ward, render_dir, samples=min(args.samples, 14))
+        elif args.pants_only_renders:
+            render_pants_showcase_sheets(arm_obj, pants, ward, render_dir, samples=min(args.samples, 14))
         else:
             render_all_showcase_sheets(
                 arm_obj, body_obj, feat, hair_obj, ward,
@@ -262,6 +282,7 @@ def main():
                 eye_mats=pbr_info["eye_mats"],
                 facial_hair=facial_hair,
                 shirts=shirts,
+                pants=pants,
             )
 
     print(f"\n[DONE] Built feminine_model_v2 completely from scratch in {time.time() - t0:.1f}s!", flush=True)
