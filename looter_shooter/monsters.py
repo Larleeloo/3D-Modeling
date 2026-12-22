@@ -187,7 +187,7 @@ def materials():
     return {"linen": s("wrappings", "linen", uv=True, vary=0.34, wear=0.55, grime=0.80, tint=(2.15, 2.18, 2.12), scale=2.6, bump=1.0, fray=0.9, crease=1.0),
             "hide": s("dried skin", "hide", vary=0.0, wear=0.0, grime=0.85, tint=(1.45, 1.42, 1.32), scale=3.2, rough=0.72, bump=1.0),
             "teeth": s("teeth", "bone", vary=0.10, wear=0, grime=0.8, scale=3.0, tint=(0.95, 0.82, 0.58), rough=0.7),
-            "nail": kit.plain("nail", (0.10, 0.075, 0.045), 0.35), "eye": kit.glow("dead eye", (0.45, 1.0, 0.62), 15.0)}
+            "nail": kit.plain("nail", (0.10, 0.075, 0.045), 0.35), "eye": kit.glow("dead eye", (0.30, 1.0, 0.54), 10.0)}
 
 
 class Mummy:
@@ -206,7 +206,7 @@ class Mummy:
         self.head_at = np.array([0, 0.004, 1.668])
         H, HF = carve(dead_head, (-9.2, -11.5, -14.5), (9.2, 12, 11.5), 0.24, 8200)
         self.HV, self.HF = H * 0.01 + self.head_at, HF
-        H, self.TF = carve(lambda P: graves.teeth_shape(P, True, GAPE), (-4, -9.5, -13), (4, -2, -4), 0.12, 1700)
+        H, self.TF = carve(lambda P: graves.teeth_shape(P, False), (-4, -9.5, -9), (4, -2, -4), 0.12, 1200)        # the lower ones are behind the wrappings
         self.TV = H * 0.01 + self.head_at
         head = BVHTree.FromPolygons(self.HV.tolist(), HF)
         p, r = self.p, self.p.rng
@@ -327,7 +327,11 @@ class Mummy:
             m = wraps.modifiers.new(n, "SOLIDIFY")
             m.thickness, m.offset = 0.0012, -1
         # skin: the body without its head, then the head and its eyes
-        headless = np.array([W[k, [b.at[MIX + "Head"], b.at[MIX + "HeadTop_End"], b.at["jaw"]]].sum() for k in range(len(V))]) < 0.5
+        kin = {b.at[MIX + "Head"]}                                                                 # the head's bone and all it carries, eyelids too
+        for i, up in enumerate(b.parent):
+            if up in kin:
+                kin.add(i)
+        headless = W[:, sorted(kin)].sum(1) < 0.5
         skin = b.make("Body", name + " skin", keep=lambda V_: headless, subdivide=1, mat=mats["hide"])
         h = Piece(1)
         R, t = world[b.at[MIX + "Head"]]
@@ -335,7 +339,7 @@ class Mummy:
         h.add(self.TV @ R.T + t, self.TF, 2, seed=0.6)
         eyes = []
         for s in (-1, 1):
-            e = self.head_at + np.array([s * 0.0305, -0.0640, -0.0010])
+            e = self.head_at + np.array([s * 0.0305, -0.0672, -0.0010])
             EV, EF = kit.lathe([(0.0001, -0.0082), (0.0041, -0.0071), (0.0071, -0.0041), (0.0082, 0), (0.0071, 0.0041), (0.0041, 0.0071), (0.0001, 0.0082)], 16)
             h.add((EV + e) @ R.T + t, EF, 1)
             eyes.append(R @ (e + [0, -0.022, 0]) + t)
