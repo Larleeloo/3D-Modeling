@@ -12,3 +12,7 @@ __pycache__/
 *.iml
 .venv/
 venv/
+
+# The looter-shooter: textures made by surfaces.py, and what the picture scripts leave behind; too big to keep here
+looter_shooter/textures/
+looter_shooter/work/
