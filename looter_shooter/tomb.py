@@ -202,6 +202,7 @@ def crypt(m, out="/tmp", seed=11, eye=(-0.55, -1.85)):
         i += 1
     for at, c, watts in lamps:
         kit.lamp(at, c, watts, 0.05 if watts < 50 else 0.13)
+    kit.remember("flames", [([float(v) for v in c], float(h), kind) for kind, some in (("candle", flames), ("fire", fires)) for c, h in some])
     return lamps
 
 

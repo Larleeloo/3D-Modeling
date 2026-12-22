@@ -1,9 +1,11 @@
 # The looter-shooter
 
 A looter-shooter for cabinet 3 of [Larson's Arcade](https://github.com/Larleeloo/Larsons-Multiplayer-Game),
-in haunted graveyards and tombs. This folder is its first phase: four target
-pictures, the style guide and size limits every later model follows, and the
-scripts that build it all. Nothing here is in the game yet.
+in haunted graveyards and tombs. Here are four target pictures, the style guide
+and size limits every later model follows, the scripts that build it all, and
+the one that turns rooms and monsters into the game's own files. The tomb and
+the graveyard are in the arcade since version 0.17.0, as test rooms to walk
+round; the game itself is still being made.
 
 | | |
 |---|---|
@@ -13,10 +15,15 @@ scripts that build it all. Nothing here is in the game yet.
 | **A monster up close** | **A gun in hand**, with everything the screen shows ([without it](pictures/gun_in_hand.jpg)) |
 
 The pictures are Blender renders, not the game. They are held to what the
-arcade's own engine can draw once its graphics are rebuilt in phase 2: soft
-light that bounces twice (worked out once for each room), a few lamps with
-shadows, fog that takes the light of the lamps, bloom, and the exposure and
-colour curve the arcade already uses.
+arcade's own engine can draw: soft light that bounces twice (worked out once
+for each room), lamps with shadows, fog that takes the light of the lamps,
+bloom, and the exposure and colour curve the arcade already uses. This is the
+game itself at High, from the same two places (mummies stand in for the
+zombies there until those are ready):
+
+| | |
+|---|---|
+| ![The tomb in the game: nearly the same picture, the flames more orange](pictures/tomb_in_game.jpg) | ![The graveyard in the game: nearly the same picture, with mummies on the path](pictures/graveyard_in_game.jpg) |
 
 ## Style guide
 
@@ -66,9 +73,10 @@ its pieces against them.
 | Another player | 25,000 | 19,858 |
 | Building far away | 1,000 | 692 |
 
-* The mummy is a detailed original. The game gets a copy of it at 25,000, with
-  the fine detail kept in its texture, and later monsters are made the same
-  way. Guns on the ground get simpler copies too.
+* The mummy is a detailed original. The game will get a copy of it at 25,000,
+  with the fine detail kept in its texture, and later monsters are made the
+  same way. In the test rooms it still stands at 73,000, which the game thins
+  out with distance. Guns on the ground get simpler copies too.
 * **On screen at once:** about 500,000 triangles indoors and 1,200,000
   outdoors. The graveyard picture has 1.63 million, so in the game its grass
   thins out with distance.
@@ -77,7 +85,8 @@ its pieces against them.
   pixels wide.
 
 These are estimates for 60 frames a second on a graphics card like the GTX
-1060. Phase 2 measures them in the game and corrects them.
+1060. The speed test beside the arcade's test rooms (Settings, Display)
+measures them; they stand until it has run on such a card.
 
 ## Running it
 
@@ -101,6 +110,18 @@ skips; the finished pictures are copied to `pictures/` by hand.
 `graveyard.py work/graveyard.jpg finish` redoes only the fog and the exposure.
 `screen.py` needs the Inter font.
 
+For the game (its `assets/shooter/`):
+
+```
+../blender/bin/python to_game.py tomb work/game           # tomb.shapes, tomb.json and the pictures on its cards, for rooms/
+../blender/bin/python to_game.py graveyard work/game
+../blender/bin/python to_game.py mummy work/things        # and shotgun, ghost, for things/
+../blender/bin/python to_game.py surfaces work/surfaces   # each texture as colour, bumps and roughness
+```
+
+and then `./gradlew roomLight` in the game's repository, which works out how
+light spreads through each room and keeps it beside the room.
+
 ## The files
 
 | File | What it makes |
@@ -113,6 +134,7 @@ skips; the finished pictures are copied to `pictures/` by hand.
 | `monsters.py` | the mummy, the zombies and the ghost |
 | `screen.py` | the screen layout: health, shield, ammo, guns, items, the party, what a found gun is like |
 | `tomb.py`, `graveyard.py`, `monster.py`, `gun_in_hand.py` | the four pictures |
+| `to_game.py` | the rooms, the things that stand in them and the textures as the game reads them: shapes packed small, and beside them the lamps, flames, fog and sky, what each surface is made of, where one can walk |
 
 The rules and the numbers behind them (guns, monsters, loot, rooms) are tuned in
 a simulation in the game's repository:
