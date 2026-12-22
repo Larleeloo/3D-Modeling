@@ -1,27 +1,145 @@
 # 3D-Modeling
 
-Blender characters for a video game.
+Blender models, nearly all of them made by scripts, for two games:
+
+* **[Larson's Arcade](https://github.com/Larleeloo/Larsons-Multiplayer-Game)**, the
+  multiplayer game. It is fully 3D and loads these models as they are (`.glb`).
+* **[Larson's Game](https://github.com/Larleeloo/Larsons-Game)**, the earlier
+  game. It draws pixel art, rendered from these models from 24 views.
+
+### For Larson's Arcade
 
 | Folder | What it is |
 |---|---|
-| [`generic_feminine_model/`](generic_feminine_model/) | **The game character base.** A rigged feminine model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. Variations of the character are built from this. It also carries the **game's 121 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the dash and the combat roll ([step 20](#the-dash-and-the-combat-roll-step-20)), the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump, the magic crystal staff's ([step 18](#the-crystal-staff-step-18)) and a wand's, a mace's and a dagger's ([step 19](#the-wand-the-mace-and-the-dagger-step-19)) - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the seven weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
-| [`generic_masculine_model/`](generic_masculine_model/) | **The masculine body**, 1.80 m: his Mixamo character (`Walking (1).fbx`) with the feminine model's finished body fitted to his shape, so everything made for her - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the weapons - is on him too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The masculine model](#the-masculine-model-generic_masculine_model). |
+| [`feminine_model_v2/`](feminine_model_v2/) and [`masculine_model_v2/`](masculine_model_v2/) | **The character base.** Larson's own two bodies, about 1.70 m and 1.80 m, each with forty face variations, five shirts, five pairs of pants, five pairs of shoes and 25 animations. New characters, clothes and moves start from these - see [The v2 characters](#the-v2-characters-feminine_model_v2-masculine_model_v2). |
+| [`multiplayer_lobby/`](multiplayer_lobby/) | **The multiplayer lobby** for [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game) (Larson's Arcade): the two characters, feminine and masculine, made from Larson's v2 models (`feminine_model_v2/`, `masculine_model_v2/`) with their faces' shapes, facial hair and animations, and the earlier characters' wardrobe of optional cosmetics (hair, hats, glasses, jewellery, tops, undershirts, bottoms, underwear, socks, shoes) carried over onto them; and a large retro arcade room, decorated, with one arcade cabinet model to texture later - all made by scripts, exported as .glb for the game and saved as .blend - see [The multiplayer lobby](#the-multiplayer-lobby-multiplayer_lobby). |
+
+### For Larson's Game
+
+| Folder | What it is |
+|---|---|
+| [`generic_feminine_model/`](generic_feminine_model/) | **The original feminine body**, the base of every character sprite in Larson's Game: a rigged model (Tripo mesh on a Mixamo rig) with a jump animation, a cloth-simulated shirt and pants, eleven swappable hair styles in fourteen colours, a rigged face (expressions, a smile and a talking animation) and swappable facial features - eyes (with an iris in every hair colour), mouths, noses, ears, eyebrows and makeup. It also carries the **game's 121 sprite states** (idle, walk, run, sprint, jump and attack; crouching, pick-ups, four emotes, the dash and the combat roll ([step 20](#the-dash-and-the-combat-roll-step-20)), the sword's spin, parry and shield moves, the sword held alone with no shield, and a battle axe's, a longbow's and a crossbow's own stances, each with its jump, the magic crystal staff's ([step 18](#the-crystal-staff-step-18)) and a wand's, a mace's and a dagger's ([step 19](#the-wand-the-mace-and-the-dagger-step-19)) - every state with a weapon in hand in a second, more natural version, the first kept to compare: [step 17](#the-weapon-moves-second-version-step-17)), **a wardrobe of 52 items for 24 sprite slots and the seven weapons** and the scripts that render them all as layered sprite sheets - and as recolourable, left- or right-handed pixel art - for [Larson's Game](https://github.com/Larleeloo/Larsons-Game) - see [Game sprites](#game-sprites-larsons-game). |
+| [`generic_masculine_model/`](generic_masculine_model/) | **The original masculine body**, 1.80 m: a Mixamo character (`Walking (1).fbx`) with the original feminine model's finished body fitted to its shape, so everything made for that one - all 52 wardrobe items (the dresses, bralette and makeup included), the eleven hair styles, the face's parts and rig, the weapons - is on this one too, in the same 56 states and five conversation clips, drawn as pixel art into Larson's Game's `assets/sprites_masculine/` - see [The original masculine model](#the-original-masculine-model-generic_masculine_model). |
 | [`items/ornate_treasure_chest/`](items/ornate_treasure_chest/) | **An ornate treasure chest** for Larson's Game, modelled in Blender by a script and drawn as 128-pixel pixel art from the game's 24 views - shut, opening, open and lit from inside, closing - with magical smoke swirling round it as layers of its own - see [The treasure chest](#the-treasure-chest-itemsornate_treasure_chest). |
 | [`scenery/`](scenery/) | **Trees, grass and rocks** for Larson's Game: four animated trees (an oak, a pine, a birch, an autumn tree), three grass tufts blowing in the breeze and six rocks, each modelled in Blender by a script and drawn as pixel art in the game's 128 colours, the trees and grass stood up in the game as a cross of two cards like Minecraft's flowers - and the 512 x 512 ground tiles (grass, dirt, forest floor, gravel, flower meadow) - see [Trees, grass and rocks](#trees-grass-and-rocks-scenery). |
 | [`creatures/`](creatures/) | **Critters and animals** for Larson's Game: the frog, cricket and dragonfly, and sixteen animals (horse, cow, bear, sheep, pig, dog, fox, cat, rabbit, squirrel, duck, goose, swan, butterfly, bee, iguana), modelled in code and drawn as 24-view pixel art - see [Little creatures](#little-creatures-creatures) and [Animals](#animals-creaturesanimalspy) - and the **enemies that are creatures of their own**: the wild boar, the buffalo, the Vérnees (a flying serpent) and ten Bortzal, see [Enemy creatures](#enemy-creatures-creaturesenemiespy). |
 | [`buildings/`](buildings/) | **Buildings** for Larson's Game: a cottage, a town house, a log cabin, a windmill and a watermill, the castle's pieces (keep, wall, gatehouse, round and square towers, turret, spire), and [the city's fifty-three](#the-city-buildingscitypy) (terraces, a bank, a cathedral, a station, bridges, gas lamps), built in code from a kit and rendered from the 24 views as part, shade, texture place and depth, so the game colours and patterns every part; and twelve pieces of furniture for their insides - see [Buildings](#buildings-buildings). |
 | [`items/item_spin_sprites.py`](items/item_spin_sprites.py) | **The weapons as turning 128-pixel items** for Larson's Game - the sword, battle axe, longbow, crossbow, crystal staff, wand, mace and dagger drawn as pixel art turning once round in 32 frames from the game's three heights, for an item lying in the world and its icon in the inventory, with which part of each is which so the game can recolour a weapon's tier - see [The turning items](#the-turning-items-itemsitem_spin_spritespy). |
-| [`multiplayer_lobby/`](multiplayer_lobby/) | **The multiplayer lobby** for [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game) (Larson's Arcade): the two characters, feminine and masculine, made from Larson's v2 models (`feminine_model_v2/`, `masculine_model_v2/`) with their faces' shapes, facial hair and animations, and the earlier characters' wardrobe of optional cosmetics (hair, hats, glasses, jewellery, tops, undershirts, bottoms, underwear, socks, shoes) carried over onto them; and a large retro arcade room, decorated, with one arcade cabinet model to texture later - all made by scripts, exported as .glb for the game and saved as .blend - see [The multiplayer lobby](#the-multiplayer-lobby-multiplayer_lobby). |
 
 The earlier, fully procedural Tiefling Rogue character that the long hair came
 from has been removed from the repository; it is still in the git history (last in
 commit `b4fa1da`, folder `tiefling_rogue/`).
 
-The `.blend` files are stored with [Git LFS](https://git-lfs.com/). Install it
-(`git lfs install`) before cloning, or run `git lfs pull` in an existing clone,
-to get the real files instead of small pointer files.
+### What still needs the two original bodies
 
-## The feminine model (`generic_feminine_model/`)
+The v2 bodies have taken over in Larson's Arcade, but `generic_feminine_model/`
+and `generic_masculine_model/` are still read by:
+
+* **Larson's Game's characters**: every sprite of theirs is drawn from the two
+  `.blend` files and their `cloth_cache/` folders, by the scripts beside them;
+* **the other models of Larson's Game** (`items/`, `scenery/`, `creatures/` and
+  `buildings/`), which take the shared 128 colours from
+  `generic_feminine_model/pixel_palette.json`. The turning items also use the
+  scripts there (`feminine_model_pixel_art.py`, `feminine_model_one_handed.py`
+  and `shield_shapes.py`);
+* **`multiplayer_lobby/lobby_characters.py`** and `lobby_animations.py`, which
+  make the earlier lobby characters in `export/v1/`. `lobby_characters_v2.py`
+  carries parts of their wardrobe (hair, hats, glasses and so on) over onto the
+  v2 bodies, and needs only the finished files in `export/v1/` for that.
+
+If they are ever removed, keep the scripts and `pixel_palette.json`: the
+`.blend` files and the baked cloth are what takes the space. Without those two,
+Larson's Game's character sprites and the earlier lobby wardrobe cannot be made
+again.
+
+### Large files (Git LFS)
+
+The `.blend` files and the baked cloth (`.pc2`) are stored with
+[Git LFS](https://git-lfs.com/): install it (`git lfs install`) before cloning,
+or run `git lfs pull` in an existing clone, to get the real files instead of
+small pointer files. The two v2 `.blend` files are the exception, ordinary
+files in git, and so is everything a game loads (`.glb`) or a page shows
+(`.png`, `.jpg`). To clone without the LFS files, which are about 4.9 GB and
+which the games do not need:
+
+```bash
+GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/Larleeloo/3D-Modeling.git
+git lfs pull --include="multiplayer_lobby/export/arcade_room.blend"   # later, one file at a time
+```
+
+**The LFS space is used up** (December 2026): GitHub still serves these files
+but answers new ones with *"This repository exceeded its LFS budget"*, which
+makes the whole push fail. A free account has 10 GB and every version ever
+pushed counts, at least 15.7 GB so far, so deleting a file in a commit frees
+nothing. Until the budget is raised in
+[GitHub's billing settings](https://github.com/settings/billing/budgets), leave
+new and changed `.blend` files out of commits. The scripts make them again, and
+those that export for the arcade write the `.glb` the game needs beside them.
+
+## The v2 characters (`feminine_model_v2/`, `masculine_model_v2/`)
+
+Larson's own two characters, made from scratch by scripts and matched to each
+other, are the base for every character in Larson's Arcade since December 2026.
+Each folder holds the working file (`.blend`), the game-ready export (`.glb`),
+the textures, the scripts and a sheet of pictures for every part, and each has
+a README of its own with all the detail:
+[the feminine one](feminine_model_v2/README.md) and
+[the masculine one](masculine_model_v2/README.md).
+
+| | Feminine | Masculine |
+|---|---|---|
+| Height | about 1.70 m | about 1.80 m |
+| Body | 9,050 triangles | 8,938 triangles |
+| The heaviest outfit, hair and long beard included | 24,862 triangles | 23,366 triangles |
+| Everything in the file | 32 meshes, 59,190 triangles | 31 meshes, 56,742 triangles |
+| Rig | 101 bones | 95 bones |
+
+![The feminine v2 body from four sides](feminine_model_v2/renders/01_turnaround_clothed.png)
+
+![The masculine v2 body from four sides](masculine_model_v2/renders/01_turnaround_clothed.png)
+
+Both have:
+
+* **a Mixamo-compatible rig** (`mixamorig:*`) with all five fingers, and a face
+  rig on top: the jaw, tongue, eyes, lids, brows, lips, cheeks and nostrils. No
+  point follows more than four bones;
+* **forty face variations**, five each for the eyes' shape and colour, the
+  mouth, brows, nose, jaw, ears and facial hair;
+* **five shirts** (`Cloth_Shirt_01_CrewTee`, `02_ButtonDown`, `03_Hoodie`,
+  `04_Flannel`, `05_Henley`), **five pairs of pants**
+  (`Cloth_Pants_01_ClassicJeans`, `02_TailoredChinos`, `03_CargoPants`,
+  `04_AthleticJoggers`, `05_CorduroyPants`) and **five pairs of shoes**
+  (`Cloth_Shoes_01_AthleticSneakers`, `02_LeatherLoafers`, `03_LaceUpBoots`,
+  `04_CanvasHighTops`, `05_BuckleSandals`), cut to each body and checked by
+  `verify_glb.py` so that no skin shows through in any animation;
+* **25 animations** at 30 frames a second: idle, walk, run, sprint, crouching,
+  jumping, falling, sitting, talking and fifteen emotes;
+* **three textures for every surface**: colour, normal and roughness, for the
+  skin (2048 pixels), the hair and every garment (1024 pixels).
+
+![The five shirts](feminine_model_v2/renders/12_shirts_showcase.png)
+
+![The five pairs of pants](masculine_model_v2/renders/14_pants_showcase.png)
+
+![The five pairs of shoes](masculine_model_v2/renders/16_footwear_showcase.png)
+
+To build one again, and to check the result (triangles, bones, face variations,
+and skin showing through the clothes in every animation):
+
+```bash
+blender --background --factory-startup --python feminine_model_v2/build_all.py -- --skip-renders
+blender --background --factory-startup --python feminine_model_v2/verify_glb.py
+```
+
+The masculine body's commands are the same in its own folder. Clothes made for
+these bodies follow the four steps in either README's *Zero-Clipping Policy*.
+[`multiplayer_lobby/lobby_characters_v2.py`](#the-characters) turns the two
+`.glb` files into the ones the game loads.
+
+## The original feminine model (`generic_feminine_model/`)
+
+This body and the original masculine one draw Larson's Game's characters.
+Larson's Arcade uses [the v2 characters](#the-v2-characters-feminine_model_v2-masculine_model_v2).
 
 The working file is **`generic_feminine_model.blend`** (Blender 5.x): the
 character with swappable facial features, a rigged, animated face and eleven hair
@@ -248,7 +366,7 @@ before. To change or add a colour, edit the `HAIR_COLORS` table in
 `feminine_model_hair_styles.py` and rerun it (`styles=` with nothing after it
 updates only the colours, in a few seconds).
 
-## The masculine model (`generic_masculine_model/`)
+## The original masculine model (`generic_masculine_model/`)
 
 He is a Tripo mesh on a Mixamo rig, as she was before her face was rebuilt,
 her parts cut and her wardrobe made. Rather than doing all of that again on
