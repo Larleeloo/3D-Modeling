@@ -267,6 +267,11 @@ def tomb(folder):
     room = {
         "name": "tomb",
         "stand": {"at": y_up(np.array([-0.55, -1.85, 1.65])), "look": y_up(np.array([0.42, 9.0, 1.98])), "across": 80},
+        # the floor one can walk on lies between these, and the way the speed test's camera takes (where, and what it looks at)
+        "walk": [-5.2, -21.9, 5.2, 4.0],
+        "tour": tour([((-0.55, -1.85, 1.65), (0.42, 9.0, 1.98)), ((-0.3, 3.0, 1.65), (0.6, 10.0, 1.6)), ((-1.6, 6.8, 1.65), (1.2, 10.5, 1.0)),
+                      ((-2.1, 10.5, 1.65), (1.6, 11.6, 1.1)), ((-0.6, 14.5, 1.65), (2.6, 19.0, 1.7)), ((0.0, 18.0, 1.65), (0.0, 24.0, 1.7)),
+                      ((0.3, 19.0, 1.65), (5.0, 19.0, 1.7)), ((0.4, 18.6, 1.65), (0.3, 8.0, 2.4))]),
         "inside": True,
         "exposure": 1.55, "saturation": 1.04,
         "sky": {"colour": [0.05 * 0.35, 0.075 * 0.35, 0.12 * 0.35]},
@@ -346,6 +351,9 @@ def graveyard(folder):
     room = {
         "name": "graveyard",
         "stand": {"at": y_up(stand), "look": y_up(np.array(gy.LOOK)), "across": 80},
+        "walk": [-21.0, -52.0, 23.0, 3.2],
+        "tour": tour([(stand, gy.LOOK), ((0.5, 5.0, 1.43), (-2.5, 14.0, 1.2)), ((1.0, 10.5, 1.42), (6.0, 16.0, 1.2)), ((-0.5, 15.0, 1.46), (-8.0, 19.0, 1.8)),
+                      ((0.6, 19.5, 1.6), (0.0, 30.0, 2.6)), ((2.6, 22.5, 1.7), (11.0, 16.0, 2.0)), ((1.6, 21.0, 1.65), (0.0, 4.0, 1.5))]),
         "inside": False,
         "exposure": 1.6, "saturation": 1.03,
         # a night with torn clouds and the moon behind them (kit.night), and its light
@@ -385,6 +393,11 @@ def ghost(folder):
         o.rotation_euler = (0, 0, 0)
     kit.bpy.context.view_layer.update()
     write_thing(folder, "ghost", [o for o in kit.bpy.data.objects if o.type == "MESH" and o.data.materials], {"casts": False})
+
+
+def tour(stops):
+    """A way for the camera, stop by stop: where it is and what it looks at, six numbers each."""
+    return [[*y_up(np.array(a, float)), *y_up(np.array(b, float))] for a, b in stops]
 
 
 def turned(euler):
