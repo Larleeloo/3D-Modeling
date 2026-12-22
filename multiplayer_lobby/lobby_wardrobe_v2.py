@@ -2,20 +2,24 @@
 The v2 clothes of the multiplayer lobby's characters: Larson's five shirts,
 five pairs of pants and five pairs of shoes (feminine_model_v2/ and
 masculine_model_v2/, the Cloth_* meshes), and the five prizes of the
-arcade's prize counter made again from them. lobby_characters_v2.py puts
-them on the characters it builds; this file is what it knows about them.
+arcade's prize counter made again from them (lobby_prizes_v2.py).
+lobby_characters_v2.py puts them on the characters it builds; this file is
+what it knows about them.
 
 The clothes (CLOTHES) are the v2 meshes as Larson made them, under the names
 the game's wardrobe gives them (shirt_crewtee, pants_chinos, shoes_loafers
-...). The prizes (PRIZES) are built here from the same meshes:
+...). Each was made to be seen on the bare body; here they are made to be
+worn over one another, any with any (dressed): pockets that were sunk in
+the cloth are laid on it (seat), a shirt's shoulders kept under its collar,
+its hem let out over the waist of any pants and moving with them, the pants'
+hems let out over boots and socks (fit), and an undershirt worn with no
+shirt goes into the pants (tuck). What a piece hides of what is worn under
+it is told apart in cells, which the game leaves out (layers).
 
-  * shirt_mesh and pants_mesh, the glowing mesh ones, from the crew tee and
-    the joggers, cut to an open net;
-  * shirt_sheriff from the button-down, with the flannel's two flap pockets,
-    a western yoke, piping and pearl snaps;
-  * shoes_lightup from the running shoes, their soles' lights in two parts,
-    one for each foot;
-  * shoes_clown from the canvas high-tops, their toes blown up.
+Three things of the rest of the wardrobe are made to go with them: the
+socks, on the v2 feet, to fit in the v2 shoes; the necklaces, hung over each
+shirt and undershirt or under its collar; and long hair, let out over the
+shirts' backs and into the hoodie's hood.
 
 Textures. The clothes' textures are the same for both bodies, so they are
 files of their own beside the characters (wardrobe/<item>_color.jpg,
@@ -50,8 +54,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import glb_finish as GF  # noqa: E402
-from lobby_mesh import (Prim, along, blend, bvh, cut, item, pieces, slot_of, smoothstep, split,  # noqa: E402
-                        surface_normals, unit, welded)
+import lobby_prizes_v2 as PRIZES  # noqa: E402
+from lobby_mesh import (Prim, along, blend, bvh, cut, pieces, slot_of, smoothstep, split, surface_normals,  # noqa: E402
+                        unit, welded)
 
 FOLDER = "wardrobe"             # the textures' folder, beside the characters' GLBs
 SIZE = 1024
@@ -233,7 +238,6 @@ def read(path, mode="RGB"):
 def soften(rough):
     """The roughness without the weave's own ripple (the normal map has the weave): the mean of each texel's
     neighbours that are about as rough, so that a metal button stays one."""
-    out = rough.copy()
     acc, w = np.zeros_like(rough), np.zeros_like(rough)
     for dy in range(-3, 4):
         for dx in range(-3, 4):
@@ -245,17 +249,22 @@ def soften(rough):
 
 
 def clothes_textures(out_dir, textures=None):
-    """The fifteen pieces' textures, written to out_dir/wardrobe: {item: {color, normal, rough: the files as a
-    GLB names them; natural: the main fabric's colour; amount}}. textures: the folder of the v2 models' own
-    (the same for both)."""
+    """The fifteen pieces' textures and those of the prizes that have their own, written to out_dir/wardrobe:
+    {item: {color, normal, rough: the files as a GLB names them; natural: the main fabric's colour; amount}}.
+    textures: the folder of the v2 models' own (the same for both)."""
     src = textures or os.path.join(REPO, "feminine_model_v2", "textures")
     folder = os.path.join(out_dir, FOLDER)
     made = {}
-    for _, item, prefix in CLOTHES:
+    for item, prefix, paint in [(item, prefix, None) for _, item, prefix in CLOTHES] + \
+            [(item, prefix, paint) for item, (prefix, paint) in PRIZES.PAINT.items()]:
         c = read(os.path.join(src, f"{prefix}_albedo.png"))
         n = read(os.path.join(src, f"{prefix}_normal.png"))
         r = read(os.path.join(src, f"{prefix}_roughness.png"), "L")
-        amount, natural = dye_amount(item, c, *main_fabric(item, c))
+        if paint is None:
+            fabric = main_fabric(item, c)
+        else:
+            c, n, r, *fabric = paint(c, n, r)
+        amount, natural = dye_amount(item, c, *fabric)
         made[item] = dict(save_set(folder, item, c, n, soften(r), amount), natural=natural)
         kb = sum(os.path.getsize(os.path.join(out_dir, made[item][k])) for k in ("color", "normal", "rough")) / 1e3
         log(f"{item}: natural colour #{natural}, amount up to {made[item]['amount']:.2f}, {kb:.0f} kB of textures")
@@ -284,7 +293,9 @@ def material(out, name, v2, made, tint=None):
 # what each slot's pieces are worn under: where one of these lies well over them they are not drawn
 UNDER = {"underwear": ("undertop",), "undertop": ("pants",), "socks": ("shoes", "pants"), "shoes": ("pants",),
          "pants": ("shirt",)}
-SHEER = ("shirt_mesh", "pants_mesh")    # what is under these is seen through them
+# what is under these is seen through them: their slot, and how far it can be outside the v2 piece (a vest goes
+# straight across a chest; farther than that from the crotch is the other leg)
+SHEER = {"shirt_mesh": ("undertop", 0.03), "pants_mesh": ("underwear", 0.018)}
 # how far inside an opening (a hem, a collar, a cuff) what is under a piece is still drawn, so that nobody sees
 # an edge of it by looking in, or as the piece moves
 SKIN_MARGIN = {"shirt": 0.028, "pants": 0.028, "shoes": 0.014}
@@ -293,6 +304,7 @@ LEAST_SKIN, LEAST_CLOTH = 70, 150       # cells of fewer triangles go with other
 WAIST_GAP, WAIST_FADE = 0.0035, 0.09    # a shirt's hem over the pants; and how far up it is let out for it
 CUFF_GAP, CUFF_FADE = 0.0025, 0.06      # a pant leg's hem over a boot or a sock
 TUCK_GAP, TUCK_FADE = 0.0015, 0.04      # a vest over the skin, in the pants' waist; and how far up it goes in
+NET_GAP = 0.004                         # a net over what is seen through it
 
 
 class Skin:
@@ -410,6 +422,34 @@ def seat(it, p, log=log):
     return Prim.join(out)
 
 
+COLLAR = (0.02, 0.025, 0.48, 0.11)      # where the v2 shirts have the leaves of their collars on their texture
+COLLAR_GAP = 0.0015                     # those over the shoulders
+
+
+def under_collar(p, skin):
+    """A shirt with the cloth of its shoulders under the leaves of its collar (if it has one): the v2 models' comes
+    through them in places, which shows where the two are of different colours."""
+    from scipy.spatial import cKDTree
+    leaves = PRIZES.within(p, COLLAR)
+    if not leaves.any():
+        return p
+    shoulders = p.subset(~leaves)
+    tree, need = bvh([shoulders]), np.zeros(len(shoulders.pos))
+    a = split(p.subset(leaves), 0.006)
+    tests = np.concatenate([a.pos, a.pos[a.idx].mean(1)])
+    for q, way in zip(tests, skin.out(tests)):
+        at, _, t, far = tree.ray_cast(tuple(q - way * COLLAR_GAP), tuple(way), 0.012 + COLLAR_GAP)
+        if at is not None:
+            need[shoulders.idx[t]] = np.maximum(need[shoulders.idx[t]], far)
+    # (evened out along the cloth round there)
+    near, by = cKDTree(shoulders.pos).query_ball_point(shoulders.pos, 0.03), need
+    for _ in range(2):
+        by = np.maximum(need, [by[i].mean() for i in near])
+    pos = p.pos.copy()
+    pos[np.unique(p.idx[~leaves])] -= skin.out(shoulders.pos) * by[:, None]     # (subset keeps the points' order)
+    return p.moved(pos)
+
+
 def let_out(p, others, middle, lo, hi, gap, fade, turns=72, step=0.005):
     """p (a Prim) moved out so that it clears what it is worn over (others, Prims) by gap from the height lo up
     to hi, and less and less over fade above that: straight out from the middle (a function: the (x, z) at a
@@ -443,6 +483,33 @@ def let_out(p, others, middle, lo, hi, gap, fade, turns=72, step=0.005):
                          mode="grid-wrap")
     by = by * (1.0 - smoothstep(hi, hi + fade, P[:, 1]))
     return p.moved(P + np.stack([np.sin(ang) * by, np.zeros(len(P)), np.cos(ang) * by], 1)), float(by.max())
+
+
+def outward(over, under, skin, gap, near, turns=3, reach=0.03):
+    """How to let out over (Prims, one after another) so that all of it lies over what it is worn on (under,
+    Prims), gap clear of that: the way out from the skin at each of its points, and how far each has to go (metres):
+    by what the deepest of it round there needs (within near), evened out along it, so that it keeps its shape."""
+    from scipy.spatial import cKDTree
+    P = np.concatenate([p.pos for p in over])
+    starts = np.cumsum([0] + [len(p.pos) for p in over])
+    T = np.concatenate([p.idx + a for p, a in zip(over, starts)])
+    # (a long triangle's middle can be in where its corners are not)
+    tests = np.concatenate([P, P[T].mean(1)] + [(P[T[:, a]] + P[T[:, b]]) / 2 for a, b in ((0, 1), (1, 2), (2, 0))])
+    mine = np.concatenate([np.repeat(np.arange(len(P))[:, None], 3, 1), np.tile(T, (4, 1))])
+    out = skin.out(tests)
+    need = np.zeros(len(P))
+    tree = bvh(under)
+    top = max(p.pos[:, 1].max() for p in under) + gap
+    for i in np.nonzero(tests[:, 1] < top)[0]:
+        outer = along(tree, tests[i], out[i], reach)
+        inner = [] if outer else along(tree, tests[i], -out[i], gap)
+        n = outer[-1] + gap if outer else gap - inner[0] if inner else 0.0
+        need[mine[i]] = np.maximum(need[mine[i]], n)
+    kd = cKDTree(P)
+    by = np.array([need[q].max() for q in kd.query_ball_point(P, near / 2)])
+    for _ in range(turns):
+        by = np.maximum(need, [by[q].mean() for q in kd.query_ball_point(P, near)])
+    return out[:len(P)], by
 
 
 def move_with(over, under, much=1.0):
@@ -566,10 +633,9 @@ def off_the_feet(p, model):
 
 
 def fit(clothes, socks, model, skin, log=log):
-    """The clothes (item: Prim, as the v2 models have them, each made to be seen on the bare body) made to be
-    worn together: each shirt's hem let out over the waists of all the pants, and moving with them; each pair
-    of pants' hems let out over the boots, the high-tops and the socks (socks, Prims)."""
-    clothes = {it: p if slot_of(it) == "shoes" else seat(it, p, log) for it, p in clothes.items()}
+    """The clothes ({item: Prim}, each made to be seen on the bare body) made to be worn together: each shirt's
+    hem let out over the waists of all the pants, and moving with them; each pair of pants' hems let out over
+    the boots, the high-tops and the socks (socks, Prims)."""
     clothes = {it: off_the_feet(p, model) if slot_of(it) == "pants" else p for it, p in clothes.items()}
     pants = [p for it, p in clothes.items() if slot_of(it) == "pants"]
     shoes = [p for it, p in clothes.items() if slot_of(it) == "shoes"]
@@ -600,6 +666,30 @@ def fit(clothes, socks, model, skin, log=log):
     return out
 
 
+def dressed(clothes, under, model, skin, log=log):
+    """The clothes ({item: Prim}, as the v2 models have them) and the prizes made from them, as they are worn over
+    under ({item: [Prims]}: undershirts, underwear and socks): pockets seated, nets outside what is seen through
+    them, hems let out over what is under those. {item: [(what it is made of, Prim)]}: "cloth", its own textures,
+    or a material of the earlier wardrobe."""
+    prizes = PRIZES.meshes(clothes, model, lambda it, p: seat(it, p, log))
+    whole = {it: p if slot_of(it) == "shoes" else seat(it, p, log) for it, p in clothes.items()}
+    whole.update((it, Prim.join([p for _, p in parts])) for it, parts in prizes.items())
+    whole.update((it, under_collar(p, skin)) for it, p in whole.items() if slot_of(it) == "shirt")
+    for it, (slot, reach) in SHEER.items():
+        p = whole[it]
+        way, by = outward([p], [q for u, qs in under.items() if slot_of(u) == slot for q in qs], skin, NET_GAP, 0.03,
+                          reach=reach)
+        whole[it] = move_with(p.moved(p.pos + way * by[:, None]), [skin.body])      # (as the skin and those do)
+        log(f"{it} let out by up to {by.max() * 1000:.0f} mm over what is under it")
+    whole = fit(whole, [p for u, prims in under.items() if slot_of(u) == "socks" for p in prims], model, skin, log)
+    made = {it: [("cloth", p)] for it, p in whole.items() if it not in prizes}
+    for it, parts in prizes.items():
+        # (fitting moves points and turns no triangle: they are as they were joined)
+        ends = np.cumsum([0] + [len(p.idx) for _, p in parts])
+        made[it] = [(of, whole[it].subset(slice(a, b))) for (of, _), a, b in zip(parts, ends, ends[1:])]
+    return made
+
+
 def tuck(tops, pants, skin):
     """Each of tops (Prims: a vest, worn with no shirt) that reaches into the pants held close to the skin there,
     to go into every one of them."""
@@ -621,32 +711,15 @@ HAIR_GAP = 0.005                        # long hair over a shirt's back
 HOODED = ("shirt_hoodie",)              # long hair goes into the hood of these
 
 
-def lay_over(hair, shirts, skin, nape, near=0.03, turns=3):
+def lay_over(hair, shirts, skin, nape):
     """Long hair (its Prims, as made for the bare back) let out so that it lies over shirts (Prims), not in
-    them, and stays there: each point straight out from the skin, by what the deepest of the hair round it
-    needs, evened out along the hair, so that the locks keep their order; and behind, below the nape (its
-    height), it moves with the back and no more with the head. Returns it, and the most it was let out."""
-    from scipy.spatial import cKDTree
+    them, and stays there: behind, below the nape (its height), it moves with the back and no more with the head.
+    Returns it, and the most it was let out."""
     P = np.concatenate([p.pos for p in hair])
-    starts = np.cumsum([0] + [len(p.pos) for p in hair])
-    T = np.concatenate([p.idx + a for p, a in zip(hair, starts)])
-    # (a long triangle's middle can be in where its corners are not)
-    tests = np.concatenate([P, P[T].mean(1)] + [(P[T[:, a]] + P[T[:, b]]) / 2 for a, b in ((0, 1), (1, 2), (2, 0))])
-    mine = np.concatenate([np.repeat(np.arange(len(P))[:, None], 3, 1), np.tile(T, (4, 1))])
-    out = skin.out(tests)
-    need = np.zeros(len(P))
-    tree = bvh(shirts)
-    for i in np.nonzero(tests[:, 1] < max(p.pos[:, 1].max() for p in shirts) + HAIR_GAP)[0]:
-        over = along(tree, tests[i], out[i], 0.03)
-        under = [] if over else along(tree, tests[i], -out[i], HAIR_GAP)
-        n = over[-1] + HAIR_GAP if over else HAIR_GAP - under[0] if under else 0.0
-        need[mine[i]] = np.maximum(need[mine[i]], n)
-    kd = cKDTree(P)
-    by = np.array([need[q].max() for q in kd.query_ball_point(P, near / 2)])
-    for _ in range(turns):
-        by = np.maximum(need, [by[q].mean() for q in kd.query_ball_point(P, near)])
-    new = P + out[:len(P)] * by[:, None]
+    out, by = outward(hair, shirts, skin, HAIR_GAP, 0.03)
+    new = P + out * by[:, None]
     behind = (1.0 - smoothstep(nape - 0.06, nape + 0.04, P[:, 1])) * (1.0 - smoothstep(-0.04, 0.0, P[:, 2]))
+    starts = np.cumsum([0] + [len(p.pos) for p in hair])
     return [move_with(p.moved(new[a:b]), shirts, behind[a:b]) for p, a, b in zip(hair, starts, starts[1:])], \
         float(by.max())
 
@@ -731,7 +804,7 @@ def socks(model, skin, knit, stripes):
     """The socks (their earlier materials: knit and stripes), made on the v2 feet and legs: the skin itself a
     little way out, the toes in one, cut off level at the top with the band of stripes under it. {item: [Prims]}"""
     ankle, knee = model.bone("LeftFoot")[1], model.bone("LeftLeg")[1]
-    legs, _ = cut(skin.body.copy(targets=[], names=[]), knee)
+    legs, _ = cut(skin.body.copy(targets=[], names=[]), skin.body.pos[:, 1] - knee)
     left = legs.pos[legs.idx].mean(1)[:, 0] > 0
     whole = Prim.join([toe_cap(legs.subset(of), model.bone(toe)[2])
                        for of, toe in ((left, "LeftToeBase"), (~left, "RightToeBase"))])
@@ -739,8 +812,8 @@ def socks(model, skin, knit, stripes):
     made = {}
     for it, (_, band) in SOCKS.items():
         top = sock_top(model, it)
-        low, _ = cut(whole, top)
-        low, high = cut(low, top - band)
+        low, _ = cut(whole, whole.pos[:, 1] - top)
+        low, high = cut(low, low.pos[:, 1] - top + band)
         low, high = around(low, skin.middle, ankle), around(high, skin.middle, ankle)
         high.uv[:, 1] = (top - high.pos[:, 1]) / band
         made[it] = [low.copy(material=knit), high.copy(material=stripes)]

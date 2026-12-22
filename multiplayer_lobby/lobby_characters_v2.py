@@ -26,16 +26,19 @@ What goes in, for each body:
     masculine, with its hairline wisps hair_<style>~wisps) and the v2
     underwear (feminine: undertop_bralette and underwear_fittedbriefs;
     masculine: underwear_boxerbriefs);
-  * the earlier wardrobe - every hairstyle, hat, pair of glasses, piece of
-    jewellery, top, undershirt, bottoms, underwear, socks and shoes that
-    lobby_characters.py made for the generic models - moved onto the v2
-    skeleton as it is (Retarget): each piece goes where its bones went,
-    stretched as the bones are longer or shorter and as the v2 body is
-    thicker or thinner round them, and what lay on the skin keeps to the v2
-    skin (as far off it, pushed out where the v2 body is fuller, its folds
-    eased out); hats, glasses, earrings, watches and shoes move whole. Not
-    made again for the v2 body, so it does not quite fit it yet (it is to be
-    remade for the v2 models later).
+  * the v2 shirts, pants and shoes, five of each, and the prize counter's
+    five clothes made again from them (lobby_wardrobe_v2.py and
+    lobby_prizes_v2.py), with socks and necklaces made to go with them;
+  * the rest of the earlier wardrobe - the hairstyles, hats, glasses,
+    earrings, watches, undershirts and underwear that lobby_characters.py
+    made for the generic models - moved onto the v2 skeleton as it is
+    (Retarget): each piece goes where its bones went, stretched as the bones
+    are longer or shorter and as the v2 body is thicker or thinner round
+    them, and what lay on the skin keeps to the v2 skin (as far off it,
+    pushed out where the v2 body is fuller, its folds eased out); hats,
+    glasses, earrings and watches move whole. Not made again for the v2
+    body, so it does not quite fit it yet (it is to be remade for the v2
+    models later).
 
 Every material that takes one of the player's colours says which (its
 custom property "tint"), and each cosmetic has its own: hair, brows,
@@ -43,20 +46,21 @@ facialhair, hat, glasses, earrings, necklace, wrist, shirt, undertop,
 pants, underwear, socks, shoes (and the skin; the glowing clothes'
 <slot>_glow and the light-up soles' lights_l / lights_r as before). The
 textures those materials use are made neutral (their mean divided out) so
-that the colour picked is the colour seen.
+that the colour picked is the colour seen; the v2 clothes keep their own
+colours, and say what a picked one changes of them (lobby_wardrobe_v2.py).
 
 In:  <body>_model_v2/<body>_model_v2.glb (Larson's export) and
      multiplayer_lobby/export/v1/lobby_<body>.glb (lobby_characters.py's
      characters, for their wardrobe).
 Out: multiplayer_lobby/export/lobby_<body>.glb, and beside it a .blend of it
-     (when run with Blender as a Python module).
+     (when run with Blender as a Python module), and the v2 clothes'
+     textures in wardrobe/, the same for both, which the GLBs name.
 
 Run (Python 3 with numpy, Pillow and Blender as a module - mathutils' BVH
 trees find what the clothes cover):
     python lobby_characters_v2.py [feminine|masculine|both] [out_dir] [--no-blend]
 """
 
-import io
 import json
 import os
 import struct
@@ -965,18 +969,20 @@ def build(body, out_dir=EXPORT, blend=True):
     old_mat = {m["name"]: i for i, m in enumerate(old.g.js["materials"])}
     socks = WARDROBE.socks(new, skin_under, old_mat["Lobby_Sock_Knit"], old_mat["Lobby_Sock_Stripes"])
     under.update(socks)
-    clothes = WARDROBE.fit({it: vparts[src] for src, it, _ in WARDROBE.CLOTHES}, sum(socks.values(), []), new,
-                           skin_under)
-    pants = [p for it, p in clothes.items() if slot_of(it) == "pants"]
+    for name in [n for n in v2_items if slot_of(n) in COVERING]:
+        under[name] = [v2_items.pop(name)]
+    clothes = WARDROBE.dressed({it: vparts[src] for src, it, _ in WARDROBE.CLOTHES}, under, new, skin_under)
+    # (what each part is made of: its item's own cloth, or one of the earlier wardrobe's materials)
+    clothes = {it: [p.copy(material=(it, of) if of == "cloth" else old_mat[of]) for of, p in made]
+               for it, made in clothes.items()}
+    pants = [p for it, prims in clothes.items() if slot_of(it) == "pants" for p in prims]
     for it in [it for it in under if slot_of(it) == "undertop"]:
         under[it] = WARDROBE.tuck(under[it], pants, skin_under)
-    worn = {**under, **{it: [p] for it, p in clothes.items()}}
-    for name in [n for n in v2_items if slot_of(n) in COVERING]:
-        worn[name] = [v2_items.pop(name)]
+    worn = {**under, **clothes}
     parts, hides = WARDROBE.layers(worn, skin_under)
-    shirts = {it: prims[0] for it, prims in worn.items() if slot_of(it) == "shirt"}
     tops = {it: Prim.join([p.copy(targets=[], names=[]) for p in prims]) for it, prims in worn.items()
             if slot_of(it) in ("shirt", "undertop")}
+    shirts = {it: p for it, p in tops.items() if slot_of(it) == "shirt"}
     necklaces = WARDROBE.necklaces(old, tops, new, skin_under)
     # the v2 model's own hair over the shirts, and as it is where it goes into a hood
     hair, locks = "hair_" + HAIR[body], [vparts["Hair"], vparts["Hair_Wisps"]]
@@ -1090,7 +1096,7 @@ def build(body, out_dir=EXPORT, blend=True):
                                          how=cloth, rough=0.9)}
     textures = WARDROBE.clothes_textures(out_dir, v2_textures(body))
     cloth_mat = {it: WARDROBE.material(out, it, vjs["materials"][vparts[src].material], textures[it])
-                 for src, it, _ in WARDROBE.CLOTHES}
+                 for it, src in [(it, src) for src, it, _ in WARDROBE.CLOTHES] + list(WARDROBE.PRIZES.LIKE.items())}
     for name, prim in v2_items.items():
         src = vjs["materials"][prim.material]["name"] if prim.material is not None else ""
         if name.startswith("hair_"):
@@ -1114,6 +1120,7 @@ def build(body, out_dir=EXPORT, blend=True):
                                                    "roughnessFactor": 0.25}})
         p = Prim(eyes.pos, eyes.nrm, eyes.uv, eyes.joints, eyes.weights, eyes.idx, k, eyes.targets, eyes.names)
         eye_parts.append((f"eyes_{key}", p))
+
     # the earlier wardrobe's materials, each piece's in its own slot's colour
     def earlier(name, mi):
         m = old.g.js["materials"][mi]
@@ -1128,8 +1135,8 @@ def build(body, out_dir=EXPORT, blend=True):
     v2_under = set(UNDERWEAR[body].values())
     for name, prim in parts:
         it = item(name)
-        prim.material = cloth_mat[it] if it in cloth_mat else under_mat[slot_of(it)] if it in v2_under \
-            else earlier(name, prim.material)
+        prim.material = cloth_mat[it] if isinstance(prim.material, tuple) else \
+            under_mat[slot_of(it)] if it in v2_under else earlier(name, prim.material)
 
     # nodes for the parts: an item's first says which cells the item hides
     arm_children = js["nodes"][root].setdefault("children", [])

@@ -223,7 +223,8 @@ def blend(p, corners, share):
     w = np.zeros((len(corners), n))
     for c in range(3):
         for j in range(4):
-            np.add.at(w, (np.arange(len(corners)), p.joints[corners[:, c], j]), share[:, c] * p.weights[corners[:, c], j])
+            np.add.at(w, (np.arange(len(corners)), p.joints[corners[:, c], j]),
+                      share[:, c] * p.weights[corners[:, c], j])
     joints = np.argsort(-w, axis=1, kind="stable")[:, :4]
     weights = np.take_along_axis(w, joints, 1)
     mix = lambda a: (a[corners] * share[:, :, None]).sum(1)  # noqa: E731
@@ -231,25 +232,34 @@ def blend(p, corners, share):
 
 
 def split(p, longest):
-    """Prim p with each of its triangles in four, again and again until none has an edge longer than longest."""
+    """Prim p with each of its edges longer than longest halved, again and again until there are none: its triangles
+    in two, three or four, as many of their edges as are."""
     while True:
-        a = p.pos[p.idx]
-        if np.linalg.norm(a - np.roll(a, 1, 1), axis=2).max() <= longest:
+        i = p.idx
+        e, at = np.unique(np.sort(np.stack([i, np.roll(i, -1, 1)], 2), 2).reshape(-1, 2), axis=0, return_inverse=True)
+        long = np.linalg.norm(p.pos[e[:, 0]] - p.pos[e[:, 1]], axis=1) > longest
+        if not long.any():
             return p
-        e = np.sort(np.concatenate([p.idx[:, [0, 1]], p.idx[:, [1, 2]], p.idx[:, [2, 0]]]), axis=1)
-        e, at = np.unique(e, axis=0, return_inverse=True)
-        mid = at.reshape(3, -1).T + len(p.pos)              # (each triangle's points between: 01, 12, 20)
+        mid = np.where(long, len(p.pos) - 1 + np.cumsum(long), -1)[at.reshape(-1, 3)]     # (between 01, 12, 20)
+        e = e[long]
         new = blend(p, np.c_[e, e[:, 0]], np.tile([0.5, 0.5, 0.0], (len(e), 1)))
         both = [np.concatenate([x, y]) for x, y in zip((p.pos, p.nrm, p.uv, p.joints, p.weights), new)]
-        i = p.idx
-        idx = np.concatenate([np.c_[i[:, 0], mid[:, 0], mid[:, 2]], np.c_[i[:, 1], mid[:, 1], mid[:, 0]],
-                              np.c_[i[:, 2], mid[:, 2], mid[:, 1]], mid])
-        p = Prim(*both, idx, p.material)
+        # each triangle turned so that its one long edge comes first, or its one short edge last
+        halved = mid >= 0
+        n = halved.sum(1)
+        first = np.where(n == 1, halved.argmax(1), np.where(n == 2, halved.argmin(1) + 1, 0))
+        order = (first[:, None] + np.arange(3)) % 3
+        a, b, c = np.take_along_axis(i, order, 1).T
+        ab, bc, ca = np.take_along_axis(mid, order, 1).T
+        into = {0: [(a, b, c)], 1: [(a, ab, c), (ab, b, c)], 2: [(ab, b, bc), (a, ab, bc), (a, bc, c)],
+                3: [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]}
+        p = Prim(*both, np.concatenate([np.stack(t, 1)[n == k] for k, ts in into.items() for t in ts]), p.material)
 
 
-def cut(p, y):
-    """Prim p cut level at the height y: (what of it is below, what is above)."""
-    up = p.pos[p.idx][:, :, 1] > y
+def cut(p, over):
+    """Prim p cut in two where over (how far each of its points is over the cut) is nothing: (what is under it, what
+    is over it)."""
+    up = over[p.idx] > 0
     n = up.sum(1)
     through = (n == 1) | (n == 2)
     t = p.idx[through]
@@ -257,7 +267,7 @@ def cut(p, y):
     a, b, c = (np.take_along_axis(t, ((lone + k) % 3)[:, None], 1)[:, 0] for k in range(3))
     e, at = np.unique(np.sort(np.concatenate([np.c_[a, b], np.c_[a, c]]), axis=1), axis=0, return_inverse=True)
     ab, ac = at.reshape(2, -1) + len(p.pos)
-    f = (y - p.pos[e[:, 0], 1]) / (p.pos[e[:, 1], 1] - p.pos[e[:, 0], 1])
+    f = over[e[:, 0]] / (over[e[:, 0]] - over[e[:, 1]])
     new = blend(p, np.c_[e, e[:, 0]], np.c_[1 - f, f, np.zeros(len(f))])
     both = [np.concatenate([x, z]) for x, z in zip((p.pos, p.nrm, p.uv, p.joints, p.weights), new)]
     tip, rest, tip_up = np.c_[a, ab, ac], np.stack([np.c_[ab, b, c], np.c_[ab, c, ac]], 1), n[through] == 1
