@@ -184,7 +184,7 @@ def hanging(p, start, way, length=0.4, width=0.045, mat=0, across=4, limp=0.9, t
 
 def materials():
     s = kit.surface
-    return {"linen": s("wrappings", "linen", uv=True, vary=0.38, wear=0.55, grime=0.95, tint=(1.38, 1.30, 1.15), scale=2.6, bump=1.0, fray=0.9, crease=1.0),
+    return {"linen": s("wrappings", "linen", uv=True, vary=0.34, wear=0.55, grime=0.80, tint=(2.15, 2.18, 2.12), scale=2.6, bump=1.0, fray=0.9, crease=1.0),
             "hide": s("dried skin", "hide", vary=0.0, wear=0.0, grime=0.85, tint=(1.45, 1.42, 1.32), scale=3.2, rough=0.72, bump=1.0),
             "teeth": s("teeth", "bone", vary=0.10, wear=0, grime=0.8, scale=3.0, tint=(0.95, 0.82, 0.58), rough=0.7),
             "nail": kit.plain("nail", (0.10, 0.075, 0.045), 0.35), "eye": kit.glow("dead eye", (0.45, 1.0, 0.62), 15.0)}
@@ -391,7 +391,7 @@ def shamble(m, phase=0.0, arms=1.0):
 
 def rotten(mat, tint, patches, holes=0.0, scale=7.0):
     """One of the arcade's own materials gone bad: tinted, blotched, and worn through if ``holes`` says so. It reads three marks of the
-    mesh: "gone" (torn away from about 0.5 up), "dark" (sunken) and "blood"."""
+    mesh: "gone" (torn away from about 0.5 up), "dark" (sunken) and "earth" (the grave's, still on it)."""
     m = mat.copy()
     t = m.node_tree
     n = kit.Nodes(t)
@@ -405,8 +405,8 @@ def rotten(mat, tint, patches, holes=0.0, scale=7.0):
     mark = lambda name: n("ShaderNodeAttribute", attribute_name=name).outputs["Fac"]
     col = n.mix(n.math("MULTIPLY", mark("dark"), 0.90), col, (0.030, 0.016, 0.014))
     drip = n("ShaderNodeTexNoise", _Vector=n("ShaderNodeVectorMath", operation="MULTIPLY", _0=at, _1=(1.0, 1.0, 0.35)), _Scale=34.0, _Detail=4.0, _Roughness=0.6).outputs[0]
-    blood = n.math("MULTIPLY", mark("blood"), n.range(drip, 0.36, 0.56), True)
-    t.links.new(n.mix(blood, col, (0.085, 0.008, 0.006)), b.inputs["Base Color"])
+    earth = n.math("MULTIPLY", mark("earth"), n.range(drip, 0.36, 0.56), True)
+    t.links.new(n.mix(earth, col, (0.030, 0.019, 0.011)), b.inputs["Base Color"])
     left = n.math("SUBTRACT", 1.0, n.range(n.math("ADD", mark("gone"), n.math("MULTIPLY", n.math("SUBTRACT", blot, 0.5), 1.6)), 0.49, 0.51))
     if holes:
         worn = n("ShaderNodeTexNoise", _Vector=at, _Scale=scale * 1.7, _Detail=6.0, _Roughness=0.7).outputs[0]
@@ -452,15 +452,16 @@ class Zombie:
         for part in P:
             V = P[part][0]
             x, z = V[:, 0], V[:, 2]
-            k = {"dark": np.zeros(len(V)), "blood": np.zeros(len(V)), "gone": np.zeros(len(V))}
+            k = {"dark": np.zeros(len(V)), "earth": np.zeros(len(V)), "gone": np.zeros(len(V))}
             if part == "Body":
                 k["dark"] = np.clip(sum(near(V, e + [0, -0.008, -0.002], (0.020, 0.040, 0.0145)) for e in eyes) * 1.25, 0, 1)
-                k["blood"] = np.clip(near(V, mid + [0.004, -0.02, -0.092], (0.030, 0.05, 0.034)) * 1.5 + near(V, mid + [0.01, 0, -0.17], (0.045, 0.09, 0.07)) * 0.9, 0, 1)
+                k["earth"] = np.clip(near(V, mid + [0.004, -0.02, -0.092], (0.030, 0.05, 0.034)) * 1.5 + near(V, mid + [0.01, 0, -0.17], (0.045, 0.09, 0.07)) * 0.9, 0, 1)
                 k["dark"] = np.maximum(k["dark"], np.clip((np.abs(x) - 0.60) / 0.16, 0, 0.75))    # the hands it dug itself out with
             elif "Shirt" in part:
                 k["gone"] = np.clip(0.5 + (np.abs(x) - np.where(x < 0, torn[0], torn[1])) / 0.10, 0, 1.4)
-                k["blood"] = np.clip(near(V, (0.02, -0.14, 1.36), (0.085, 0.12, 0.13)) * 1.3, 0, 1)
+                k["earth"] = np.clip(near(V, (0.02, -0.14, 1.36), (0.085, 0.12, 0.13)) * 1.3, 0, 1)
             elif "Pants" in part:
+                k["earth"] = np.clip((0.62 - z) / 0.35, 0, 0.9)
                 k["gone"] = np.clip(0.5 + (np.where(x < 0, torn[2], torn[3]) - z) / 0.12, 0, 1.4)
             self.marks[part] = k
 

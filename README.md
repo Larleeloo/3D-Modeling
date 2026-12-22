@@ -14,6 +14,11 @@ Blender models, nearly all of them made by scripts, for two games:
 | [`feminine_model_v2/`](feminine_model_v2/) and [`masculine_model_v2/`](masculine_model_v2/) | **The character base.** Larson's own two bodies, about 1.70 m and 1.80 m, each with forty face variations, five shirts, five pairs of pants, five pairs of shoes and 25 animations. New characters, clothes and moves start from these - see [The v2 characters](#the-v2-characters-feminine_model_v2-masculine_model_v2). |
 | [`multiplayer_lobby/`](multiplayer_lobby/) | **The multiplayer lobby** for [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game) (Larson's Arcade): the two characters, feminine and masculine, made from Larson's v2 models (`feminine_model_v2/`, `masculine_model_v2/`) with their faces' shapes, facial hair and animations, and the earlier characters' wardrobe of optional cosmetics (hair, hats, glasses, jewellery, tops, undershirts, bottoms, underwear, socks, shoes) carried over onto them; and a large retro arcade room, decorated, with one arcade cabinet model to texture later - all made by scripts, exported as .glb for the game and saved as .blend - see [The multiplayer lobby](#the-multiplayer-lobby-multiplayer_lobby). |
 
+[`looter_shooter/`](looter_shooter/) is **the looter-shooter** planned for the
+arcade's cabinet 3, in haunted graveyards and tombs: four target pictures, the
+style guide and size limits its models follow, and the scripts that build them.
+Nothing from it is in the game yet - see [its README](looter_shooter/README.md).
+
 ### For Larson's Game
 
 | Folder | What it is |

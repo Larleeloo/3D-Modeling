@@ -20,7 +20,7 @@ import tomb
 
 RGB = (92, 214, 236)
 FLOOR = (118, 236, 84)                                            # the gun lying ahead
-LEFT_THERE = (0.86, 4.32, 1.44)
+LEFT_THERE = (1.14, 4.42, 1.20)
 EYE, TO = (-0.55, 1.35, 1.65), (0.10, 9.0, 1.72)
 
 
@@ -56,15 +56,6 @@ def in_hand(eye, to):
     return new
 
 
-def loot(at, rgb, turn=math.pi - 0.42):
-    """A gun someone left: it floats, turns, and lights the stones under it in its own colour."""
-    p = guns.shotgun(7)
-    ob = p.make("loot", guns.materials(rgb, "loot"), at, (0.16, -0.22, turn))
-    c = guns.linear(rgb)
-    kit.lamp((at[0], at[1] - 0.1, at[2] - 0.12), c, 15, 0.12)
-    return ob, (tuple(at), c, 15.0)
-
-
 def spot(at, size):
     """Where a place of the room is on the picture, in 1080ths of its height."""
     f = kit.unit(np.asarray(TO, float) - EYE)
@@ -75,18 +66,16 @@ def spot(at, size):
 
 
 def main():
-    a = sys.argv[1:]
-    out = a[0] if a else os.path.join(kit.HERE, "pictures", "gun_in_hand.jpg")
-    width, samples = int(a[1]) if len(a) > 1 else 1920, int(a[2]) if len(a) > 2 else 160
+    out, width, samples = kit.asked("gun_in_hand")
     size = (width, width * 9 // 16)
-    lamps = tomb.stage(os.path.dirname(os.path.abspath(out)), EYE[:2])
+    lamps = tomb.stage(os.path.dirname(out), EYE[:2])
     beam = tomb.moon()
     tomb.way_out(tomb.BAY * tomb.BAYS, os.environ.get("LOOTER_BEYOND"))
     kit.sky((0.05, 0.075, 0.12), 0.35)
     m = monsters.Mummy()
     monsters.shamble(m, 0.9)
     m.make(monsters.materials(), at=(-1.14, 5.31, 0.0), heading=0.147, name="mummy")
-    _, glow = loot(LEFT_THERE, FLOOR)
+    _, glow = guns.loot(LEFT_THERE, FLOOR)
     lamps.append(glow)
     kit.lamp((-0.1, 4.1, 2.35), tomb.FIRE, 22, 0.10)
     cam = kit.camera(EYE, TO, 80)

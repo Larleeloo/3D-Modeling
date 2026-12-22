@@ -3,7 +3,7 @@
   tomb.py [out.jpg] [width] [samples]     (needs surfaces.py's pictures; LOOTER_TEXTURES says where they are)
 
 A vaulted crypt six bays long: burial niches down both sides, moonlight through a hole in the vault onto a sarcophagus,
-candles and braziers, wet flagstones, a gun someone has dropped, and the way out at the far end.
+candles and braziers, wet flagstones, a gun hovering where something fell, a mummy on its way, and the way out at the far end.
 Everything in it is something the game's own engine can draw after phase 2: baked soft light, a few lamps with shadows,
 fog lit by the lamps, bloom. ``crypt()`` builds the room alone, for the picture of the gun in hand.
 """
@@ -15,12 +15,15 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import graves as g
+import guns
 import kit
+import monsters
 from kit import Piece
 
 NAVE, AISLE, BAY, BAYS, TOP = 2.75, 5.35, 4.0, 6, 2.62       # half the middle aisle, half the room, bays, height of the capitals
 HOLE = (1.45, 9.45, 1.5)
 FIRE, CANDLE, MOON = (1.0, 0.42, 0.12), (1.0, 0.50, 0.18), (0.42, 0.62, 1.0)
+GUN = (176, 92, 255)
 
 
 def materials():
@@ -247,14 +250,16 @@ def way_out(L, picture=None):
 
 
 def main():
-    a = sys.argv[1:]
-    out = a[0] if a else os.path.join(kit.HERE, "pictures", "tomb.jpg")
-    width, samples = int(a[1]) if len(a) > 1 else 1920, int(a[2]) if len(a) > 2 else 160
-    work = os.path.dirname(os.path.abspath(out))
-    lamps = stage(work)
+    out, width, samples = kit.asked("tomb")
+    lamps = stage(os.path.dirname(out))
     beam = moon()
     way_out(BAY * BAYS, os.environ.get("LOOTER_BEYOND"))
     kit.sky((0.05, 0.075, 0.12), 0.35)
+    _, glow = guns.loot((0.57, 2.26, 1.05), GUN, math.pi - 0.35)
+    lamps.append(glow)
+    m = monsters.Mummy()
+    monsters.shamble(m, 0.9)
+    m.make(monsters.materials(), at=(-1.70, 8.20, 0.0), heading=0.12)
     kit.log("triangles", sum(kit.triangles(o) for o in kit.bpy.data.objects if o.type == "MESH"))
     cam = kit.camera((-0.55, -1.85, 1.65), (0.42, 9.0, 1.98), 80)
     light, depth = kit.render(out, width, width * 9 // 16, samples)

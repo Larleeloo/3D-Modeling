@@ -398,7 +398,7 @@ def coffin(p, at, turn=(0, 0, 0), size=1.0, lid=True, wood=0, iron=1, broken=Fal
         V = np.array([(x, y, z) for z in (z0, z1) for x, y in poly])
         F = [tuple(range(n))[::-1], tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
         UV = [[(V[i][0], V[i][1]) for i in f] for f in F[:2]] + [[(V[i][2], V[i][0] + V[i][1]) for i in f] for f in F[2:]]
-        p.add(V, F, mat, at, R, UV=UV, seed=seed, flat=False, N=None) if False else p.add(*_flat(V, F), mat, at, R, N=_flat_n(V, F), UV=UV, seed=seed)
+        p.add(*_flat(V, F), mat, at, R, N=_flat_n(V, F), UV=UV, seed=seed)
     slab(out, 0, 0.025 * size, wood, p.rng.random())
     for i in range(6):
         a, b = np.append(out[i], 0), np.append(out[(i + 1) % 6], 0)
@@ -659,7 +659,6 @@ def cross(p, at, height=1.5, turn=(0, 0, 0), mat=0, ring=True):
     """A stone cross on a stepped foot, with a ring round its middle."""
     R, at = rot(*turn), np.asarray(at, float)
     h = height
-    s = 0.31 + 0.5 * p.rng.random() * 0
     seed = p.rng.random()
     for size, c in (((0.62, 0.42, 0.22), (0, 0, 0.05)), ((0.46, 0.30, 0.16), (0, 0, 0.23)), ((0.17, 0.13, h - 0.3), (0, 0, 0.3 + (h - 0.3) / 2)), ((0.66 * h / 1.5, 0.125, 0.165), (0, 0, h * 0.76))):
         p.block(size, np.array(c) @ R.T + at, 0.022, R, mat, 0.4, seed=seed)
@@ -709,7 +708,7 @@ def tree(p, at, height=6.0, thick=0.32, seed=1, mat=0, lean=(0.1, 0.0)):
             d = unit(d + rng.normal(0, 0.15 + 0.07 * level, 3) + pull)
             P.append(P[-1] + d * L / n)
             R.append(r * (1 - 0.86 * ((i + 1) / n) ** (1.5 if level == 0 else 1.0)))
-        p.tube(P, np.array(R) * (1 + 0.10 * rng.normal(size=len(R)) * (level < 2)), [12, 9, 7, 5, 4][level], mat)
+        p.tube(P, np.array(R) * (1 + 0.10 * rng.normal(size=len(R)) * (level < 2)), [12, 8, 6, 4, 3][level], mat)
         if level >= 4:
             return
         for k in range([7, 5, 4, 3][level]):
@@ -744,10 +743,10 @@ if __name__ == "__main__":
     kit.fresh()
     for name, limit, make in (
             ("column", "column", lambda p: column(p, (0, 0, 0))), ("vault bay", "wall", lambda p: bay(p, -2.8, 2.8, 0, 4, 2.6, 2.9)), ("niche wall, 4 m", "wall", lambda p: niches(p, 5, 0, 4, -1)),
-            ("doorway", "wall", lambda p: doorway(p, 0)), ("sarcophagus", "hero", lambda p: sarcophagus(p, (0, 0, 0))), ("coffin", "prop", lambda p: coffin(p, (0, 0, 0))),
-            ("skull", "prop", lambda p: skull(p, (0, 0, 0))), ("shrouded dead", "column", lambda p: shrouded(p, (0, 0, 0))), ("urn", "prop", lambda p: urn(p, (0, 0, 0))),
-            ("brazier", "column", lambda p: brazier(p, (0, 0, 0))), ("headstone", "prop", lambda p: headstone(p, (0, 0, 0))), ("cross", "prop", lambda p: cross(p, (0, 0, 0))),
-            ("dead tree", "hero", lambda p: tree(p, (0, 0, 0)))):
+            ("doorway", "wall", lambda p: doorway(p, 0)), ("sarcophagus", "showpiece", lambda p: sarcophagus(p, (0, 0, 0))), ("coffin", "prop", lambda p: coffin(p, (0, 0, 0))),
+            ("skull", "prop", lambda p: skull(p, (0, 0, 0))), ("shrouded dead", "large prop", lambda p: shrouded(p, (0, 0, 0))), ("urn", "prop", lambda p: urn(p, (0, 0, 0))),
+            ("brazier", "large prop", lambda p: brazier(p, (0, 0, 0))), ("headstone", "large prop", lambda p: headstone(p, (0, 0, 0))), ("cross", "prop", lambda p: cross(p, (0, 0, 0))),
+            ("dead tree", "tree", lambda p: tree(p, (0, 0, 0)))):
         p = Piece(1)
         make(p)
         V, F = np.concatenate(p.V), p.F

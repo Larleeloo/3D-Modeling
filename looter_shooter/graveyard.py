@@ -590,15 +590,13 @@ def view(h):
 
 
 def main():
-    a = sys.argv[1:]
-    out = a[0] if a else os.path.join(kit.HERE, "pictures", "graveyard.jpg")
+    out, width, samples = kit.asked("graveyard")
     kit.fresh()
-    if a[1:] == ["finish"]:                                                                      # only the fog and the exposure again
+    if sys.argv[2:] == ["finish"]:                                                                    # only the fog and the exposure again
         with np.load(os.path.splitext(out)[0] + ".npz") as f:
             lamps = [(tuple(r[:3]), tuple(r[3:6]), r[6]) for r in f["lamps"]]
             return develop(f["light"].astype(np.float32), f["depth"], view(height), lamps, out)
-    width, samples = int(a[1]) if len(a) > 1 else 1920, int(a[2]) if len(a) > 2 else 160
-    lamps, h = yard(os.path.dirname(os.path.abspath(out)))
+    lamps, h = yard(os.path.dirname(out))
     kit.log("yard")
     cam = view(h)
     kit.sky_round(kit.night(TOWARD_MOON, 1.45, seen=np.array(LOOK) - np.array(cam.location)), 0.85)

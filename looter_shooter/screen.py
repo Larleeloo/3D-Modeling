@@ -167,7 +167,7 @@ def draw(img, rgb):
     for i, (k, v) in enumerate((("kinetic", 312), ("fire", 140), ("ice", 96), ("electric", 208))):
         xx = x + 140 + i * 56
         s.box(xx, 1080 - 112, 50, 70, (255, 255, 255, 40 if i == 1 else 12), 7, (*FIRE, 255) if i == 1 else None, 1.8)
-        element(s, xx + 25, 1080 - 90, 12, k, i == 1 or True)
+        element(s, xx + 25, 1080 - 90, 12, k)
         s.text(xx + 25, 1080 - 52, str(v), 15, WHITE if i == 1 else SOFT, "SemiBold", "ms")
     # the middle: a cross that opens as wide as the gun shoots
     cx, cy, r = W / 2, 540, 25
@@ -182,7 +182,7 @@ def tag(s, x, y, rgb, rows, to=None):
     """What a gun lying ahead is like, against the one in hand. rows: (what, value, better +1, worse -1 or 0)."""
     w, h = 268, 58 + 27 * len(rows) + 40
     if to:
-        s.line([to, (x, y + 30)], (*rgb, 200), 2)
+        s.line([to, (x + 1, min(max(to[1], y + 30), y + h - 30))], (*rgb, 200), 2)
         s.disc(*to, 4, (*rgb, 255))
     s.box(x, y, w, h, (10, 12, 22, 178), 10, (*rgb, 220), 1.8)
     s.box(x + 14, y + 13, 26, 26, (*rgb, 255), 6)
@@ -222,7 +222,7 @@ def whole(img, rgb, found, to):
     """The gun-in-hand picture with everything on it. to: where the found gun is on the picture, in 1080ths of its height."""
     s = draw(img, rgb)
     rows = (("Damage", "13 × 9", 1, RED), ("Shots a second", "1.2", 1, RED), ("Spread", "1.8°", 1, GREEN), ("Kick", "1.7°", 1, GREEN), ("Handling", "0.52 s", -1, BLUE), ("Reload", "3.2 s", -1, BLUE), ("Magazine", "5", -1, BLUE))
-    tag(s, to[0] + 120, to[1] - 250, found, rows, to)
+    tag(s, to[0] + 130, to[1] - 430, found, rows, to)
     return lay(img, s)
 
 

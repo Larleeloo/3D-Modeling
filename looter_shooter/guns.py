@@ -174,6 +174,15 @@ def shotgun(seed=4):
     return p
 
 
+def loot(at, rgb, turn=math.pi - 0.42):
+    """A gun someone left: it floats, turns, and lights the stones under it in its own colour."""
+    p = shotgun(7)
+    ob = p.make("loot", materials(rgb, "loot"), at, (0.16, -0.22, turn))
+    c = linear(rgb)
+    kit.lamp((at[0], at[1] - 0.1, at[2] - 0.12), c, 15, 0.12)
+    return ob, (tuple(at), c, 15.0)
+
+
 def sheet(out):
     from PIL import Image
     kit.fresh()

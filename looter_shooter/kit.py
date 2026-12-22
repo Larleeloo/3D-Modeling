@@ -12,6 +12,7 @@ Models are in metres, z up, and count their triangles (triangles()) against LIMI
 """
 import math
 import os
+import sys
 import time
 
 import bpy
@@ -22,12 +23,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEXTURES = os.environ.get("LOOTER_TEXTURES", os.path.join(HERE, "textures"))
 T0 = time.time()
 
-# the most triangles each kind of model may have, nearest version (the style guide's table)
-LIMITS = {"wall": 3000, "column": 2500, "prop": 1500, "hero": 8000, "monster": 14000, "boss": 40000, "gun": 12000, "arms": 9000, "far": 600}
+# the most triangles each kind of model may have, seen from near by (the style guide's table; "wall" is one piece 4 m long)
+LIMITS = {"wall": 3000, "column": 3500, "prop": 1500, "large prop": 3000, "showpiece": 8000, "tree": 24000, "monster": 25000, "boss": 60000,
+          "gun": 20000, "gun on the ground": 4000, "arms": 17000, "player": 25000, "far": 1000}
 
 
 def log(*a):
     print(f"[{time.time() - T0:6.1f}s]", *a, flush=True)
+
+
+def asked(name):
+    """What the command line asks of a picture script: [out.jpg] [width] [samples]. Unless told, it writes to work/ here, which git skips."""
+    a = sys.argv[1:]
+    out = os.path.abspath(a[0] if a else os.path.join(HERE, "work", name + ".jpg"))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    numbers = [int(v) for v in a[1:3] if v.isdigit()]
+    return out, *numbers, *(1920, 128)[len(numbers):]
 
 
 def fresh():
