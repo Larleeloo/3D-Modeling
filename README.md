@@ -12,7 +12,7 @@ Blender models, nearly all of them made by scripts, for two games:
 | Folder | What it is |
 |---|---|
 | [`feminine_model_v2/`](feminine_model_v2/) and [`masculine_model_v2/`](masculine_model_v2/) | **The character base.** Larson's own two bodies, about 1.70 m and 1.80 m, each with forty face variations, five shirts, five pairs of pants, five pairs of shoes and 25 animations. New characters, clothes and moves start from these - see [The v2 characters](#the-v2-characters-feminine_model_v2-masculine_model_v2). |
-| [`multiplayer_lobby/`](multiplayer_lobby/) | **The multiplayer lobby** for [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game) (Larson's Arcade): the two characters, feminine and masculine, made from Larson's v2 models (`feminine_model_v2/`, `masculine_model_v2/`) with their faces' shapes, facial hair and animations, and the earlier characters' wardrobe of optional cosmetics (hair, hats, glasses, jewellery, tops, undershirts, bottoms, underwear, socks, shoes) carried over onto them; and a large retro arcade room, decorated, with one arcade cabinet model to texture later - all made by scripts, exported as .glb for the game and saved as .blend - see [The multiplayer lobby](#the-multiplayer-lobby-multiplayer_lobby). |
+| [`multiplayer_lobby/`](multiplayer_lobby/) | **The multiplayer lobby** for [Larsons-Multiplayer-Game](https://github.com/Larleeloo/Larsons-Multiplayer-Game) (Larson's Arcade): the two characters, feminine and masculine, made from Larson's v2 models (`feminine_model_v2/`, `masculine_model_v2/`) with their faces' shapes, facial hair, animations, shirts, pants and shoes, and the rest of the earlier characters' wardrobe of optional cosmetics (hair, hats, glasses, jewellery, undershirts, underwear) carried over onto them; and a large retro arcade room, decorated, with one arcade cabinet model to texture later - all made by scripts, exported as .glb for the game and saved as .blend - see [The multiplayer lobby](#the-multiplayer-lobby-multiplayer_lobby). |
 
 ### For Larson's Game
 
@@ -1947,7 +1947,10 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 
 | Script | What it makes |
 |---|---|
-| `lobby_characters_v2.py` | `lobby_feminine.glb` / `.blend` and `lobby_masculine.glb` / `.blend`: the characters, from the v2 models, with the earlier wardrobe carried over onto them |
+| `lobby_characters_v2.py` | `lobby_feminine.glb` / `.blend` and `lobby_masculine.glb` / `.blend`, and their clothes' textures in `export/wardrobe/`: the characters, from the v2 models, in the v2 shirts, pants and shoes, with the rest of the earlier wardrobe carried over onto them |
+| `lobby_wardrobe_v2.py` | those clothes (`lobby_characters_v2.py` runs it): the v2 pieces made to be worn over one another, any with any, their textures made ready for a colour the player picks, and the socks and necklaces that go with them |
+| `lobby_prizes_v2.py` | the five clothes of the arcade's prize counter, made again from the v2 pieces: the glowing mesh shirt and pants, the sheriff's shirt, the light-up sneakers and the clown shoes |
+| `lobby_mesh.py` | what those three do to meshes: cut, join and smooth them, make their normals again, find what lies over what |
 | `lobby_characters.py` | the earlier characters (v1), in `export/v1/`: mid-poly versions of the generic models, their animations and the wardrobe that `lobby_characters_v2.py` carries over |
 | `lobby_animations.py` | the earlier characters' 16 animations, on either generic model's rig (`lobby_characters.py` runs it) |
 | `lobby_textures.py` | the cloth textures in `textures/`: denim, jersey, fleece, rib, leather, canvas, rubber, knit, hair, the T-shirts' prints |
@@ -1969,13 +1972,14 @@ in Blender 5.2 (or with Blender as a Python module), and lands in
 | `pets_alien_coats.py` | the space alien's 20 patterns, painted onto one shape |
 
 ```bash
-python multiplayer_lobby/lobby_characters_v2.py [feminine|masculine|both] [out_dir] [--no-blend]   # about 20 seconds a body
+python multiplayer_lobby/lobby_characters_v2.py [feminine|masculine|both] [out_dir] [--no-blend]   # about half a minute a body
 python multiplayer_lobby/lobby_characters.py [feminine|masculine|both] [out_dir] [--fast]   # the earlier ones, into export/v1/: 8-10 minutes a body
 python multiplayer_lobby/arcade_room.py [out_dir] [--new-art]                               # a few seconds
 python multiplayer_lobby/casino_room.py [out_dir]                                           # about a minute
 python multiplayer_lobby/casino_props.py [out_dir]                                          # a few seconds
 python multiplayer_lobby/lobby_pets.py <puppy|kitten|lizard|snail|tiger|narwhal|stegosaurus|alien ...|all> [only=0,3] [out=dir] [quick]
 cp multiplayer_lobby/export/*.glb /path/to/Larsons-Multiplayer-Game/assets/models/
+cp -r multiplayer_lobby/export/wardrobe /path/to/Larsons-Multiplayer-Game/assets/models/     # the clothes' textures
 cp multiplayer_lobby/export/pets/*.glb /path/to/Larsons-Multiplayer-Game/assets/models/pets/
 ```
 
@@ -2007,17 +2011,64 @@ takes as they are:
   and `undertop_bralette` (feminine), `underwear_boxerbriefs` (masculine);
 * **the rig and its 25 animations**, the v2 files' own (their `Pose_*`
   actions left out);
-* **the earlier wardrobe, carried over** from `export/v1/lobby_<body>.glb`:
-  every other item, moved onto the v2 rig - each bone's space mapped to the
-  v2 bone's (the head by its extent), each garment's points kept to the skin
-  they lay on (as far off it, turned as it turns, smoothed so the earlier
-  body's shape does not come along, pushed out where the v2 body is fuller,
-  any folds eased out), hats, glasses, earrings, watches and shoes moved
-  whole, each side on its own - and given the v2 rig's joints. It is not made
-  again for v2 yet, so some of it fits loosely.
+* **the v2 clothes**: the five shirts (`shirt_crewtee`, `_buttondown`,
+  `_hoodie`, `_flannel`, `_henley`), the five pairs of pants
+  (`pants_classicjeans`, `_chinos`, `_cargo`, `_athleticjoggers`,
+  `_corduroy`) and the five pairs of shoes (`shoes_athletic`, `_loafers`,
+  `_laceup`, `_canvas`, `_sandals`), and the prize counter's five, made from
+  them - see [their clothes](#their-clothes) below;
+* **the rest of the earlier wardrobe, carried over** from
+  `export/v1/lobby_<body>.glb`: the other hairstyles, the hats, glasses,
+  earrings, watches, undershirts and underwear, moved onto the v2 rig - each
+  bone's space mapped to the v2 bone's (the head by its extent), each
+  garment's points kept to the skin they lay on (as far off it, turned as it
+  turns, smoothed so the earlier body's shape does not come along, pushed out
+  where the v2 body is fuller, any folds eased out), hats, glasses, earrings
+  and watches moved whole, each side on its own - and given the v2 rig's
+  joints. It is not made again for v2 yet, so some of it fits loosely.
 
-About 275,000 triangles a file with the whole wardrobe in it, built in about
-20 seconds a body.
+About 205,000 triangles a file with the whole wardrobe in it, built in about
+half a minute a body. (The two `.blend` files are still the ones from before
+the v2 clothes, since [new ones cannot be stored yet](#large-files-git-lfs).
+Without `--no-blend`, the script writes new ones beside the `.glb` files.)
+
+#### Their clothes
+
+The v2 clothes were each made to be seen on the bare body. In the arcade any of
+them is worn with any other, over an undershirt, underwear and socks, in every
+animation, so `lobby_wardrobe_v2.py` makes them ready for that and leaves their
+shapes alone otherwise:
+
+* **pockets** that were sunk in the cloth are laid on it, and a shirt's
+  shoulders are kept under its collar;
+* **hems**: a shirt's is let out over the waist of every pair of pants and
+  moves with it, the pants' over boots, high-tops and socks;
+* **what a piece hides** of the skin and of what is worn under it is cut into
+  cells (`body~3`, `pants_cargo~1` ...), which the game leaves out while that
+  piece is worn, so nothing comes through the cloth;
+* **with them**: socks made again on the v2 feet to fit in the shoes, necklaces
+  hung over each shirt or under its collar (`necklace_chain@shirt_hoodie` ...),
+  and long hair let out over the shirts' backs and into the hoodie's hood.
+
+**Their textures** are Larson's (`export/wardrobe/<item>_color.jpg`,
+`_normal.jpg` and `_rough.jpg`, 1024 pixels), one set for both bodies: both
+`.glb` files name them, and the game keeps one copy of each. A player can have a
+piece in the colours it was made in or in a colour they pick, and a picked
+colour dyes the main fabric and nothing else: the denim, not its orange
+stitching. For that, the red of the roughness texture (which glTF leaves free)
+says how much of the fabric's dye each point has, and the material's extras say
+whose colour it takes (`tint`), what colour the fabric was made in
+(`tint_natural`) and what a full red comes to (`tint_amount`). The game adds
+`red * tint_amount * (picked - natural)`, in linear light, to the texture's
+colour. In its own colour a piece is Larson's texture as it is.
+
+**The prize counter's five** (`lobby_prizes_v2.py`) are made from the same
+pieces: the mesh shirt from the crew tee and the button-down's sleeves, and the
+mesh pants from the joggers, both as open nets with ribbed edges that glow; the
+sheriff's shirt from the button-down with the flannel's pockets, a western yoke,
+piping and pearl snaps; the light-up sneakers from the running shoes, the foam
+of their soles the lights; and the clown shoes from the high-tops, their toes
+blown up into two big shiny balls.
 
 ### The earlier characters (v1)
 

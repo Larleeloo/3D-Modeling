@@ -26,16 +26,19 @@ What goes in, for each body:
     masculine, with its hairline wisps hair_<style>~wisps) and the v2
     underwear (feminine: undertop_bralette and underwear_fittedbriefs;
     masculine: underwear_boxerbriefs);
-  * the earlier wardrobe - every hairstyle, hat, pair of glasses, piece of
-    jewellery, top, undershirt, bottoms, underwear, socks and shoes that
-    lobby_characters.py made for the generic models - moved onto the v2
-    skeleton as it is (Retarget): each piece goes where its bones went,
-    stretched as the bones are longer or shorter and as the v2 body is
-    thicker or thinner round them, and what lay on the skin keeps to the v2
-    skin (as far off it, pushed out where the v2 body is fuller, its folds
-    eased out); hats, glasses, earrings, watches and shoes move whole. Not
-    made again for the v2 body, so it does not quite fit it yet (it is to be
-    remade for the v2 models later).
+  * the v2 shirts, pants and shoes, five of each, and the prize counter's
+    five clothes made again from them (lobby_wardrobe_v2.py and
+    lobby_prizes_v2.py), with socks and necklaces made to go with them;
+  * the rest of the earlier wardrobe - the hairstyles, hats, glasses,
+    earrings, watches, undershirts and underwear that lobby_characters.py
+    made for the generic models - moved onto the v2 skeleton as it is
+    (Retarget): each piece goes where its bones went, stretched as the bones
+    are longer or shorter and as the v2 body is thicker or thinner round
+    them, and what lay on the skin keeps to the v2 skin (as far off it,
+    pushed out where the v2 body is fuller, its folds eased out); hats,
+    glasses, earrings and watches move whole. Not made again for the v2
+    body, so it does not quite fit it yet (it is to be remade for the v2
+    models later).
 
 Every material that takes one of the player's colours says which (its
 custom property "tint"), and each cosmetic has its own: hair, brows,
@@ -43,20 +46,21 @@ facialhair, hat, glasses, earrings, necklace, wrist, shirt, undertop,
 pants, underwear, socks, shoes (and the skin; the glowing clothes'
 <slot>_glow and the light-up soles' lights_l / lights_r as before). The
 textures those materials use are made neutral (their mean divided out) so
-that the colour picked is the colour seen.
+that the colour picked is the colour seen; the v2 clothes keep their own
+colours, and say what a picked one changes of them (lobby_wardrobe_v2.py).
 
 In:  <body>_model_v2/<body>_model_v2.glb (Larson's export) and
      multiplayer_lobby/export/v1/lobby_<body>.glb (lobby_characters.py's
      characters, for their wardrobe).
 Out: multiplayer_lobby/export/lobby_<body>.glb, and beside it a .blend of it
-     (when run with Blender as a Python module).
+     (when run with Blender as a Python module), and the v2 clothes'
+     textures in wardrobe/, the same for both, which the GLBs name.
 
 Run (Python 3 with numpy, Pillow and Blender as a module - mathutils' BVH
 trees find what the clothes cover):
     python lobby_characters_v2.py [feminine|masculine|both] [out_dir] [--no-blend]
 """
 
-import io
 import json
 import os
 import struct
@@ -70,6 +74,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import glb_finish as GF  # noqa: E402
+import lobby_wardrobe_v2 as WARDROBE  # noqa: E402
+from lobby_mesh import (Prim, adjacency, item, slot_of, smooth_field, smoothstep, surface_normals,  # noqa: E402
+                        tri_frames, turn, unit, welded)
 
 EXPORT = os.path.join(HERE, "export")
 V1 = os.path.join(EXPORT, "v1")
@@ -98,12 +105,11 @@ FACIAL_HAIR = {"FacialHair_01_Stubble": "stubble", "FacialHair_02_ShortBeard": "
 ALWAYS = {"Eyelashes": "body_head~lashes", "Teeth_Upper": "body_head~teeth", "Teeth_Lower": "body_head~teeth2",
           "Tongue": "body_head~tongue"}
 
-# the earlier wardrobe: what is moved over (the earlier body and face are not)
-KEEP_SLOTS = ("hair", "hat", "glasses", "earrings", "necklace", "wrist", "shirt", "undertop", "pants",
-              "underwear", "socks", "shoes")
-# the garments that hide the skin under them (the rest - hair, hats, glasses, jewellery - hide nothing)
-COVERING = ("shirt", "undertop", "pants", "underwear", "socks", "shoes")
-SHEER = ("shirt_mesh", "pants_mesh")
+# the earlier wardrobe: what is moved over (its body and face are not, nor the shirts, pants and shoes that the
+# v2 ones took the place of)
+KEEP_SLOTS = ("hair", "hat", "glasses", "earrings", "wrist", "undertop", "underwear")
+# those of it that hide the skin under them (the rest - hair, hats, glasses, jewellery - hide nothing)
+COVERING = ("undertop", "underwear")
 
 # texture levels (linear means) the tinted textures are brought to, as the earlier wardrobe has them
 HAIR_LEVEL = 0.374          # the earlier hair texture's
@@ -174,20 +180,6 @@ def short(name):
     return name.split(":")[-1]
 
 
-def item(part):
-    """A part's item: its name up to a ~ or an @ (the game's Cosmetics.item)."""
-    i, j = part.find("~"), part.find("@")
-    k = i if j < 0 else j if i < 0 else min(i, j)
-    return part if k < 0 else part[:k]
-
-
-def slot_of(part):
-    it = item(part)
-    if it in ("body", "body_head"):
-        return it
-    return it.split("_")[0]
-
-
 # ================================================================== matrices
 def quat_mat(q):
     x, y, z, w = q
@@ -219,71 +211,7 @@ def world_matrices(js):
     return [m if m is not None else np.eye(4) for m in out]
 
 
-def unit(v):
-    v = np.asarray(v, dtype=np.float64)
-    n = np.linalg.norm(v, axis=-1, keepdims=True)
-    return v / np.maximum(n, 1e-12)
-
-
-def smoothstep(e0, e1, x):
-    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
-
-
 # ================================================================== reading
-class Prim:
-    """One primitive, in the rig's rest pose and world space (metres, y up)."""
-
-    def __init__(self, pos, nrm, uv, joints, weights, idx, material, targets=None, names=None):
-        self.pos, self.nrm, self.uv = pos, nrm, uv
-        self.joints, self.weights, self.idx = joints, weights, idx
-        self.material = material
-        self.targets = targets or []        # [(dpos, dnrm)]
-        self.names = names or []            # the targets' names
-
-    def subset(self, tris):
-        """The triangles tris (a boolean mask or indices) with only the vertices they use; targets that move
-        none of those vertices are left out."""
-        idx = self.idx[tris]
-        used, inv = np.unique(idx.reshape(-1), return_inverse=True)
-        p = Prim(self.pos[used], self.nrm[used], None if self.uv is None else self.uv[used],
-                 self.joints[used], self.weights[used], inv.reshape(-1, 3), self.material)
-        for (dp, dn), nm in zip(self.targets, self.names):
-            if np.abs(dp[used]).max(initial=0) > 1e-7 or (dn is not None and np.abs(dn[used]).max(initial=0) > 1e-6):
-                p.targets.append((dp[used], None if dn is None else dn[used]))
-                p.names.append(nm)
-        return p
-
-    @staticmethod
-    def join(prims):
-        """Several primitives as one (their targets, matched by name, side by side)."""
-        off, idx = 0, []
-        for p in prims:
-            idx.append(p.idx + off)
-            off += len(p.pos)
-        out = Prim(np.concatenate([p.pos for p in prims]), np.concatenate([p.nrm for p in prims]),
-                   np.concatenate([p.uv for p in prims]), np.concatenate([p.joints for p in prims]),
-                   np.concatenate([p.weights for p in prims]), np.concatenate(idx), prims[0].material)
-        names = []
-        for p in prims:
-            for n in p.names:
-                if n not in names:
-                    names.append(n)
-        for n in names:
-            dps, dns = [], []
-            for p in prims:
-                if n in p.names:
-                    dp, dn = p.targets[p.names.index(n)]
-                    dps.append(dp)
-                    dns.append(dn if dn is not None else np.zeros_like(dp))
-                else:
-                    dps.append(np.zeros_like(p.pos))
-                    dns.append(np.zeros_like(p.pos))
-            out.targets.append((np.concatenate(dps), np.concatenate(dns)))
-            out.names.append(n)
-        return out
-
-
 class Model:
     """A skinned glTF character as read: its rig at rest and its parts (each node's primitives)."""
 
@@ -427,19 +355,6 @@ class Surface:
     def at(self, arr, tri, bary):
         """arr (a value at each of the skin's vertices) at points given by triangle and barycentrics."""
         return sum(bary[:, i, None] * arr[self.I[tri, i]] for i in range(3))
-
-
-def turn(a, b):
-    """The rotations (3x3 each) that take unit vectors a to unit vectors b the shortest way."""
-    v = np.cross(a, b)
-    c = (a * b).sum(1)
-    k = 1.0 / np.maximum(1.0 + c, 1e-6)
-    vx = np.zeros((len(a), 3, 3))
-    vx[:, 0, 1], vx[:, 0, 2], vx[:, 1, 0] = -v[:, 2], v[:, 1], v[:, 2]
-    vx[:, 1, 2], vx[:, 2, 0], vx[:, 2, 1] = -v[:, 0], -v[:, 1], v[:, 0]
-    R = np.eye(3)[None] + vx + np.einsum("vij,vjk->vik", vx, vx) * k[:, None, None]
-    R[c < -0.999] = np.eye(3)
-    return R
 
 
 class Retarget:
@@ -688,57 +603,6 @@ def similarity(src, dst, lo=0.85, hi=1.15):
     return sc, R, md - sc * R @ ms
 
 
-def welded(prims):
-    """The points of prims (one after another), the same point in several parts (a cell's edge) or twice
-    in one (a seam of its texture) taken as one: each point's index among those, how many there are,
-    which of them are neighbours (a sparse matrix) and how many neighbours each has."""
-    import scipy.sparse as sp
-    P = np.concatenate([p.pos for p in prims])
-    _, inv = np.unique(np.round(P / 1e-5).astype(np.int64), axis=0, return_inverse=True)
-    inv = inv.reshape(-1)
-    n = int(inv.max()) + 1
-    rows, cols, off = [], [], 0
-    for p in prims:
-        t = inv[p.idx + off]
-        for a, b in ((0, 1), (1, 2), (2, 0)):
-            rows += [t[:, a], t[:, b]]
-            cols += [t[:, b], t[:, a]]
-        off += len(p.pos)
-    A = sp.coo_matrix((np.ones(sum(len(r) for r in rows)), (np.concatenate(rows), np.concatenate(cols))),
-                      shape=(n, n)).tocsr()
-    A.data[:] = 1.0
-    deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
-    return inv, n, A, deg
-
-
-def smooth_field(prims, d, passes=SMOOTHING):
-    """d (a vector at each point of prims, one after another) smoothed along their surface: the same
-    point in several parts (a cell's edge) counts once."""
-    inv, n, A, deg = welded(prims)
-    D = np.zeros((n, 3))
-    cnt = np.zeros(n)
-    np.add.at(D, inv, d)
-    np.add.at(cnt, inv, 1)
-    D /= cnt[:, None]
-    for _ in range(passes):
-        D = 0.5 * D + 0.5 * (A @ D) / deg
-    return D[inv]
-
-
-def surface_normals(prims, pos):
-    """The normal of the surface of prims (one after another) at each of their points, were they at pos:
-    its triangles' round each point (the same point in several parts as one), by their areas."""
-    inv, n, _, _ = welded(prims)
-    offs = np.cumsum([0] + [len(p.pos) for p in prims])[:-1]
-    I = np.concatenate([p.idx + o for p, o in zip(prims, offs)])
-    a, b, c = pos[I[:, 0]], pos[I[:, 1]], pos[I[:, 2]]
-    fn = np.cross(b - a, c - a)
-    N = np.zeros((n, 3))
-    for k in range(3):
-        np.add.at(N, inv[I[:, k]], fn)
-    return unit(N[inv])
-
-
 def untangle(prims, pos, nrm, settle, rounds=None):
     """Eases out the folds of cloth that turned over on its way to the v2 body (triangles facing in that
     faced out before: where the shapes of the two bodies differ most, a breast's tip, an armpit): their
@@ -776,26 +640,6 @@ def untangle(prims, pos, nrm, settle, rounds=None):
 
 # ================================================================== what the clothes cover
 D_IN, D_OUT, D_OUT_SHOES = 0.03, 0.065, 0.10
-
-
-def tri_frames(p):
-    a, b, c = p.pos[p.idx[:, 0]], p.pos[p.idx[:, 1]], p.pos[p.idx[:, 2]]
-    centre = (a + b + c) / 3
-    n = unit(p.nrm[p.idx[:, 0]] + p.nrm[p.idx[:, 1]] + p.nrm[p.idx[:, 2]])
-    return a, b, c, centre, n
-
-
-def adjacency(idx):
-    """Each triangle's neighbours across its edges."""
-    edges = {}
-    for t, (a, b, c) in enumerate(idx):
-        for e in ((a, b), (b, c), (c, a)):
-            edges.setdefault((min(e), max(e)), []).append(t)
-    nb = [[] for _ in range(len(idx))]
-    for ts in edges.values():
-        for t in ts:
-            nb[t].extend(u for u in ts if u != t)
-    return nb
 
 
 def coverage(body, garments, log=print):
@@ -930,6 +774,7 @@ class Out:
                    "images": [], "samplers": [{"magFilter": 9729, "minFilter": 9987}], "accessors": [],
                    "bufferViews": [], "skins": [], "animations": []}
         self.blob = bytearray()
+        self.files = {}         # the images that stay files of their own, by path: their textures
 
     def view(self, data, target=None):
         while len(self.blob) % 4:
@@ -1092,21 +937,24 @@ def build(body, out_dir=EXPORT, blend=True):
         if any(line.startswith(b + ":") for b in ("Hips", "Spine2", "Head", "LeftArm", "LeftUpLeg", "LeftFoot")):
             log("  " + line)
     by_item = {}
-    for name, p, extras in old.parts:
+    for name, p, _ in old.parts:
         if slot_of(name) in KEEP_SLOTS:
-            by_item.setdefault(item(name), []).append((name, p, extras))
-    kept = []                                   # (name, Prim, extras)
+            by_item.setdefault(item(name), []).append((name, p))
+    kept, under = [], {}                        # (name, Prim); what is worn under the clothes: {item: [Prims]}
     for it, parts in by_item.items():
-        moved = rt.move(slot_of(it), [p for _, p, _ in parts])
-        kept += [(name, q, extras) for (name, _, extras), q in zip(parts, moved)]
-    log(f"{body}: {len(kept)} parts of the earlier wardrobe moved onto the v2 rig ({getattr(rt, 'lifted', 0)} "
-        f"points pushed out of the skin, {getattr(rt, 'folds', 0)} triangles still folded over)")
+        moved = rt.move(slot_of(it), [p for _, p in parts])
+        if slot_of(it) in COVERING:
+            # (whole again: the earlier clothes cut it where they lay, the v2 ones will)
+            mats_of = sorted({q.material for q in moved})
+            under[it] = [Prim.join([q for q in moved if q.material == m]).weld() for m in mats_of]
+        else:
+            kept += [(name, q) for (name, _), q in zip(parts, moved)]
+    log(f"{body}: {len(kept) + len(under)} parts of the earlier wardrobe moved onto the v2 rig "
+        f"({getattr(rt, 'lifted', 0)} points pushed out of the skin, {getattr(rt, 'folds', 0)} triangles still "
+        f"folded over)")
 
     # ---------------------------------------------------------------- the v2 pieces
     v2_items = {}                               # name -> Prim (the v2 model's own, renamed for the game)
-    hair = "hair_" + HAIR[body]
-    v2_items[hair] = vparts["Hair"]
-    v2_items[hair + "~wisps"] = vparts["Hair_Wisps"]
     for src, dst in UNDERWEAR[body].items():
         v2_items[dst] = vparts[src]
     for src, key in FACIAL_HAIR.items():
@@ -1116,17 +964,46 @@ def build(body, out_dir=EXPORT, blend=True):
     v2_items["brows"] = vparts["Eyebrows"]
     eyes = Prim.join([vparts["Eye_L"], vparts["Eye_R"]])
 
+    # ---------------------------------------------------------------- the v2 clothes
+    skin_under = WARDROBE.Skin(body_prim)
+    old_mat = {m["name"]: i for i, m in enumerate(old.g.js["materials"])}
+    socks = WARDROBE.socks(new, skin_under, old_mat["Lobby_Sock_Knit"], old_mat["Lobby_Sock_Stripes"])
+    under.update(socks)
+    for name in [n for n in v2_items if slot_of(n) in COVERING]:
+        under[name] = [v2_items.pop(name)]
+    clothes = WARDROBE.dressed({it: vparts[src] for src, it, _ in WARDROBE.CLOTHES}, under, new, skin_under)
+    # (what each part is made of: its item's own cloth, or one of the earlier wardrobe's materials)
+    clothes = {it: [p.copy(material=(it, of) if of == "cloth" else old_mat[of]) for of, p in made]
+               for it, made in clothes.items()}
+    pants = [p for it, prims in clothes.items() if slot_of(it) == "pants" for p in prims]
+    for it in [it for it in under if slot_of(it) == "undertop"]:
+        under[it] = WARDROBE.tuck(under[it], pants, skin_under)
+    worn = {**under, **clothes}
+    parts, hides = WARDROBE.layers(worn, skin_under)
+    tops = {it: Prim.join([p.copy(targets=[], names=[]) for p in prims]) for it, prims in worn.items()
+            if slot_of(it) in ("shirt", "undertop")}
+    shirts = {it: p for it, p in tops.items() if slot_of(it) == "shirt"}
+    necklaces = WARDROBE.necklaces(old, tops, new, skin_under)
+    # the v2 model's own hair over the shirts, and as it is where it goes into a hood
+    hair, locks = "hair_" + HAIR[body], [vparts["Hair"], vparts["Hair_Wisps"]]
+    nape = new.bone("Neck")[1]
+    laid, most = WARDROBE.lay_over(locks, [p for it, p in shirts.items() if it not in WARDROBE.HOODED], skin_under,
+                                   nape)
+    v2_items[hair], v2_items[hair + "~wisps"] = laid
+    if most > 0:
+        log(f"{body}: {hair} let out by up to {most * 1000:.0f} mm to lie over the shirts")
+        for it in WARDROBE.HOODED:
+            v2_items[f"{hair}@{it}"], v2_items[f"{hair}@{it}~wisps"] = WARDROBE.into_hood(locks, nape)
+
     # ---------------------------------------------------------------- what covers the skin
-    garments = {}
-    for name, p, _ in kept:
-        it = item(name)
-        if slot_of(name) in COVERING and it not in SHEER:
-            garments.setdefault(it, []).append(p)
-    for name, p in v2_items.items():
-        if slot_of(name) in ("underwear", "undertop"):
-            garments.setdefault(item(name), []).append(p)
     log(f"{body}: what each garment covers")
-    covers = coverage(body_prim, garments, log=lambda *a: None)
+    covers = coverage(body_prim, {it: prims for it, prims in worn.items() if it not in WARDROBE.SHEER},
+                      log=lambda *a: None)
+    for it in covers:
+        if slot_of(it) in ("shirt", "pants"):
+            covers[it] = WARDROBE.filled(body_prim, covers[it])
+        covers[it] = WARDROBE.in_sock(new, it, body_prim) if it in socks else \
+            WARDROBE.well_inside(body_prim, covers[it], WARDROBE.SKIN_MARGIN.get(slot_of(it), 0))
     # the head and neck (left out for a player looking through these eyes) and the rest
     fit = [new.fit_bone(n) for n in new.names]
     head_bones = {"Head", "Neck"}
@@ -1136,21 +1013,17 @@ def build(body, out_dir=EXPORT, blend=True):
         for k in range(4):
             j = body_prim.joints[v, k]
             tw += body_prim.weights[v, k] * np.array([fit[x] in head_bones for x in j])
-    is_head = tw > 1.5
-    order = sorted(garments)
-    sig = {}
-    for t in range(len(body_prim.idx)):
-        key = (bool(is_head[t]), tuple(g for g in order if covers[g][t]))
-        sig.setdefault(key, []).append(t)
-    cells, cell_of_item = [], {}
+    body_cells = []
     counts = {"body": 0, "body_head": 0}
-    for (head, by), tris in sorted(sig.items(), key=lambda kv: (kv[0][0], len(kv[0][1]), -len(kv[1]))):
+    # (nothing of the skin comes through the v2 clothes, which were made on it: it may be drawn under them)
+    for head, by, tris in WARDROBE.cells(covers, WARDROBE.LEAST_SKIN, lambda g: slot_of(g) in WARDROBE.SKIN_MARGIN,
+                                         tw > 1.5):
         base = "body_head" if head else "body"
+        name = base if counts[base] == 0 else f"{base}~{counts[base]}"
         counts[base] += 1
-        name = base if counts[base] == 1 else f"{base}~{counts[base] - 1}"
-        cells.append((name, body_prim.subset(np.array(tris))))
+        body_cells.append((name, body_prim.subset(tris)))
         for g in by:
-            cell_of_item.setdefault(g, []).append(name)
+            hides.setdefault(g, []).append(name)
     log(f"{body}: the body in {counts['body']} cells, the head in {counts['body_head']}")
 
     # ---------------------------------------------------------------- write it
@@ -1223,6 +1096,9 @@ def build(body, out_dir=EXPORT, blend=True):
     under_mat = {"underwear": v2_material(vmat["Wardrobe_Base_PBR"], tint="underwear", how=cloth, rough=0.9),
                  "undertop": v2_material(vmat["Wardrobe_Base_PBR"], tint="undertop", rename="Wardrobe_Base_Top",
                                          how=cloth, rough=0.9)}
+    textures = WARDROBE.clothes_textures(out_dir, v2_textures(body))
+    cloth_mat = {it: WARDROBE.material(out, it, vjs["materials"][vparts[src].material], textures[it])
+                 for it, src in [(it, src) for src, it, _ in WARDROBE.CLOTHES] + list(WARDROBE.PRIZES.LIKE.items())}
     for name, prim in v2_items.items():
         src = vjs["materials"][prim.material]["name"] if prim.material is not None else ""
         if name.startswith("hair_"):
@@ -1231,11 +1107,9 @@ def build(body, out_dir=EXPORT, blend=True):
             prim.material = stubble_mat if src.startswith("FacialHair_Stubble") else beard_mat
         elif name == "brows":
             prim.material = brow_mat
-        elif slot_of(name) in under_mat:
-            prim.material = under_mat[slot_of(name)]
         else:
             prim.material = v2_material(prim.material)       # the lashes, teeth, tongue: as they are
-    for _, prim in cells:
+    for _, prim in body_cells:
         prim.material = skin
     # the eyes, a part in each colour
     eye_base = vjs["materials"][vmat["Eye_PBR"]]
@@ -1248,50 +1122,39 @@ def build(body, out_dir=EXPORT, blend=True):
                                                    "roughnessFactor": 0.25}})
         p = Prim(eyes.pos, eyes.nrm, eyes.uv, eyes.joints, eyes.weights, eyes.idx, k, eyes.targets, eyes.names)
         eye_parts.append((f"eyes_{key}", p))
+
     # the earlier wardrobe's materials, each piece's in its own slot's colour
-    for name, prim, _ in kept:
-        m = old.g.js["materials"][prim.material]
+    def earlier(name, mi):
+        m = old.g.js["materials"][mi]
         t = m.get("extras", {}).get("tint")
-        prim.material = mats.copy(old, prim.material, tint=tint_for(slot_of(name), t),
-                                  rename=None if tint_for(slot_of(name), t) == t else f"{m['name']}_{slot_of(name)}")
+        own = tint_for(slot_of(name), t)
+        return mats.copy(old, mi, tint=own, rename=None if own == t else f"{m['name']}_{slot_of(name)}")
 
-    # nodes for the parts
+    for name, prim in kept:
+        prim.material = earlier(name, prim.material)
+    necklaces = [(name, prim.copy(material=earlier(name, mi))) for name, prims in necklaces.items()
+                 for mi, prim in prims]
+    v2_under = set(UNDERWEAR[body].values())
+    for name, prim in parts:
+        it = item(name)
+        prim.material = cloth_mat[it] if isinstance(prim.material, tuple) else \
+            under_mat[slot_of(it)] if it in v2_under else earlier(name, prim.material)
+
+    # nodes for the parts: an item's first says which cells the item hides
     arm_children = js["nodes"][root].setdefault("children", [])
-
-    def add(name, prim, extras=None):
+    everything = body_cells + eye_parts + list(v2_items.items()) + parts + kept + necklaces
+    said = set()
+    for name, prim in everything:
         n = {"name": name, "mesh": out.mesh(name, prim), "skin": 0}
-        if extras:
-            n["extras"] = extras
+        if item(name) in hides and item(name) not in said:
+            said.add(item(name))
+            n["extras"] = {"covers": ",".join(hides[item(name)])}
         js["nodes"].append(n)
         arm_children.append(len(js["nodes"]) - 1)
-
-    for name, prim in cells:
-        add(name, prim)
-    for name, prim in eye_parts:
-        add(name, prim)
-    first = {}
-    for name, prim in list(v2_items.items()) + [(n, p) for n, p, _ in kept]:
-        first.setdefault(item(name), name)
-    for name, prim in v2_items.items():
-        extras = None
-        if first[item(name)] == name and item(name) in cell_of_item:
-            extras = {"covers": ",".join(cell_of_item[item(name)])}
-        add(name, prim, extras)
-    for name, prim, extras in kept:
-        ex = dict(extras)
-        cov = [c for c in ex.get("covers", "").split(",") if c and item(c) not in ("body", "body_head")]
-        if first[item(name)] == name:
-            cov += cell_of_item.get(item(name), [])
-        if cov:
-            ex["covers"] = ",".join(cov)
-        else:
-            ex.pop("covers", None)
-        add(name, prim, ex or None)
     js["asset"]["extras"] = {"skin_natural": natural[0], "made_from": os.path.basename(new.path)}
     path = os.path.join(out_dir, f"lobby_{body}.glb")
     size = out.save(path)
-    tris = sum(len(p.idx) for _, p in cells) + sum(len(p.idx) for _, p in eye_parts) \
-        + sum(len(p.idx) for p in v2_items.values()) + sum(len(p.idx) for _, p, _ in kept)
+    tris = sum(len(p.idx) for _, p in everything)
     log(f"{body}: {path} ({size / 1e6:.1f} MB, {len(js['meshes'])} parts, {tris} triangles) "
         f"in {time.time() - t0:.0f} s")
     if blend:
