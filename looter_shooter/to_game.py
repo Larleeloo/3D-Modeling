@@ -2,6 +2,8 @@
 
   to_game.py surfaces <folder> [key ...]     the textures, each as three pictures the game packs for the graphics card
   to_game.py tomb <folder>                   the crypt of tomb.py: tomb.glb and tomb.json
+  to_game.py shotgun <folder>                the gun of guns.py, by itself, round its own middle
+  to_game.py mummy <folder>                  the mummy of monsters.py in mid step, standing at 0, 0, 0
 
 A room is two files. The .glb holds its shapes, one mesh for each surface, y up: next to where a corner is, which way it
 faces and where it lies on a texture, its colour holds the kit's own numbers (red: the part's ``seed``; green: ``edge``;
@@ -50,6 +52,13 @@ def y_up(P):
 def corners(ob, fine=None):
     """An object's triangles by material: {name: (places, ways, uvs, marks, triangles)}, y up. fine: a flat one is cut this small."""
     bpy = kit.bpy
+    for m in list(ob.modifiers):
+        if m.type == "SOLIDIFY":                                                    # (cloth has a back in the game without one)
+            ob.modifiers.remove(m)
+    if ob.modifiers:
+        whole = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        ob.modifiers.clear()
+        ob.data = whole
     if fine:
         import bmesh
         b = bmesh.new()
@@ -150,7 +159,10 @@ def write_room(folder, name, room, fine=()):
         for mat, arrays in corners(ob, dict(fine).get(ob.name)).items():
             meshes.append((ob.name, mat, *arrays))
     write_glb(os.path.join(folder, name + ".glb"), meshes)
-    used = {m[1] for m in meshes}
+    write_json(folder, name, room, {m[1] for m in meshes})
+
+
+def write_json(folder, name, room, used):
     room["surfaces"] = {k: dict(v) for k, v in SURFACES.items() if k in used}
     for v in room["surfaces"].values():
         if "texture" in v:
@@ -159,6 +171,13 @@ def write_room(folder, name, room, fine=()):
         body = json.dumps(tidy(room), indent=1)
         f.write(__import__("re").sub(r"\[\s+([-\d.,\se]+?)\s+\]", lambda m: "[" + " ".join(m.group(1).split()) + "]", body) + "\n")
     kit.log(name + ".json:", ", ".join(sorted(v["texture"] for v in room["surfaces"].values() if "texture" in v)))
+
+
+def write_thing(folder, name, obs, more=()):
+    """One thing that can stand anywhere: its shapes round its own middle, and what they are made of."""
+    meshes = [(ob.name, mat, *arrays) for ob in obs for mat, arrays in corners(ob).items()]
+    write_glb(os.path.join(folder, name + ".glb"), meshes)
+    write_json(folder, name, {"name": name, **dict(more)}, {m[1] for m in meshes})
 
 
 def lamp(at, colour, watts, kind, **more):
@@ -196,21 +215,51 @@ def tomb(folder):
         "beam": {"from": y_up(hole), "to": y_up(floor), "colour": t.MOON, "watts": 42000.0, "cone": 26.0, "soft": 0.35},
         # (a candle's lamp, a fire's, and the light that falls in at the way out)
         "lamps": [lamp(a, c, w, "fire" if c == t.FIRE else "candle") for a, c, w in lamps]
-                 + [lamp((0, L + 1.6, 2.4), (0.35, 0.75, 1.0), 240.0, "opening", size=1.6, to=y_up(np.array([0, L - 6, 0.6])))],
+                 + [lamp((0, L + 1.6, 2.4), (0.35, 0.75, 1.0), 240.0, "opening", size=0.8, to=y_up(np.array([0, L - 6, 0.6])))],
         "flames": [{"at": y_up(np.array(a)), "height": h, "kind": k} for a, h, k in json.loads(kit.bpy.context.scene["flames"])],
         # what shows through the way out is the graveyard's own target picture, until there is a graveyard behind it
         "cards": cards(folder) + [{"from": y_up(np.array([-4.2, L + 3.2, -0.55])), "side": [8.4, 0, 0], "up": [0, 8.4 * 9 / 16, 0], "picture": "beyond.jpg", "glow": 1.6}],
     }
+    import guns
+    # the gun someone left, floating and turning, and the mummy on its way, as they are in the picture
+    room["things"] = [
+        {"thing": "shotgun", "at": y_up(np.array([0.57, 2.26, 1.05])), "turn": turned((0.16, -0.22, math.pi - 0.35)), "floats": True,
+         "lamp": lamp((0, -0.1, -0.12), guns.linear(t.GUN), 15.0, "glow", size=0.12)},
+        {"thing": "mummy", "at": y_up(np.array([-1.70, 8.20, 0.0])), "turn": turned((0, 0, 0.12))},
+    ]
     from PIL import Image
     Image.open(os.path.join(HERE, "pictures", "graveyard.jpg")).resize((1024, 576), Image.LANCZOS).save(os.path.join(folder, "beyond.jpg"), quality=88)
     write_room(folder, "tomb", room, fine={"floor": 0.25}.items())
 
 
+def turned(euler):
+    """A turn of Blender's as nine numbers, row after row, for a thing whose own axes are y up as well."""
+    from mathutils import Euler
+    C = y_up(np.eye(3)).T
+    return (C @ np.array(Euler(euler).to_matrix()) @ C.T).ravel()
+
+
+def shotgun(folder):
+    import guns
+    kit.fresh()
+    write_thing(folder, "shotgun", [guns.shotgun(7).make("shotgun", guns.materials((176, 92, 255), "gun"))])
+
+
+def mummy(folder):
+    import monsters
+    kit.fresh()
+    m = monsters.Mummy()
+    monsters.shamble(m, 0.9)
+    m.make(monsters.materials(), light=False)
+    write_thing(folder, "mummy", [o for o in kit.bpy.data.objects if o.type == "MESH" and o.data.materials])
+
+
 # --------------------------------------------------------------------------------------------------------------- textures
 
 def surfaces(folder, keys=()):
-    """Each surface as three .jpg: colour; normal (the way it faces, from its height, x right and y up the picture); rough
-    (red: how rough, green: how high, blue: how much metal). Where a smaller picture smooths bumps away, it is made rougher."""
+    """Each surface as three .jpg: colour; normal (red and green: the way it faces, from its height, x right and y up the
+    picture; blue: how long the mean of those ways is, shorter where a smaller picture has smoothed bumps away); rough
+    (red: how rough, green: how high, blue: how much metal)."""
     from PIL import Image
     os.makedirs(folder, exist_ok=True)
     grey = lambda f: np.asarray(Image.open(f).convert("L"), np.float32) / 255
@@ -229,8 +278,8 @@ def surfaces(folder, keys=()):
         N = small(N / np.linalg.norm(N, axis=-1, keepdims=True))
         long = np.clip(np.linalg.norm(N, axis=-1), 0.3, 1)
         N /= long[..., None]
-        r = small(grey(src + "_rough.jpg"))
-        r = np.clip(r ** 4 + (1 - long) * 0.6, 0, 1) ** 0.25                # (r^4: the width of the shine, squared)
+        N[..., 2] = long * 2 - 1
+        r = small(grey(src + "_rough.jpg") ** 4) ** 0.25                    # (r^4: the width of the shine, squared)
         metal = small(grey(src + "_metal.jpg")) if os.path.exists(src + "_metal.jpg") else np.zeros_like(r)
         rgb = lambda a: Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
         colour = (np.asarray(Image.open(src + "_albedo.jpg").convert("RGB"), np.float32) / 255) ** 2.2
@@ -247,7 +296,7 @@ def main():
     if what == "surfaces":
         return surfaces(folder, rest)
     listen()
-    {"tomb": tomb}[what](folder)
+    {"tomb": tomb, "shotgun": shotgun, "mummy": mummy}[what](folder)
 
 
 if __name__ == "__main__":
