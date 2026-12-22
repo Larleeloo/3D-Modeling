@@ -1,14 +1,16 @@
 """Rooms and surfaces as Larson's Arcade loads them.
 
   to_game.py surfaces <folder> [key ...]     the textures, each as three pictures the game packs for the graphics card
-  to_game.py tomb <folder>                   the crypt of tomb.py: tomb.glb and tomb.json
+  to_game.py tomb <folder>                   the crypt of tomb.py: tomb.shapes and tomb.json
+  to_game.py graveyard <folder>              the yard of graveyard.py, with the clouds' noise for its sky
   to_game.py shotgun <folder>                the gun of guns.py, by itself, round its own middle
+  to_game.py ghost <folder>                  the ghost of monsters.py, its hem at 0, 0, 0
   to_game.py mummy <folder>                  the mummy of monsters.py in mid step, standing at 0, 0, 0
 
-A room is two files. The .glb holds its shapes, one mesh for each surface, y up: next to where a corner is, which way it
-faces and where it lies on a texture, its colour holds the kit's own numbers (red: the part's ``seed``; green: ``edge``;
-blue: ``rim``). The .json holds everything else: what each surface is made of (kit.surface's own words), the lamps, the
-flames, the fog, where to stand to see the target picture.
+A room is two files. The .shapes holds its shapes, one mesh for each surface, y up: next to where a corner is, which way it
+faces and where it lies on a texture, its marks hold the kit's own numbers (the part's ``seed``; ``edge``; ``rim``, or how much
+of the ground is path, or how far up a blade of grass; the fourth is spare). The .json holds everything else: what each surface
+is made of (kit.surface's own words), the lamps, the flames, the fog and the sky, where to stand to see the target picture.
 """
 import json
 import math
@@ -88,8 +90,9 @@ def corners(ob, fine=None):
     for i, name in enumerate(("seed", "edge")):
         if name in me.attributes:
             mark[:, i] = np.repeat(get(me.attributes[name].data, "value", len(me.polygons)), of)
-    if "rim" in me.attributes:
-        mark[:, 2] = get(me.attributes["rim"].data, "value", len(me.vertices))[vert]
+    for name in ("rim", "path"):
+        if name in me.attributes:
+            mark[:, 2] = get(me.attributes[name].data, "value", len(me.vertices))[vert]
     mat = get(me.polygons, "material_index", len(me.polygons), np.int32)[face]
     out = {}
     for m in np.unique(mat):
@@ -103,42 +106,54 @@ def corners(ob, fine=None):
     return out
 
 
-def write_glb(path, meshes):
-    """meshes: [(name, material, places, ways, uvs, marks, triangles)]; one node each."""
-    blob, views, accs, names = bytearray(), [], [], sorted({m[1] for m in meshes})
+def write_shapes(path, meshes):
+    """meshes: [(name, material, places, ways, uvs, marks, triangles)]. A small file for the game: numbers in 16 bits or less,
+    each as how far it is from the one before, low bytes and high bytes apart, and all of it packed (RoomFile.java reads it).
 
-    def put(a, kind, comp, target, norm=False, bounds=False):
-        while len(blob) % 4:
-            blob.append(0)
-        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes, "target": target})
-        blob.extend(a.tobytes())
-        acc = {"bufferView": len(views) - 1, "componentType": comp, "count": len(a) if kind != "SCALAR" else a.size, "type": kind}
-        if norm:
-            acc["normalized"] = True
-        if bounds:
-            acc["min"], acc["max"] = [float(v) for v in a.min(0)], [float(v) for v in a.max(0)]
-        accs.append(acc)
-        return len(accs) - 1
+    "LSH1", how long the list is, the list of meshes (json), and then, packed as one: for each mesh the places (3 numbers a
+    corner, between "lo" and "hi"), the ways (2 a corner, the ball folded out into a square), the uvs (2, only if "uv" says
+    between what), the marks (4 bytes), and the triangles (3 corners each)."""
+    import zlib
+    head, body = [], []
 
-    nodes, gm = [], []
+    def put(a, bits):
+        """Whole numbers, one row a corner: each column by itself, as steps, its bytes sorted by weight."""
+        for c in a.T:
+            step = np.diff(c.astype(np.int64), prepend=0)
+            step = np.where(step < 0, -2 * step - 1, 2 * step).astype(np.uint32)
+            for k in range(0, bits, 8):
+                body.append((step >> k & 255).astype(np.uint8).tobytes())
+
+    def even(a):
+        lo, hi = a.min(0), a.max(0)
+        return np.rint((a - lo) / np.maximum(hi - lo, 1e-9) * 65535).astype(np.int64), [float(v) for v in lo], [float(v) for v in hi]
+
     for name, mat, P, N, T, C, F in meshes:
-        at = {"POSITION": put(P.astype(np.float32), "VEC3", 5126, 34962, bounds=True), "NORMAL": put(N.astype(np.float32), "VEC3", 5126, 34962)}
+        order = np.full(len(P), -1, np.int64)                       # corners in the order the triangles come by them
+        flat = F.ravel()
+        first = np.sort(np.unique(flat, return_index=True)[1])
+        order[flat[first]] = np.arange(len(first))
+        old = flat[first]
+        P, N, T, C, F = P[old], N[old], T[old], C[old], order[F]
+        p, lo, hi = even(P.astype(np.float64))
+        n = N / np.maximum(np.abs(N).sum(1, keepdims=True), 1e-9)
+        o = n[:, :2].copy()
+        under = n[:, 2] < 0
+        o[under] = (1 - np.abs(n[under][:, 1::-1])) * np.where(n[under][:, :2] < 0, -1, 1)
+        h = {"name": name, "made": mat, "corners": len(P), "triangles": len(F), "lo": lo, "hi": hi}
+        put(p, 24)
+        put(np.rint((o + 1) / 2 * 2047).astype(np.int64), 16)
         if np.any(T):
-            at["TEXCOORD_0"] = put(T.astype(np.float32), "VEC2", 5126, 34962)
-        at["COLOR_0"] = put((np.clip(C, 0, 1) * 255 + 0.5).astype(np.uint8), "VEC4", 5121, 34962, norm=True)
-        small = len(P) <= 65535
-        gm.append({"name": name, "primitives": [{"attributes": at, "indices": put(F.astype(np.uint16 if small else np.uint32).ravel(), "SCALAR", 5123 if small else 5125, 34963),
-                                                 "material": names.index(mat)}]})
-        nodes.append({"name": name, "mesh": len(gm) - 1})
-    while len(blob) % 4:
-        blob.append(0)
-    doc = {"asset": {"version": "2.0", "generator": "looter_shooter/to_game.py"}, "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": gm,
-           "materials": [{"name": n} for n in names], "accessors": accs, "bufferViews": views, "buffers": [{"byteLength": len(blob)}]}
-    head = json.dumps(doc, separators=(",", ":")).encode()
-    head += b" " * (-len(head) % 4)
+            t, a, b = even(T.astype(np.float64))
+            h["uv"] = [*a, *b]
+            put(t, 24)
+        put((np.clip(C, 0, 1) * 255 + 0.5).astype(np.int64), 16)
+        put(F.reshape(-1, 1), 24 if len(P) < 1 << 22 else 32)
+        head.append(h)
+    head = json.dumps(head, separators=(",", ":")).encode()
     with open(path, "wb") as f:
-        f.write(struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(head) + 8 + len(blob)) + struct.pack("<II", len(head), 0x4E4F534A) + head + struct.pack("<II", len(blob), 0x004E4942) + blob)
-    kit.log(path, f"{len(blob) / 1e6:.1f} MB,", sum(len(m[6]) for m in meshes), "triangles,", sum(len(m[2]) for m in meshes), "corners")
+        f.write(struct.pack("<4sI", b"LSH1", len(head)) + head + zlib.compress(b"".join(body), 9))
+    kit.log(path, f"{os.path.getsize(path) / 1e6:.1f} MB,", sum(len(m[6]) for m in meshes), "triangles,", sum(len(m[2]) for m in meshes), "corners")
 
 
 def tidy(v):
@@ -157,8 +172,12 @@ def write_room(folder, name, room, fine=()):
         if ob.type != "MESH" or not ob.data.materials or ob.data.materials[0].name.startswith("card "):
             continue
         for mat, arrays in corners(ob, dict(fine).get(ob.name)).items():
+            if SURFACES[mat].get("texture") == "panes":
+                arrays[3][:, 0] = 0                                                 # (a window's picture sits where it is, in every one)
             meshes.append((ob.name, mat, *arrays))
-    write_glb(os.path.join(folder, name + ".glb"), meshes)
+    for m in meshes:
+        kit.log(f"  {m[0]:<20} {m[1]:<16} {len(m[6]):>8} triangles {len(m[2]):>8} corners")
+    write_shapes(os.path.join(folder, name + ".shapes"), meshes)
     write_json(folder, name, room, {m[1] for m in meshes})
 
 
@@ -166,7 +185,7 @@ def write_json(folder, name, room, used):
     room["surfaces"] = {k: dict(v) for k, v in SURFACES.items() if k in used}
     for v in room["surfaces"].values():
         if "texture" in v:
-            v["metres"] = float(open(os.path.join(kit.TEXTURES, v["texture"] + ".txt")).read().split()[0])
+            v["metres"] = 1.0 if v["texture"] == "panes" else float(open(os.path.join(kit.TEXTURES, v["texture"] + ".txt")).read().split()[0])
     with open(os.path.join(folder, name + ".json"), "w") as f:
         body = json.dumps(tidy(room), indent=1)
         f.write(__import__("re").sub(r"\[\s+([-\d.,\se]+?)\s+\]", lambda m: "[" + " ".join(m.group(1).split()) + "]", body) + "\n")
@@ -176,7 +195,7 @@ def write_json(folder, name, room, used):
 def write_thing(folder, name, obs, more=()):
     """One thing that can stand anywhere: its shapes round its own middle, and what they are made of."""
     meshes = [(ob.name, mat, *arrays) for ob in obs for mat, arrays in corners(ob).items()]
-    write_glb(os.path.join(folder, name + ".glb"), meshes)
+    write_shapes(os.path.join(folder, name + ".shapes"), meshes)
     write_json(folder, name, {"name": name, **dict(more)}, {m[1] for m in meshes})
 
 
@@ -230,6 +249,73 @@ def tomb(folder):
     from PIL import Image
     Image.open(os.path.join(HERE, "pictures", "graveyard.jpg")).resize((1024, 576), Image.LANCZOS).save(os.path.join(folder, "beyond.jpg"), quality=88)
     write_room(folder, "tomb", room, fine={"floor": 0.25}.items())
+
+
+def graveyard(folder):
+    import graveyard as gy
+    from PIL import Image
+    kit.fresh()
+    flames, glass = [], []
+    kit.card = lambda name, picture, size, at, *a, **k: flames.append((at, size[1] / 1.3))        # (the game draws its own)
+    lit = gy.lit_glass
+
+    def lit_glass(name, picture, strength=5.0):
+        glass.append(picture)
+        SURFACES[name] = {"texture": "panes", "uv": True, "vary": 0.0, "wear": 0, "grime": 0, "shine": strength}
+        return lit(name, picture, strength)
+    gy.lit_glass = lit_glass
+    lamps, h = gy.yard(folder)
+    metres, deep = zip(*[(float(x) for x in open(os.path.join(kit.TEXTURES, k + ".txt")).read().split()) for k in ("soil", "mud")])
+    # the ground is mud where people walk and dead turf beside it: ground_material() of graveyard.py, which the game has too
+    SURFACES["ground"] = {"texture": "soil", "over": "mud", "metres over": metres[1], "bump": 0.075 / deep[0], "bump over": 0.075 / deep[1], "ground": True}
+    SURFACES["water"]["ripples"] = True
+    SURFACES["dead grass"]["sways"] = True
+    grass = kit.bpy.data.objects["grass"].data                                                      # how far up its blade each corner is: the wind bends it there
+    grass.attributes.new("rim", "FLOAT", "POINT").data.foreach_set("value", np.tile(np.float32([0, 0, 0.35, 0.35, 1]), len(grass.vertices) // 5))
+    windows = lamps[-4:]
+    stand = np.array([float(gy.path_x(-1.2)) + 0.15, -1.2, h(float(gy.path_x(-1.2)), -1.2) + 1.65])
+    room = {
+        "name": "graveyard",
+        "stand": {"at": y_up(stand), "look": y_up(np.array(gy.LOOK)), "across": 80},
+        "inside": False,
+        "exposure": 1.6, "saturation": 1.03,
+        # a night with torn clouds and the moon behind them (kit.night), and its light
+        "sky": {"colour": [0.012, 0.024, 0.045], "toward": y_up(np.array(gy.TOWARD_MOON)), "size": 1.45, "strength": 0.85, "noise": "clouds.png"},
+        "moon": {"toward": y_up(kit.unit([0.94, -0.30, 0.66])), "colour": gy.MOON, "power": 2.1, "wide": math.radians(1.2)},
+        "fog": {"thick": 0.0050, "low": 0.046, "top": 0.75, "colour": [0.026, 0.050, 0.082], "lit": 0.017, "drift": 0.80, "ceiling": 26.0, "wide": 2.2, "reach": 70.0},
+        # the part of it people walk in: the soft light is worked out here, and the moon's shadows are drawn
+        "area": {"from": y_up(np.array([-23.0, 5.0 + 50.0, -1.6])), "to": y_up(np.array([25.0, -6.0, 13.0])), "step": 1.5},
+        # (the wet path shines with lamps far off, and the night is dark: their light is drawn as far as it can be seen)
+        "faint": 0.0025,
+        "lamps": [lamp(a, c, w, "lantern" if w > 20 else "candle") for a, c, w in lamps[:-4]] + [lamp(a, c, w / 1.3, "glow", size=0.6) for a, c, w in windows],
+        "flames": [{"at": y_up(np.array(a, float)), "height": k, "kind": "candle"} for a, k in flames],
+        "rain": 1.0,
+    }
+    path = lambda y: float(gy.path_x(y))
+    x, y = path(11.5) + 4.35, 11.8
+    room["things"] = [{"thing": "mummy", "at": y_up(np.array([a, b, h(a, b) + 0.02])), "turn": turned((0, 0, t))}
+                      for a, b, t in ((path(6.9) + 0.30, 6.9, -0.35), (path(13.8) - 0.60, 13.8, 0.12), (path(11.6) - 3.6, 11.6, 0.35), (path(19.5) + 3.6, 19.5, -0.2), (path(24.8) + 0.2, 24.8, 0.0), (path(22.0) - 5.2, 22.0, 0.3))]
+    room["things"].append({"thing": "ghost", "at": y_up(np.array([x, y, h(x, y) + 0.45])), "turn": turned((0.08, 0, -0.95)), "drifts": True,
+                           "lamp": lamp((0, 0, 1.25), (0.40, 0.74, 1.0), 16.0, "glow", size=0.25)})
+    G = np.random.default_rng(3).random((256, 256)).astype(np.float32)                              # (night()'s own noise)
+    Image.fromarray((G * 255 + 0.5).astype(np.uint8)).save(os.path.join(folder, "clouds.png"))
+    write_room(folder, "graveyard", room)
+    pane = Image.open(glass[0]).convert("RGB")
+    os.makedirs(os.path.join(folder, "surfaces"), exist_ok=True)
+    pane.save(os.path.join(folder, "surfaces", "panes_colour.jpg"), quality=92)
+    Image.new("RGB", (64, 64), (128, 128, 255)).save(os.path.join(folder, "surfaces", "panes_normal.jpg"), quality=95)
+    Image.new("RGB", (64, 64), (46, 128, 0)).save(os.path.join(folder, "surfaces", "panes_rough.jpg"), quality=95)
+
+
+def ghost(folder):
+    import monsters
+    kit.fresh()
+    monsters.ghost((0, 0, 0), 0.0)
+    SURFACES["ghost"] = {"ghost": True, "colour": (0.40, 0.74, 1.0), "strength": 0.80}
+    for o in kit.bpy.data.objects:
+        o.rotation_euler = (0, 0, 0)
+    kit.bpy.context.view_layer.update()
+    write_thing(folder, "ghost", [o for o in kit.bpy.data.objects if o.type == "MESH" and o.data.materials], {"casts": False})
 
 
 def turned(euler):
@@ -296,7 +382,7 @@ def main():
     if what == "surfaces":
         return surfaces(folder, rest)
     listen()
-    {"tomb": tomb, "shotgun": shotgun, "mummy": mummy}[what](folder)
+    {"tomb": tomb, "graveyard": graveyard, "shotgun": shotgun, "mummy": mummy, "ghost": ghost}[what](folder)
 
 
 if __name__ == "__main__":
