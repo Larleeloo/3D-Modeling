@@ -58,7 +58,7 @@ its pieces against them.
 | Larger prop, such as a headstone or a brazier | 3,000 | 2,946 |
 | Showpiece, such as the sarcophagus | 8,000 | 6,874 |
 | Tree | 24,000 | 22,610 |
-| Monster | 25,000 | 116,870 |
+| Monster | 25,000 | 114,324 |
 | Boss | 60,000 | none yet |
 | Gun in your hands | 20,000 | 18,966 |
 | Gun on the ground, or in someone else's hands | 4,000 | 18,966 |
