@@ -218,10 +218,50 @@ def cards(folder):
     return out
 
 
+def closed(t, m, lamps):
+    """The picture looks into the crypt from a bay that is not there: here it is, so that one can turn round in it, with two
+    candles in its corners; the corners of the far wall are shut, and all of it stands in the dark, for its stones have gaps."""
+    import graves as g
+    st, v, w, c, near, L = kit.Piece(31), kit.Piece(32), kit.Piece(33), kit.Piece(34), -4.2, t.BAY * t.BAYS
+    for s in (-1, 1):
+        g.column(st, (s * t.NAVE, near, 0), t.TOP, 0.27)
+        g.across(st, (s * t.NAVE, near), (s * t.NAVE, 0), t.TOP, 1.9, 0, 9)
+        x0, x1 = sorted((s * t.NAVE, s * t.AISLE))
+        g.bay(v, x0, x1, near, 0, t.TOP, 1.45, 0, 1, 6)
+        g.spandrel(v, (s * t.NAVE, near), (s * t.NAVE, 0), t.TOP, 1.9, 2.95)
+        for y in (near, L):
+            st.block((0.36, 0.36, 4.6), (s * (t.AISLE - 0.04), y - 0.04 * (1 if y > 0 else -1), 2.3), 0.03)
+        kit.wall(w, -near, t.TOP + 1.6, (s * t.AISLE, 0 if s > 0 else near, 0), (0, 0, -s * math.pi / 2), 0.42, 0.35, bevel=0.022)
+        f = []
+        g.candles(c, (s * 4.75, near + 0.42, 0), 5, 0.13, 0, f)
+        x, y, z = np.mean([a for a, _ in f], 0)
+        lamps.append(((x, y, z + 0.16), t.CANDLE, 9.0))
+        kit.remember("flames", json.loads(kit.bpy.context.scene["flames"]) + [([float(k) for k in a], float(h), "candle") for a, h in f])
+    g.bay(v, -t.NAVE, t.NAVE, near, 0, t.TOP, 2.95, 0, 1, 9)
+    v.make("vault near", [m["vault"], m["stone"]])
+    st.make("columns near", [m["stone"]])
+    w.make("walls near", [m["stone"]])
+    c.make("candles near", [m["wax"]])
+    # behind the stones: a sheet on every side, open at the way out and well round the hole in the vault
+    d, X, Y0, Y1, Z = kit.Piece(35), 6.6, near - 0.5, L + 0.46, 6.2
+    sheet = lambda *P: d.add(P, [(0, 1, 2, 3)], 0, seed=0.0)
+    for x in (-X, X):
+        sheet((x, Y0, -0.2), (x, Y1, -0.2), (x, Y1, Z), (x, Y0, Z))
+    sheet((-X, Y0, -0.2), (X, Y0, -0.2), (X, Y0, Z), (-X, Y0, Z))
+    for x0, x1, z0 in ((-X, -1.5, -0.2), (-1.5, 1.5, 4.5), (1.5, X, -0.2)):
+        sheet((x0, Y1, z0), (x1, Y1, z0), (x1, Y1, Z), (x0, Y1, Z))
+    x0, x1, y0, y1 = -1.6, 5.6, 5.4, 12.6
+    for a, b, e, f in ((-X, Y0, X, y0), (-X, y1, X, Y1), (-X, y0, x0, y1), (x1, y0, X, y1)):
+        sheet((a, b, Z), (e, b, Z), (e, f, Z), (a, f, Z))
+    d.make("dark", [kit.plain("dark", (0.012, 0.010, 0.008), 1.0)])
+
+
 def tomb(folder):
     import tomb as t
     kit.fresh()
-    lamps = t.crypt(t.materials(), folder if os.path.isdir(folder) else "/tmp")
+    m = t.materials()
+    lamps = t.crypt(m, folder if os.path.isdir(folder) else "/tmp")
+    closed(t, m, lamps)
     L = t.BAY * t.BAYS
     hole, floor = np.array([t.HOLE[0] + 2.1, t.HOLE[1] - 3.0, 17.5]), np.array([0.62, 10.55, 0.4])
     room = {
@@ -251,6 +291,34 @@ def tomb(folder):
     write_room(folder, "tomb", room, fine={"floor": 0.25}.items())
 
 
+def behind(gy, h):
+    """What the picture does not show, for it is behind who looks: the yard's own wall and its gate, the road outside, and
+    hills all the way round."""
+    import graves as g
+    of = kit.bpy.data.materials
+    v = np.linspace(0, 1, 40)
+    gy.land(of["ground"], 160, (-5 - 4 * v - 60 * v ** 2)[::-1], "land behind")
+    gy.hills(of["hill"], (1.25, 2 * math.pi - 1.25), (200, 30), "hills behind")
+    st, ir, Y = kit.Piece(41), kit.Piece(42), -3.7
+    gx = float(gy.path_x(Y))
+    for s in (-1, 1):
+        # (in lengths that go down into the ground where it dips)
+        for k in range(3):
+            x = gx + s * (1.45 + 8 * k)
+            low = min(h(x + s * 8 * t, Y) for t in (0, 0.25, 0.5, 0.75, 1))
+            kit.wall(st, 8, 2.52, (x if s < 0 else x + 8, Y, low - 0.1), (0, 0, math.pi), 0.42, 0.45)
+            st.block((7.98, 0.16, 2.5), (x + s * 4, Y - 0.24, low + 1.15), 0.01)                      # (no light between its stones)
+            for i in range(9):
+                st.block((0.88, 0.62, 0.13), (x + s * (i + 0.5) * 8 / 9, Y - 0.22, low + 2.48), 0.03, (0, 0, st.rng.normal(0, 0.01)))
+        z = h(gx + s * 1.62, Y)
+        for zz, a, b in ((0.15, 0.96, 0.4), (1.35, 0.80, 2.2), (2.52, 0.98, 0.18), (2.66, 0.80, 0.12)):
+            st.block((a, a, b), (gx + s * 1.62, Y - 0.2, z + zz), 0.03)
+        g.urn(st, (gx + s * 1.62, Y - 0.2, z + 2.72), 1.4)
+        g.railing(ir, (gx + s * 1.20, Y - 0.2, h(gx, Y)), (gx + s * 0.03, Y - 0.2, h(gx, Y)), 2.05, 0, 0.13, 0.0, 0.0)
+    st.make("yard wall", [of["gravestone"]])
+    ir.make("yard gate", [of["iron"]])
+
+
 def graveyard(folder):
     import graveyard as gy
     from PIL import Image
@@ -265,6 +333,7 @@ def graveyard(folder):
         return lit(name, picture, strength)
     gy.lit_glass = lit_glass
     lamps, h = gy.yard(folder)
+    behind(gy, h)
     metres, deep = zip(*[(float(x) for x in open(os.path.join(kit.TEXTURES, k + ".txt")).read().split()) for k in ("soil", "mud")])
     # the ground is mud where people walk and dead turf beside it: ground_material() of graveyard.py, which the game has too
     SURFACES["ground"] = {"texture": "soil", "over": "mud", "metres over": metres[1], "bump": 0.075 / deep[0], "bump over": 0.075 / deep[1], "ground": True}
@@ -289,7 +358,7 @@ def graveyard(folder):
         "faint": 0.0025,
         "lamps": [lamp(a, c, w, "lantern" if w > 20 else "candle") for a, c, w in lamps[:-4]] + [lamp(a, c, w / 1.3, "glow", size=0.6) for a, c, w in windows],
         "flames": [{"at": y_up(np.array(a, float)), "height": k, "kind": "candle"} for a, k in flames],
-        "rain": 1.0,
+        "rain": 0.0,
     }
     path = lambda y: float(gy.path_x(y))
     x, y = path(11.5) + 4.35, 11.8

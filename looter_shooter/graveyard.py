@@ -52,12 +52,12 @@ def height(x, y):
     return float(ground(np.array([x]), np.array([y]))[0][0])
 
 
-def land(m):
-    """The ground, fine underfoot and coarser far off."""
-    u = np.linspace(-1, 1, 420)
+def land(m, across=420, ys=None, name="land"):
+    """The ground, fine underfoot and coarser far off. ys: where its rows are."""
+    u = np.linspace(-1, 1, across)
     xs = np.sign(u) * (9 * np.abs(u) + 62 * np.abs(u) ** 4)
     v = np.linspace(0, 1, 560)
-    ys = -5 + 32 * v + 72 * v ** 3.4
+    ys = -5 + 32 * v + 72 * v ** 3.4 if ys is None else ys
     X, Y = np.meshgrid(xs, ys)
     H, path = ground(X, Y)
     V = np.stack([X, Y, H], -1).reshape(-1, 3)
@@ -65,12 +65,12 @@ def land(m):
     i, j = np.meshgrid(np.arange(n - 1), np.arange(k - 1), indexing="ij")
     a = (i * k + j).ravel()
     F = np.stack([a, a + 1, a + k + 1, a + k], 1)
-    me = kit.bpy.data.meshes.new("land")
+    me = kit.bpy.data.meshes.new(name)
     me.from_pydata(V.tolist(), [], F.tolist())
     me.polygons.foreach_set("use_smooth", np.ones(len(F), bool))
     me.attributes.new("path", "FLOAT", "POINT").data.foreach_set("value", path.ravel().astype(np.float32))
     me.materials.append(m)
-    ob = kit.bpy.data.objects.new("land", me)
+    ob = kit.bpy.data.objects.new(name, me)
     kit.bpy.context.scene.collection.objects.link(ob)
     return ob
 
@@ -337,9 +337,9 @@ def crow(p, at, heading=0.0, mat=0, size=1.0):
     return p.add(V, F, mat, at, (0, 0, heading), size)
 
 
-def hills(m):
-    """The land beyond the wall: ridges, and on them what the next rooms are."""
-    a, r = np.meshgrid(np.linspace(-1.25, 1.25, 260), np.linspace(0, 1, 60) ** 1.8, indexing="ij")
+def hills(m, way=(-1.25, 1.25), n=(260, 60), name="hills"):
+    """The land beyond the wall: ridges, and on them what the next rooms are. way: from where to where round the yard, 0 is ahead."""
+    a, r = np.meshgrid(np.linspace(*way, n[0]), np.linspace(0, 1, n[1]) ** 1.8, indexing="ij")
     R = 95 + 1100 * r
     X, Y = np.sin(a) * R, np.cos(a) * R
     P = np.stack([X.ravel(), Y.ravel(), 0 * X.ravel()], 1)
@@ -349,7 +349,7 @@ def hills(m):
     F = [(i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j) for i in range(n - 1) for j in range(k - 1)]
     p = Piece(1)
     p.add(V, F, 0, seed=0.5)
-    p.make("hills", [m])
+    p.make(name, [m])
     at = lambda x, y: float(np.interp(0, [0], [V[np.argmin((V[:, 0] - x) ** 2 + (V[:, 1] - y) ** 2), 2]]))
     return at
 
