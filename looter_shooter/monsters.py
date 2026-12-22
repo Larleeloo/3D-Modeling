@@ -15,7 +15,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import graves
 import kit
-from bodies import MIX, Body, between
+from bodies import MIX, Body
 from kit import Piece, carve, cut, d_ball, d_limb, join, noise, rot, unit
 
 DRY = {"Hips": 0.84, "Spine": 0.76, "Spine1": 0.82, "Spine2": 0.90, "Neck": 0.70, "Shoulder": 0.80, "Arm": 0.66, "ForeArm": 0.68, "HandThumb": 0.80, "HandIndex": 0.76, "HandMiddle": 0.76,
@@ -25,7 +25,7 @@ DRY = {"Hips": 0.84, "Spine": 0.76, "Spine1": 0.82, "Spine2": 0.90, "Neck": 0.70
 def dried(body, how=1.0):
     """The body with its flesh gone (how much: 0..1): every point drawn toward the bones it hangs on. Changes it in place."""
     V, F, UV, W, m = body.parts["Body"]
-    keep, at = np.ones(len(V)), np.zeros_like(V)
+    at = np.zeros_like(V)
     k = np.zeros(len(V))
     for i, n in enumerate(body.names):
         w = W[:, i]
@@ -209,7 +209,7 @@ class Mummy:
         H, self.TF = carve(lambda P: graves.teeth_shape(P, False), (-4, -9.5, -9), (4, -2, -4), 0.12, 1200)        # the lower ones are behind the wrappings
         self.TV = H * 0.01 + self.head_at
         head = BVHTree.FromPolygons(self.HV.tolist(), HF)
-        p, r = self.p, self.p.rng
+        p = self.p
         parts = []                                                                                 # (first point, last, bone or None)
 
         def mark(bone, do):
@@ -305,7 +305,6 @@ class Mummy:
         q = Piece(seed)
         q.V, q.N, q.F, q.UV, q.seed, q.edge, q.mat, q.rim, q.count = [X], [M], list(self.p.F), list(self.p.UV), list(self.p.seed), list(self.p.edge), list(self.p.mat), [np.concatenate(self.p.rim)], len(X)
         r = q.rng
-        outward = lambda k: M[k]
         low = [k for k in r.permutation(len(X)) if self.p.count and abs(M[k][2]) < 0.6]
         spots = 0
         for k in low:                                                                              # loose ends, mostly from the arms and the waist

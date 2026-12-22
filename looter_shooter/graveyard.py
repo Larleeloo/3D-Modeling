@@ -12,7 +12,6 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bodies
 import graves as g
 import kit
 import monsters
@@ -557,7 +556,6 @@ def yard(work, seed=17):
     mausoleum(ma, (9.3, 18.5, h(9.3, 18.5) - 0.15), -0.42)
     ma.make("mausoleum", [m["stone"], m["slate"], lit_glass("cold glass", pic, 0.8), m["wood"], m["iron"], m["dark"]])
     cr = Piece(13)
-    near = sorted(spots, key=lambda q: abs(q[0] - path_x(q[1])) + 0.25 * q[1])
     crow(cr, (gx + 1.62, 27.0, h(gx + 1.9, 27) + 3.1), 2.2, 0, 1.2)
     crow(cr, (GRAVE[0] - 0.92, GRAVE[1] - 0.85, h(X - 1.05, Y - 0.75) + 1.115), 0.6)
     cr.make("crows", [m["crow"]])

@@ -198,7 +198,7 @@ def crypt(m, out="/tmp", seed=11, eye=(-0.55, -1.85)):
             k = h / 0.72
             kit.card("fire", pics[(i + j) % 3], (0.34 * k, h * (0.75 + 0.25 * (j % 3))), c + np.array([(j - 2) * 0.09, 0.03 * (j % 2), -0.02]) * k, face(c), 9.0)
     for x, y, z, t, s in ((-NAVE + 0.35, 4.0, TOP + 0.42, 0.0, 0.95), (NAVE - 0.35, 0.4, TOP + 0.5, math.pi, 1.2), (-AISLE + 0.05, 3.9, TOP + 1.0, 0.3, 1.1), (NAVE - 0.35, 8.0, TOP + 0.42, math.pi, 0.9)):
-        web = kit.card("web", webs[i % 2], (s, s), (x + (s / 2 if t < 1 else -s / 2), y, z - s), (0, 0, t))
+        kit.card("web", webs[i % 2], (s, s), (x + (s / 2 if t < 1 else -s / 2), y, z - s), (0, 0, t))
         i += 1
     for at, c, watts in lamps:
         kit.lamp(at, c, watts, 0.05 if watts < 50 else 0.13)

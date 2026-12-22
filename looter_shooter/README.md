@@ -70,7 +70,7 @@ its pieces against them.
   the fine detail kept in its texture, and later monsters are made the same
   way. Guns on the ground get simpler copies too.
 * **On screen at once:** about 500,000 triangles indoors and 1,200,000
-  outdoors. The graveyard picture has 1.65 million, so in the game its grass
+  outdoors. The graveyard picture has 1.63 million, so in the game its grass
   thins out with distance.
 * **Texture detail:** 512 pixels for each metre of wall or prop and 256 for
   each metre of ground. Monsters, guns and showpieces each get pictures 2,048
@@ -88,7 +88,7 @@ python -m venv blender
 blender/bin/pip install bpy==5.2.5 numpy scipy Pillow OpenEXR
 cd looter_shooter
 ../blender/bin/python surfaces.py                      # the textures: about two minutes, 217 MB, not kept in git
-../blender/bin/python graveyard.py                     # 1920 x 1080, about fifteen minutes on four cores
+../blender/bin/python graveyard.py                     # 1920 x 1080: fifteen minutes on four cores, the others up to forty
 export LOOTER_BEYOND=$PWD/work/graveyard.jpg           # what shows through the tomb's far door
 ../blender/bin/python tomb.py
 ../blender/bin/python monster.py

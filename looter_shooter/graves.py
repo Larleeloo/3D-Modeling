@@ -611,7 +611,6 @@ def headstone(p, at, kind="round", size=(0.62, 0.14, 0.95), turn=(0, 0, 0), mat=
         q = np.stack([np.cos(a) * w / 2, h - w * 0.42 + np.sin(a) * w * 0.42], 1)
     out = np.concatenate([[(-w / 2, -0.2)], q, [(w / 2, -0.2)]])
     mid = np.array([0, (h - 0.2) / 2])
-    rings = [(t / 2, 1.0, 0), (t / 2, 1.0, 1), (t / 2 - 0.016, 0.965, 1)]
     b = 0.016
     inner = out + unit2(mid - out) * b * 1.4
     V, F, E = [], [], []

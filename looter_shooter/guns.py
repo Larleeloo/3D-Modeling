@@ -14,7 +14,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import graves
 import kit
-from kit import Piece, rot
+from kit import Piece
 
 IRON, BRASS, WALNUT, GLASS, LIGHT, STEEL, LEATHER, DARK, STRIP = range(9)
 ALONG = (0, math.pi / 2, 0)                                    # turns a lathe's axis from z to x
@@ -188,7 +188,7 @@ def sheet(out):
     kit.fresh()
     p = shotgun()
     kit.log("shotgun", p.triangles(), "triangles")
-    gun = p.make("shotgun", materials((90, 210, 230)))
+    p.make("shotgun", materials((90, 210, 230)))
     kit.sky((0.16, 0.18, 0.22), 1.0)
     kit.lamp((0.4, 1.2, 1.3), (1.0, 0.82, 0.62), 22, 0.35)
     kit.lamp((-0.8, 0.6, 0.5), (0.5, 0.65, 1.0), 9, 0.3)

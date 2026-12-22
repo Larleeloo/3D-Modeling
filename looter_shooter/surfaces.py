@@ -168,7 +168,6 @@ def blocks(seed=30):
 
 def flags(seed=50):
     """A floor of worn flagstones with muddy joints, wet in the low places."""
-    n = N
     swell = noise(seed, 1, 5, 1.6)
     f1, f2, who = cells(seed + 1, 16, 0.55, square=True)
     wob = noise(seed + 2, 3, 40, 1.7) * 14, noise(seed + 3, 3, 40, 1.7) * 14

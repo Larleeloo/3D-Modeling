@@ -36,7 +36,7 @@ def in_hand(eye, to):
     R = np.stack([fwd, side, np.cross(fwd, side)], 1)
     at = np.asarray(eye, float) + f * 0.42 - left * 0.158 - up * 0.168
     p = guns.shotgun()
-    gun = p.make("gun", guns.materials(RGB))
+    p.make("gun", guns.materials(RGB))
     tree = bodies.solid(p)
     b = bodies.Body("masculine", ("Body", "Cloth_Shirt_04_Flannel"))
     grip = kit.unit([0.38, 0, 0.92])

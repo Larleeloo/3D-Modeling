@@ -88,6 +88,12 @@ def gun_mark(s, x, y, w, kind, c):
     s.poly([(x + a * w / 100, y + (b - 45) * w / 100) for a, b in GUNS[kind]], c)
 
 
+def key(s, x, y, letter):
+    """A key to press."""
+    s.box(x, y, 26, 25, (255, 255, 255, 40), 6, (255, 255, 255, 150), 1.4)
+    s.text(x + 13, y + 19, letter, 15, WHITE, "SemiBold", "ms")
+
+
 def shown(rgb):
     return (*rgb, 255)
 
@@ -123,7 +129,7 @@ def draw(img, rgb):
     s.bar(118, 1080 - 92, 262, 9, 0.40, (120, 208, 255))
     s.bar(118, 1080 - 74, 262, 20, 0.76, (236, 84, 76), notch=4)
     s.text(380, 1080 - 36, "shield 30", 15, (150, 214, 255, 255), "Medium", "rs")
-    # bottom middle: ten slots
+    # bottom middle: ten slots; the mouse wheel moves along them, and Q uses the chosen one
     n, a = 10, 58
     x0 = W / 2 - (n * a + (n - 1) * 7) / 2
     items = {0: ("health", 2), 1: ("shield", 1), 2: ("grenade", 3), 3: ("speed", 1), 4: ("pistol", 0), 5: ("aim", 1)}
@@ -152,7 +158,8 @@ def draw(img, rgb):
             gun_mark(s, cx - 24, cy - 2, 48, "pistol", (214, 70, 96, 255))
         if q > 1:
             s.text(x + a - 6, y + a - 6, str(q), 15, WHITE, "SemiBold", "rs")
-        s.text(x + 6, y + 15, str((i + 1) % 10), 11, DIM)
+        if i == 2:
+            key(s, cx - 13, y - 34, "Q")
     # bottom right: the three guns, what is loaded, the four ammos
     x = W - 28 - 372
     s.box(x, 1080 - 28 - 150, 372, 150)
@@ -201,8 +208,7 @@ def tag(s, x, y, rgb, rows, to=None):
         else:
             s.line([(q - 5, yy - 6), (q + 5, yy - 6)], DIM, 2.4)
     yy = y + h - 14
-    s.box(x + 14, yy - 19, 26, 25, (255, 255, 255, 40), 6, (255, 255, 255, 150), 1.4)
-    s.text(x + 27, yy, "E", 15, WHITE, "SemiBold", "ms")
+    key(s, x + 14, yy - 19, "E")
     s.text(x + 50, yy, "take, and drop yours", 15, SOFT)
 
 
