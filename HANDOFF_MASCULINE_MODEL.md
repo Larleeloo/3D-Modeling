@@ -25,7 +25,7 @@ to choose between the two bodies.
 * **The masculine model is built** (2026-10-04), the other way round from
   the table below: her finished body is fitted to his shape and everything of
   hers moved onto it (`masculine_model_fit.py`, `masculine_model_transfer.py`;
-  the README's *The masculine model* says how), then her scripts, copied as
+  the README's *The original masculine model* says how), then her scripts, copied as
   `masculine_model_*.py`, authored his 56 states, weapons and clips on his
   rig - every hand on its grip, nothing out of reach. His working file is
   `generic_masculine_model/generic_masculine_model.blend`.
@@ -40,7 +40,7 @@ to choose between the two bodies.
   does (`masculine_model_weapons.py`); and an item that shows in none of the
   drawing's sample sheets takes its colours from all of them
   (`masculine_model_pixel_art.py` - his gold pendant, hidden under the
-  flannel's collar in every sample, had been drawn grey). The README's *The masculine model*
+  flannel's collar in every sample, had been drawn grey). The README's *The original masculine model*
   says how to redo an item.
 * **The game's side is done**: a sprites folder per body
   (`assets/sprites_masculine/`, `assets/closeups_masculine/`), chosen by the
