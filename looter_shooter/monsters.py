@@ -66,7 +66,7 @@ def dead_head(P):
     d = graves.skull_shape(P, True, False, GAPE)
     d = join(d, d_limb(Q, (6.4, -2.4, -2.0), (5.2, -0.8, -8.0), 0.55, 0.60), 0.9)                 # what is left of the cheeks
     for (y0, z0), (y1, z1), r in (((-6.6, -4.6), (-3.9, -10.0), 0.20), ((-5.6, -4.4), (-3.2, -9.6), 0.16), ((-4.6, -4.2), (-2.4, -9.0), 0.26)):
-        d = join(d, d_limb(Q, (3.75 - 0.1 * y0 * 0, y0, z0), (3.45, y1, z1), r), 0.55)            # skin torn into strings at the corners of the mouth
+        d = join(d, d_limb(Q, (3.75, y0, z0), (3.45, y1, z1), r), 0.55)            # skin torn into strings at the corners of the mouth
     d = join(d, d_limb(Q, (0.4, -7.45, -5.55), (2.3, -6.3, -5.4), 0.26, 0.26), 0.25)               # lips drawn back from the teeth
     d = join(d, d_ball(Q, (7.0, 1.6, -0.6), (0.9, 1.7, 2.2)), 0.6)                               # an ear
     d = join(d, d_limb(Q, (0.0, -9.3, -1.2), (0.0, -8.7, 0.6), 0.36, 0.6), 0.5)                   # the ridge of the nose
@@ -144,7 +144,7 @@ def wind(p, limb, s0, s1, width, overlap=0.35, lift=0.003, slant=0.0, seed=0, tu
     t = (p.rng.uniform(0, 6.283) if start is None else start) + u * n * 2 * np.pi
     a = p.rng.uniform(0, 6.283, 4)
     drift = wobble * width / L * (np.sin(t * 0.37 + a[0]) + 0.7 * np.sin(t * 0.81 + a[1]))
-    s = s0 + (s1 - s0) * u + drift + slant * np.cos(t + a[2] * 0)
+    s = s0 + (s1 - s0) * u + drift + slant * np.cos(t)
     w = width * (1 + 0.16 * np.sin(t * 0.53 + a[3])) / L
     c = np.linspace(-0.5, 0.5, across)
     S = s[:, None] + c[None, :] * w[:, None]
@@ -390,7 +390,8 @@ def shamble(m, phase=0.0, arms=1.0):
 # ------------------------------------------------------------------------------------------------- the risen: zombies in what they were buried in
 
 def rotten(mat, tint, patches, holes=0.0, scale=7.0):
-    """One of the arcade's own materials gone bad: tinted, blotched, and worn through if ``holes`` says so."""
+    """One of the arcade's own materials gone bad: tinted, blotched, and worn through if ``holes`` says so. It reads three marks of the
+    mesh: "gone" (torn away from about 0.5 up), "dark" (sunken) and "blood"."""
     m = mat.copy()
     t = m.node_tree
     n = kit.Nodes(t)
@@ -401,31 +402,72 @@ def rotten(mat, tint, patches, holes=0.0, scale=7.0):
     blot = n("ShaderNodeTexNoise", _Vector=at, _Scale=scale, _Detail=5.0, _Roughness=0.65).outputs[0]
     col = n.mix(1.0, col, tint, "MULTIPLY")
     col = n.mix(n.range(blot, 0.50, 0.66), col, n.mix(1.0, col, patches, "MULTIPLY"))
-    t.links.new(col, b.inputs["Base Color"])
+    mark = lambda name: n("ShaderNodeAttribute", attribute_name=name).outputs["Fac"]
+    col = n.mix(n.math("MULTIPLY", mark("dark"), 0.90), col, (0.030, 0.016, 0.014))
+    drip = n("ShaderNodeTexNoise", _Vector=n("ShaderNodeVectorMath", operation="MULTIPLY", _0=at, _1=(1.0, 1.0, 0.35)), _Scale=34.0, _Detail=4.0, _Roughness=0.6).outputs[0]
+    blood = n.math("MULTIPLY", mark("blood"), n.range(drip, 0.36, 0.56), True)
+    t.links.new(n.mix(blood, col, (0.085, 0.008, 0.006)), b.inputs["Base Color"])
+    left = n.math("SUBTRACT", 1.0, n.range(n.math("ADD", mark("gone"), n.math("MULTIPLY", n.math("SUBTRACT", blot, 0.5), 1.6)), 0.49, 0.51))
     if holes:
         worn = n("ShaderNodeTexNoise", _Vector=at, _Scale=scale * 1.7, _Detail=6.0, _Roughness=0.7).outputs[0]
-        t.links.new(n.math("LESS_THAN", worn, 0.5 + 0.17 * (1 - holes)).outputs[0], b.inputs["Alpha"])
+        left = n.math("MULTIPLY", left, n.math("LESS_THAN", worn, 0.5 + 0.17 * (1 - holes)))
+    t.links.new(left.outputs[0], b.inputs["Alpha"])
     return m
+
+
+def near(V, c, r):
+    """1 at a place of the standing body, falling away around it."""
+    return np.exp(-(((V - np.asarray(c, float)) / np.asarray(r, float)) ** 2).sum(1))
 
 
 class Zombie:
     """One of the dead, in its clothes; pose its ``b`` and make() it as often as wanted."""
 
-    def __init__(self, which="masculine", clothes=("Cloth_Shirt_02_ButtonDown", "Cloth_Pants_02_TailoredChinos", "Cloth_Shoes_02_LeatherLoafers")):
+    def __init__(self, which="masculine", clothes=("Cloth_Shirt_02_ButtonDown", "Cloth_Pants_02_TailoredChinos", "Cloth_Shoes_02_LeatherLoafers"), torn=(0.40, 0.46, 0.40, 0.17)):
+        """torn: how far out its right and left sleeve still reach, and how far down its right and left trouser leg."""
         self.clothes = clothes
         self.b = dried(Body(which, ("Body", "Eye_L", "Eye_R", "Hair") + tuple(clothes)), 0.55)
         P = self.b.parts
-        self.mats = {"Body": rotten(P["Body"][4], (0.52, 0.60, 0.46), (0.42, 0.22, 0.18), 0, 9.0)}
+        self.mats = {"Body": rotten(P["Body"][4], (0.92, 1.12, 0.84), (0.50, 0.30, 0.27), 0, 9.0)}
         for c in clothes:
-            self.mats[c] = rotten(P[c][4], (0.31, 0.27, 0.215), (0.45, 0.34, 0.25), 0.0 if "Shoes" in c else 0.8)
+            self.mats[c] = rotten(P[c][4], (0.21, 0.185, 0.145), (0.42, 0.33, 0.25), 0.0 if "Shoes" in c else 0.55)
         if "Hair" in P:
-            self.mats["Hair"] = rotten(P["Hair"][4], (0.5, 0.5, 0.5), (0.4, 0.4, 0.4))
-        self.eye = kit.glow("risen eye", (1.0, 0.62, 0.16), 9.0)
+            self.mats["Hair"] = rotten(P["Hair"][4], (0.55, 0.52, 0.48), (0.5, 0.5, 0.5), 0.75, 22.0)
+        self.eye = kit.glow("risen eye", (1.0, 0.56, 0.12), 7.0)
+        # the face falls in: sockets, cheeks and temples sink, the eyes shrink back to points of light
+        eyes = [P[k][0].mean(0) for k in ("Eye_L", "Eye_R")]
+        V, F, UV, W, m = P["Body"]
+        X = V.copy()
+        for e in eyes:
+            s = np.sign(e[0])
+            for c, r, d in (((s * 0.012, 0.000, -0.056), (0.017, 0.030, 0.022), (-s * 0.0110, 0.0050, 0)), ((s * 0.034, 0.040, 0.034), (0.020, 0.030, 0.028), (-s * 0.0080, 0, 0)),
+                            ((0, -0.010, -0.004), (0.020, 0.022, 0.013), (0, 0.0055, 0)), ((s * 0.006, -0.012, -0.022), (0.024, 0.025, 0.007), (0, -0.0030, 0))):
+                X += near(V, e + c, r)[:, None] * np.array(d)
+        P["Body"] = (X, F, UV, W, m)
+        for k, e in zip(("Eye_L", "Eye_R"), eyes):
+            V_, *rest = P[k]
+            P[k] = (e + (V_ - e) * 0.60 + [0, -0.0005, 0], *rest)
+        mid = np.mean(eyes, 0)
+        self.marks = {}
+        for part in P:
+            V = P[part][0]
+            x, z = V[:, 0], V[:, 2]
+            k = {"dark": np.zeros(len(V)), "blood": np.zeros(len(V)), "gone": np.zeros(len(V))}
+            if part == "Body":
+                k["dark"] = np.clip(sum(near(V, e + [0, -0.008, -0.002], (0.020, 0.040, 0.0145)) for e in eyes) * 1.25, 0, 1)
+                k["blood"] = np.clip(near(V, mid + [0.004, -0.02, -0.092], (0.030, 0.05, 0.034)) * 1.5 + near(V, mid + [0.01, 0, -0.17], (0.045, 0.09, 0.07)) * 0.9, 0, 1)
+                k["dark"] = np.maximum(k["dark"], np.clip((np.abs(x) - 0.60) / 0.16, 0, 0.75))    # the hands it dug itself out with
+            elif "Shirt" in part:
+                k["gone"] = np.clip(0.5 + (np.abs(x) - np.where(x < 0, torn[0], torn[1])) / 0.10, 0, 1.4)
+                k["blood"] = np.clip(near(V, (0.02, -0.14, 1.36), (0.085, 0.12, 0.13)) * 1.3, 0, 1)
+            elif "Pants" in part:
+                k["gone"] = np.clip(0.5 + (np.where(x < 0, torn[2], torn[3]) - z) / 0.12, 0, 1.4)
+            self.marks[part] = k
 
     def make(self, at, heading=0.0, name="risen", subdivide=0):
         self.b.base = (rot(0, 0, heading), np.asarray(at, float))
         for part in self.b.parts:
-            self.b.make(part, f"{name} {part}", subdivide=subdivide, mat=self.eye if "Eye" in part else self.mats[part])
+            self.b.make(part, f"{name} {part}", subdivide=subdivide, mat=self.eye if "Eye" in part else self.mats[part], marks=self.marks[part])
 
 
 def stagger(b, phase=0.0, reach_=0.6, lean=0.25, tilt=0.2):
@@ -439,6 +481,19 @@ def stagger(b, phase=0.0, reach_=0.6, lean=0.25, tilt=0.2):
     b.curl("Right", (0.30, 0.36, 0.42, 0.5)).curl("Left", (0.35, 0.42, 0.48, 0.5))
     b.aim("LeftUpLeg", (0.06, -0.34 * s, -0.94)).aim("LeftLeg", (0.02, 0.16 + 0.20 * max(0, -s), -0.97)).aim("LeftFoot", (0.06, -0.86, -0.42))
     b.aim("RightUpLeg", (-0.06, 0.34 * s, -0.94)).aim("RightLeg", (-0.02, 0.16 + 0.20 * max(0, s), -0.97)).aim("RightFoot", (-0.12, -0.86, -0.42))
+    return b
+
+
+def lunge(b):
+    """Coming at someone with both arms out, its head to one side and one foot dragging."""
+    b.rest()
+    b.turn("Hips", rot(0.10, 0.05, 0.12)).turn("Spine", rot(0.20, 0.10, 0.08)).turn("Spine1", rot(0.18, 0.08, 0.05)).turn("Spine2", rot(0.12, 0.04, 0))
+    b.turn("Neck", rot(-0.26, 0.16, 0)).turn("Head", rot(-0.20, 0.30, 0.06)).turn("jaw", rot(0.50, 0, 0))
+    b.aim("RightShoulder", (-0.85, -0.45, 0.10)).aim("RightArm", (-0.34, -0.93, 0.02)).aim("RightForeArm", (0.06, -0.97, 0.20)).aim("RightHand", (0.05, -0.86, -0.50))
+    b.aim("LeftShoulder", (0.90, -0.35, 0.05)).aim("LeftArm", (0.42, -0.76, -0.44)).aim("LeftForeArm", (-0.04, -0.98, 0.10)).aim("LeftHand", (-0.05, -0.78, -0.60))
+    b.curl("Right", (0.22, 0.30, 0.42, 0.52)).curl("Left", (0.30, 0.38, 0.46, 0.55))
+    b.aim("LeftUpLeg", (0.07, -0.42, -0.90)).aim("LeftLeg", (0.03, 0.02, -1.0)).aim("LeftFoot", (0.10, -0.90, -0.40))
+    b.aim("RightUpLeg", (-0.10, 0.26, -0.96)).aim("RightLeg", (-0.05, 0.50, -0.86)).aim("RightFoot", (-0.55, -0.50, -0.66))
     return b
 
 
@@ -463,12 +518,15 @@ def ghost_shape(P):
     body = d_limb(P, (0, 0.03, 1.38), (0, 0.24, 0.15), 0.19, 0.44)
     body = body + fold * (0.030 * np.sin(7 * th + 1.4 * z) + 0.020 * np.sin(13 * th - 2.0 * z + 1)) + 0.012 * noise(P, 3.0, 2, 3)
     d = join(d, body, 0.10)
-    for s in (-1, 1):
-        a, b, c = (s * 0.22, 0.0, 1.45), (s * 0.40, -0.26, 1.30), (s * 0.34, -0.62, 1.36)
-        d = join(d, d_limb(P, a, b, 0.085, 0.085), 0.06)
-        d = join(d, d_limb(P, b, c, 0.085, 0.115) + 0.012 * np.sin(P[:, 1] * 60), 0.05)
-        d = join(d, d_limb(P, (s * 0.35, -0.55, 1.27), (s * 0.33, -0.52, 0.98), 0.07, 0.015), 0.05)   # hanging sleeve
-        d = cut(d, d_limb(P, (s * 0.36, -0.45, 1.34), (s * 0.335, -0.80, 1.37), 0.055, 0.095), 0.02)
+    for s in (-1, 1):                                                          # arms held out, the sleeves hanging off them in long points
+        lift = 0.10 if s < 0 else -0.02
+        a, b, c = np.array([s * 0.20, 0.0, 1.47]), np.array([s * 0.35, -0.24, 1.36 + lift * 0.4]), np.array([s * 0.30, -0.60, 1.40 + lift])
+        arm = join(d_limb(P, a, b, 0.080, 0.070), d_limb(P, b, c, 0.070, 0.080), 0.05)
+        for u, drop, r0, r1 in ((0.45, 0.34, 0.060, 0.030), (0.75, 0.52, 0.066, 0.026), (0.97, 0.72, 0.070, 0.014)):
+            q = b + (c - b) * u
+            arm = join(arm, d_limb(P, q, q + [s * 0.02, 0.10 * u, -drop], r0, r1), 0.075)
+        d = join(d, arm + 0.007 * np.sin(P[:, 1] * 38 + 5 * P[:, 2]), 0.06)
+        d = cut(d, d_limb(P, c + [0, 0.10, -0.01], c + [0, -0.20, -0.04], 0.045, 0.085), 0.02)
     d = cut(d, d_ball(P, (0, -0.13, 1.725), (0.105, 0.15, 0.140)), 0.02)
     inner = d_limb(P, (0, 0.03, 1.10), (0, 0.26, 0.05), 0.12, 0.40)
     d = cut(d, inner, 0.03)
@@ -482,16 +540,18 @@ def ghost(at, heading=0.0, colour=(0.40, 0.74, 1.0), watts=16.0):
     V, F = carve(ghost_shape, (-0.62, -0.92, -0.1), (0.62, 0.95, 2.02), 0.022, 7000)
     p.add(V, F, 0)
     for s in (-1, 1):                                                          # long finger bones out of each sleeve
-        w = np.array([s * 0.335, -0.70, 1.355])
+        w = np.array([s * 0.300, -0.62, 1.40 + (0.10 if s < 0 else -0.02)])
         for k in range(5):
             a = (k - 1.8) * 0.20
-            d = unit(np.array([math.sin(a) - s * 0.08, -1.0, 0.10 - 0.05 * abs(k - 2)]))
+            d = unit(np.array([math.sin(a) - s * 0.08, -1.0, 0.16 - 0.07 * abs(k - 2)]))
             up = np.array([0, 0, 1.0])
             q = [w, w + d * 0.10, w + d * 0.155 + up * 0.012, w + d * 0.20 - up * 0.004, w + d * 0.235 - up * 0.030]
             p.tube(q, [0.008, 0.009, 0.007, 0.006, 0.002], 6, 1)
     for s in (-1, 1):
         V, F = kit.lathe([(0.0001, -0.012), (0.010, -0.008), (0.014, 0), (0.010, 0.008), (0.0001, 0.012)], 10)
-        p.add(V, F, 2, (s * 0.040, -0.105, 1.745))
+        p.add(V, F, 2, (s * 0.038, -0.128, 1.745))
+    V, F = carve(lambda P: d_ball(P, (0, -0.020, 1.722), (0.100, 0.098, 0.132)), (-0.12, -0.14, 1.56), (0.12, 0.10, 1.88), 0.012)
+    p.add(V, F, 3)                                                             # nothing but dark in the hood
     m = kit.bpy.data.materials.new("ghost")
     m.use_nodes = True
     t = m.node_tree
@@ -506,20 +566,24 @@ def ghost(at, heading=0.0, colour=(0.40, 0.74, 1.0), watts=16.0):
     e = n("ShaderNodeEmission", _Color=n.mix(n.math("POWER", face, 3.0), colour, (0.85, 0.96, 1.0)), _Strength=0.80)
     out = n("ShaderNodeMixShader", _0=k, _1=n("ShaderNodeBsdfTransparent"), _2=e)
     t.links.new(out.outputs[0], n("ShaderNodeOutputMaterial").inputs[0])
-    ob = p.make("ghost", [m, kit.glow("ghost bone", (0.62, 0.86, 1.0), 1.0), kit.glow("ghost eye", (0.80, 0.97, 1.0), 14.0)], at, (0.08, 0, heading))
+    ob = p.make("ghost", [m, kit.glow("ghost bone", (0.62, 0.86, 1.0), 1.0), kit.glow("ghost eye", (0.80, 0.97, 1.0), 14.0), kit.plain("dark", (0.004, 0.010, 0.018), 0.9)], at, (0.08, 0, heading))
     ob.visible_shadow = False
     c = np.asarray(at, float) + np.array([0, 0, 1.25])
     kit.lamp(tuple(c), colour, watts, 0.25)
     return (tuple(c), colour, watts)
 
 
-def risen(h, paths, more=True):
+def risen(h, paths):
     """The dead of the graveyard picture. h: height of the ground at x, y; paths: middle of the path at y. Returns lights."""
     a = Zombie()
-    for k, (y, off, ph, reach_, lean, tilt, turn) in enumerate(((6.9, 0.30, 0.9, 0.95, 0.30, 0.25, 0.10), (13.8, -0.60, 4.0, 0.55, 0.20, -0.3, 0.12), (11.6, -3.6, 2.2, 0.35, 0.35, 0.3, 0.35))):
+    x = float(paths(6.9)) + 0.30
+    lunge(a.b)
+    a.make((x, 6.9, h(x, 6.9) + 0.02), -0.35, "risen 0", 1)
+    c = Zombie("masculine", ("Cloth_Shirt_03_Hoodie", "Cloth_Pants_02_TailoredChinos", "Cloth_Shoes_02_LeatherLoafers"), (0.47, 0.36, 0.20, 0.44))
+    for k, (y, off, ph, reach_, lean, tilt, turn) in enumerate(((13.8, -0.60, 4.0, 0.80, 0.36, -0.42, 0.12), (11.6, -3.6, 2.2, 0.60, 0.45, 0.45, 0.35)), 1):
         x = float(paths(y)) + off
-        stagger(a.b, ph, reach_, lean, tilt)
-        a.make((x, y, h(x, y) + 0.02), turn, f"risen {k}", 1 if k == 0 else 0)
+        stagger(c.b, ph, reach_, lean, tilt)
+        c.make((x, y, h(x, y) + 0.02), turn, f"risen {k}")
     b = Zombie("feminine", ("Cloth_Shirt_02_ButtonDown", "Cloth_Pants_02_TailoredChinos", "Cloth_Shoes_02_LeatherLoafers"))
     climbing(b.b)
     x, y = float(paths(4.9)) + 2.05, 4.9
@@ -536,7 +600,7 @@ def risen(h, paths, more=True):
         stagger(b.b, ph, 0.7, 0.28, 0.2 * (-1) ** k)
         b.make((x, y, h(x, y) + 0.02), turn, f"risen far {k}")
     x, y = float(paths(11.5)) + 4.35, 11.8
-    return [ghost((x, y, h(x, y) + 0.45), -0.30)]
+    return [ghost((x, y, h(x, y) + 0.45), -0.95)]
 
 
 def sheet(out):

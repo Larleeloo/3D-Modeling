@@ -20,10 +20,11 @@ import tomb
 
 RGB = (92, 214, 236)
 FLOOR = (118, 236, 84)                                            # the gun lying ahead
+LEFT_THERE = (0.86, 4.32, 1.44)
 EYE, TO = (-0.55, 1.35, 1.65), (0.10, 9.0, 1.72)
 
 
-def in_hand(eye, to, sway=(0.0, 0.0)):
+def in_hand(eye, to):
     """The shotgun and both arms before the camera; gives back what was made."""
     before = set(kit.bpy.data.objects)
     f = kit.unit(np.asarray(to, float) - eye)
@@ -33,7 +34,7 @@ def in_hand(eye, to, sway=(0.0, 0.0)):
     fwd = kit.unit(f + 0.105 * left + 0.022 * up)
     side = kit.unit(np.cross(up, fwd) + 0.06 * up)
     R = np.stack([fwd, side, np.cross(fwd, side)], 1)
-    at = np.asarray(eye, float) + f * 0.335 - left * 0.150 - up * 0.158
+    at = np.asarray(eye, float) + f * 0.42 - left * 0.158 - up * 0.168
     p = guns.shotgun()
     gun = p.make("gun", guns.materials(RGB))
     tree = bodies.solid(p)
@@ -42,7 +43,7 @@ def in_hand(eye, to, sway=(0.0, 0.0)):
     bodies.hold(b, "Right", tree, (-0.092, 0, -0.030), grip, (-0.25, -1, 0.0), (-0.42, -0.16, -0.30), tilt=0.35, gap=0.030, trigger=(0.45, 0.9, 0.5))
     for part in b.parts:
         b.make(part, "right " + part, keep=lambda V: V[:, 0] < -0.22, subdivide=1)
-    bodies.hold(b, "Left", tree, (0.335, 0, 0.012), (1, 0, 0), (0.1, 0.35, -1), (-0.10, 0.24, -0.26), tilt=-0.35, gap=0.036)
+    bodies.hold(b, "Left", tree, (0.335, 0, 0.012), (1, 0, 0), (0.15, 0.65, -1), (0.02, 0.36, -0.32), tilt=-0.55, gap=0.036)
     for part in b.parts:
         b.make(part, "left " + part, keep=lambda V: V[:, 0] > 0.22, subdivide=1)
     new = [o for o in kit.bpy.data.objects if o not in before]
@@ -55,13 +56,12 @@ def in_hand(eye, to, sway=(0.0, 0.0)):
     return new
 
 
-def loot(at, rgb, turn=0.6):
+def loot(at, rgb, turn=math.pi - 0.42):
     """A gun someone left: it floats, turns, and lights the stones under it in its own colour."""
     p = guns.shotgun(7)
     ob = p.make("loot", guns.materials(rgb, "loot"), at, (0.16, -0.22, turn))
     c = guns.linear(rgb)
     kit.lamp((at[0], at[1] - 0.1, at[2] - 0.12), c, 15, 0.12)
-    # a thin beam and a ring on the floor, to be found by
     return ob, (tuple(at), c, 15.0)
 
 
@@ -85,10 +85,10 @@ def main():
     kit.sky((0.05, 0.075, 0.12), 0.35)
     m = monsters.Mummy()
     monsters.shamble(m, 0.9)
-    m.make(monsters.materials(), at=(-0.75, 6.35, 0.0), heading=-0.03, name="mummy")
-    _, glow = loot((1.55, 5.25, 0.86), FLOOR)
+    m.make(monsters.materials(), at=(-1.14, 5.31, 0.0), heading=0.147, name="mummy")
+    _, glow = loot(LEFT_THERE, FLOOR)
     lamps.append(glow)
-    kit.lamp((-1.4, 4.9, 2.3), tomb.FIRE, 22, 0.10)
+    kit.lamp((-0.1, 4.1, 2.35), tomb.FIRE, 22, 0.10)
     cam = kit.camera(EYE, TO, 80)
     room, depth = kit.render(out, *size, samples)
     foggy = kit.mist(room, depth, cam, 0.006, 0.045, 0.6, (0.012, 0.022, 0.034), lamps, [beam], 0.018)
@@ -106,7 +106,7 @@ def main():
     whole = foggy * (1 - alpha[..., None]) + hand
     img = kit.finish(whole, out, 1.45, saturation=1.03)
     import screen
-    screen.whole(img, RGB, FLOOR, spot((1.55, 5.25, 0.86), size)).save(out.replace(".jpg", "_screen.jpg"), quality=93)
+    screen.whole(img, RGB, FLOOR, spot(LEFT_THERE, size)).save(out.replace(".jpg", "_screen.jpg"), quality=93)
 
 
 if __name__ == "__main__":

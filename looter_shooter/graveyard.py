@@ -22,6 +22,7 @@ MOON, FIRE = (0.46, 0.64, 1.0), (1.0, 0.46, 0.14)
 TOWARD_MOON = unit([0.42, 1.0, 0.40])
 GRAVE = (-2.75, 6.6, 0.62, 1.15)                                   # the open grave: middle, half width, half length
 CHAPEL = (-4.2, 47.0)
+LOOK = (-0.75, 20.0, 3.3)
 
 
 def path_x(y):
@@ -46,6 +47,10 @@ def ground(x, y):
     heap = np.exp(-(((x - gx + 1.35) / 0.62) ** 2 + ((y - gy) / 1.05) ** 2) ** 1.4)
     h += heap * (0.62 + 0.10 * n(3.0, 3, 9)) - into * 1.45
     return h, np.maximum(path, np.maximum(heap, into))
+
+
+def height(x, y):
+    return float(ground(np.array([x]), np.array([y]))[0][0])
 
 
 def land(m):
@@ -302,6 +307,12 @@ def lantern(p, at, flames, height=2.2, reach=(0.42, 0.0), iron=0, glass=1):
     p.turned([(0.09, 0), (0.09, 0.04), (0.05, 0.08), (0.03, 0.14)], at - [0, 0, 0.02], 10, iron)
     c = top + d + [0, 0, -0.44]
     g.chain(p, c + [0, 0, 0.36], c + [0, 0, 0.27], 0.03, 0.004, iron)
+    return lamp_house(p, c, flames, iron, glass)
+
+
+def lamp_house(p, c, flames, iron=0, glass=1):
+    """The lamp itself: foot, four bars, a glass, a roof, a candle in it. Returns where its light is."""
+    c = np.asarray(c, float)
     p.turned([(0.075, -0.02), (0.085, 0.0), (0.075, 0.014), (0.0, 0.014)], c, 8, iron)
     p.turned([(0.10, 0.185), (0.095, 0.20), (0.05, 0.235), (0.022, 0.255), (0.022, 0.275), (0.0, 0.28)], c, 8, iron)
     for k in range(4):
@@ -344,6 +355,69 @@ def hills(m):
     return at
 
 
+def outline(kind, w, h, rng):
+    """The outline (across, up) of one building far off, ``w`` wide and ``h`` high: what is seen of it is only this."""
+    if kind == "gable":                                                                          # a hall, end on, with a cross on it
+        e = h * 0.58
+        return [(-w, 0), (w, 0), (w, e), (w * 1.06, e), (w * 0.06, h), (w * 0.06, h * 1.06), (w * 0.16, h * 1.06), (w * 0.16, h * 1.085), (w * 0.05, h * 1.085), (w * 0.05, h * 1.14),
+                (-w * 0.05, h * 1.14), (-w * 0.05, h * 1.085), (-w * 0.16, h * 1.085), (-w * 0.16, h * 1.06), (-w * 0.06, h * 1.06), (-w * 0.06, h), (-w * 1.06, e), (-w, e)]
+    if kind == "hall":                                                                           # the same from its side: buttresses with pinnacles, a long roof
+        return [(-w, 0), (w, 0), (w, h * 0.52), (w * 0.94, h), (-w * 0.94, h), (-w, h * 0.52)]
+    if kind == "keep":                                                                           # battlements on a ledge
+        n, t, a = 5, h * 0.045, w * 1.14
+        out = [(-w, 0), (w, 0), (w, h * 0.90), (a, h * 0.93), (a, h)]
+        step = 2 * a / (2 * n - 1)
+        for i in range(2 * n - 1):
+            x1 = a - step * i
+            up = h + (t if i % 2 == 0 else 0)
+            out += [(x1, up), (x1 - step, up)]
+        return out + [(-a, h), (-a, h * 0.93), (-w, h * 0.90)]
+    if kind == "spire":                                                                          # a tower, its four pinnacles, a needle with a cross
+        a, b = h * 0.55, h * 0.64
+        k = w * 0.055
+        half = [(w, 0), (w, a), (w * 1.12, a * 1.01), (w * 1.12, a * 1.04), (w * 1.02, a * 1.05), (w * 0.94, b * 1.03), (w * 0.86, a * 1.05), (w * 0.66, a * 1.07), (k, h * 0.985), (k, h), (w * 0.17, h), (w * 0.17, h * 1.012), (k, h * 1.012), (k, h * 1.05)]
+        return half + [(-x, y) for x, y in half[::-1]]
+    if kind == "ruin":                                                                           # a tower that has come down on one side
+        out, y = [(-w, 0), (w, 0)], h * rng.uniform(0.45, 0.62)
+        xs = np.linspace(w, -w, 9)
+        for i, x in enumerate(xs):
+            out.append((x + rng.uniform(-0.05, 0.05) * w, y))
+            y += h * rng.uniform(-0.02, 0.13)
+            out.append((x - rng.uniform(0.0, 0.10) * w, min(y, h)))
+        return out
+    if kind == "arches":                                                                         # one wall of a fallen church, its windows open to the sky
+        n = 3
+        out, step = [(-w, 0)], 2 * w / n
+        for i in range(n):
+            x0 = -w + step * i
+            o = step * 0.62
+            out += [(x0 + (step - o) / 2, 0)] + [(x0 + (step - o) / 2 + a, h * 0.42 + b) for a, b in pointed(o, o * 0.95, 7)] + [(x0 + (step + o) / 2, 0)]
+        out += [(w, 0)]
+        for i, x in enumerate(np.linspace(w, -w, 11)):
+            out.append((x, h * (0.98 if i % 3 else 0.86) * (1.0 - 0.30 * max(0.0, x / w) * rng.uniform(0.7, 1.2))))
+        return out
+    raise ValueError(kind)
+
+
+def distant(p, x, y, z, k, kinds, rng, glass=1):
+    """A group of buildings on a hill far off, side by side, with a few windows lit."""
+    for kind, off, w, h, back in kinds:
+        q = (x + off * k, y + back * k, z - 3 * k)
+        p.slab(outline(kind, w * k, h * k, rng), 3.0 * k, 0.05, q, (0, 0, 0), 0)
+        if kind == "hall":
+            for i in range(6):
+                xx = (-1 + 0.4 * i) * w * k
+                p.slab([(-0.35 * k, 0), (0.35 * k, 0), (0.35 * k, h * k * 0.60), (0.0, h * k * 0.78), (-0.35 * k, h * k * 0.60)], 0.8 * k, 0.03, (q[0] + xx, q[1] - 1.9 * k, q[2]), None, 0)
+        for i in range({"gable": 1, "hall": 3, "keep": 2, "spire": 2, "ruin": 0, "arches": 0}[kind]):
+            if rng.random() < 0.75:
+                ww, hh = 0.42 * k, 1.5 * k
+                xx = {"gable": 0.0, "hall": (-0.6 + 0.6 * i) * w, "keep": rng.uniform(-0.5, 0.5) * w, "spire": 0.0}[kind] * k
+                zz = {"gable": 0.30, "hall": 0.22, "keep": rng.uniform(0.35, 0.75), "spire": 0.24 + 0.22 * i}[kind] * h * k
+                V = [(a * ww / 2, 0, b) for a, b in ((-1, 0), (1, 0), (1, hh * 0.7), (0, hh), (-1, hh * 0.7))]
+                p.add(V, [(0, 1, 2, 3, 4)], glass, (q[0] + xx, q[1] - 1.56 * k, q[2] + zz), N=np.tile([0, -1.0, 0], (5, 1)))
+    return p
+
+
 def scatter(rng, n, tries=4000):
     """Places for graves: rough rows either side of the path, clear of the path and of the open grave."""
     out = []
@@ -370,9 +444,9 @@ def yard(work, seed=17):
          "wood": s("wood", "wood", uv=True, vary=0.25, grime=0.7, wear=0.5), "bark": s("bark", "bark", uv=True, vary=0.1, grime=0.6, wear=0, tint=(0.62, 0.62, 0.66), bump=1.5), "bone": s("bone", "bone", vary=0.15, grime=0.8, wear=0, scale=2.0),
          "ground": ground_material(), "water": water(), "dark": kit.plain("dark", (0.003, 0.003, 0.004), 0.9), "glass": kit.glass("lamp glass"), "wax": kit.plain("wax", (0.7, 0.55, 0.38), 0.45, glow=0.5, glow_colour=(1.0, 0.45, 0.15)),
          "red": kit.plain("red glass", (0.35, 0.01, 0.008), 0.15, glow=2.4, glow_colour=(1.0, 0.10, 0.03)), "grass": kit.plain("dead grass", (0.105, 0.092, 0.045), 0.85), "crow": kit.plain("crow", (0.006, 0.006, 0.009), 0.35),
-         "hill": kit.plain("hill", (0.012, 0.016, 0.020), 1.0), "pebble": s("pebble", "rock", vary=0.3, wear=0, grime=0.6)}
+         "earth": s("earth", "soil", vary=0.35, wear=0, grime=0.5, tint=(0.62, 0.55, 0.47), scale=1.6), "hill": kit.plain("hill", (0.012, 0.016, 0.020), 1.0), "pebble": s("pebble", "rock", vary=0.3, wear=0, grime=0.6)}
     rng = np.random.default_rng(seed)
-    h = lambda x, y: float(ground(np.array([x]), np.array([y]))[0][0])
+    h = height
     land(m["ground"])
     w = Piece(2)                                                                                 # puddles: flat water, the ground dips under it
     for y, r in ((3.4, 1.0), (5.6, 1.3), (8.6, 1.5), (12.2, 1.4), (16.0, 1.8), (20.5, 1.8), (30.0, 2.2)):
@@ -382,7 +456,7 @@ def yard(work, seed=17):
         g_ = ground(*np.meshgrid(np.linspace(x - 0.9, x + 0.9, 30), np.linspace(y - r, y + r, 40)))[0]
         w.add(np.stack([X, Y, 0 * X + np.percentile(g_, 27)], 1), [tuple(range(24))], 0, seed=0)
     w.make("water", [m["water"]])
-    st, ir, gr, votive, bo, wd, peb = Piece(3), Piece(4), Piece(5), Piece(6), Piece(7), Piece(8), Piece(9)
+    st, ir, gr, votive, bo, wd, peb, pit = Piece(3), Piece(4), Piece(5), Piece(6), Piece(7), Piece(8), Piece(9), Piece(15)
     lamps, flames, tufts = [], [], []
     spots = scatter(rng, 200)
     for k, (x, y) in enumerate(spots):
@@ -428,7 +502,23 @@ def yard(work, seed=17):
         g.railing(ir, p0, p0 + unit(way) * 1.3, 1.75, 0, 0.13, 0.0, 0.0)
     # the open grave, its heap, a coffin half out, a spade
     X, Y, a, b = GRAVE
-    g.coffin(wd, (X + 0.12, Y - 0.1, -0.95), (0.42, 0.10, 0.06), 1.0, True, 0, 1, broken=True)
+    for s_ in (-1, 1):
+        for k in range(7):
+            yy = Y - b + (k + 0.5) * 2 * b / 7
+            pit.block((0.12, 2 * b / 7 + 0.03, 1.5), (X + s_ * (a - 0.035), yy, h(X + s_ * (a + 0.10), yy) - 0.775), 0.03, (0, 0, rng.normal(0, 0.05)))
+        for k in range(4):
+            xx = X - a + (k + 0.5) * 2 * a / 4
+            pit.block((2 * a / 4 + 0.03, 0.12, 1.5), (xx, Y + s_ * (b - 0.035), h(xx, Y + s_ * (b + 0.10)) - 0.775), 0.03, (0, 0, rng.normal(0, 0.05)))
+    for k in range(9):                                                                           # roots out of the far side
+        xx = X + rng.uniform(-a, a) * 0.85
+        q = np.array([xx, Y + b - 0.09, h(xx, Y + b + 0.1) - rng.uniform(0.10, 0.45)])
+        pit.tube([q, q + [rng.normal(0, 0.03), -0.06, 0.01], q + [rng.normal(0, 0.05), -0.13, -0.08], q + [rng.normal(0, 0.06), -0.14, -0.20]], [0.012, 0.009, 0.006, 0.002], 6)
+    g.coffin(wd, (X + 0.06, Y + 0.10, -0.62), (0.50, 0.10, 0.05), 1.0, True, 0, 1, broken=True)
+    g.bones(bo, (X + 0.05, Y + 0.30, -0.18), 0.10, 4)
+    spot = np.array([X + a + 0.42, Y - 0.75])                                                    # the digger's lantern, set down beside it
+    c = lamp_house(ir, (*spot, h(*spot) + 0.045), flames)
+    ir.tube([c + [math.cos(t) * 0.085, 0, 0.17 + math.sin(t) * 0.11] for t in np.linspace(0, math.pi, 9)], 0.004, 5, 0)
+    lamps.append((tuple(c), FIRE, 30.0))
     top = np.array([X - 1.05, Y - 0.75, h(X - 1.05, Y - 0.75)])
     wd.tube([top + [0.0, 0, -0.1], top + [0.07, -0.05, 0.55], top + [0.14, -0.10, 1.1]], 0.017, 8, 0)
     wd.tube([top + [0.07, -0.16, 1.1], top + [0.21, -0.04, 1.1]], 0.015, 7, 0)
@@ -473,15 +563,15 @@ def yard(work, seed=17):
     cr.make("crows", [m["crow"]])
     at = hills(m["hill"])
     far = Piece(14)                                                                              # what stands on the hills: the next rooms
-    for x, y, k in ((60, 170, 1.0), (112, 260, 1.7), (-70, 215, 1.3), (-150, 330, 2.2), (30, 420, 2.6)):
-        z = at(x, y)
-        for q in range(4):
-            xx, ht = x + (q - 1.5) * 7 * k, rng.uniform(9, 19) * k
-            far.block((5.5 * k, 5 * k, ht), (xx, y, z + ht / 2 - 2), 0.1, mat=0)
-            if q % 2 == 0:
-                spire(far, (xx, y, z + ht - 2), 3.4 * k, rng.uniform(7, 12) * k, 4, 0, math.pi / 4)
-    far.make("far", [m["hill"]])
-    for p, n, ms in ((st, "graves", ["stone"]), (ir, "iron", ["iron", "glass", "wax"]), (gr, "grass", ["grass"]), (votive, "grave lights", ["red"]), (bo, "bones", ["bone"]), (wd, "wood", ["wood", "iron"]), (peb, "stones", ["pebble"])):
+    lone = np.random.default_rng(5)
+    for x, y, k, kinds in ((60, 170, 1.0, (("arches", -9, 8, 13, 0), ("spire", 3.5, 2.6, 34, 1), ("gable", 10.5, 4.6, 15, 0), ("ruin", 18.5, 2.8, 17, 1))),
+                           (112, 260, 1.7, (("keep", -9, 3.2, 21, 0), ("hall", 2, 8.5, 13, 1), ("spire", 13.5, 2.4, 33, 0))),
+                           (-70, 215, 1.3, (("ruin", -11, 3.0, 19, 1), ("gable", -3.5, 4.8, 17, 0), ("spire", 4.5, 2.7, 37, 1), ("arches", 13, 7.5, 13, 0))),
+                           (-150, 330, 2.2, (("keep", -12, 3.4, 20, 0), ("keep", 0, 4.6, 13, 1), ("spire", 9, 2.5, 34, 0), ("arches", 19, 7, 12, 1))),
+                           (30, 420, 2.6, (("gable", -9, 4.5, 14, 0), ("spire", -1.5, 2.5, 36, 1), ("hall", 9.5, 8.0, 12, 0), ("ruin", 20, 2.6, 18, 1)))):
+        distant(far, x, y, at(x, y), k, kinds, lone)
+    far.make("far", [m["hill"], kit.glow("far window", (1.0, 0.56, 0.20), 2.6)])
+    for p, n, ms in ((st, "graves", ["stone"]), (ir, "iron", ["iron", "glass", "wax"]), (gr, "grass", ["grass"]), (votive, "grave lights", ["red"]), (bo, "bones", ["bone"]), (wd, "wood", ["wood", "iron"]), (peb, "stones", ["pebble"]), (pit, "pit", ["earth"])):
         p.make(n, [m[q] for q in ms])
     pics = [kit.flame_picture(os.path.join(work, f"flame{i}.png"), i * 5) for i in range(3)]
     for i, (c, hh) in enumerate(flames):
@@ -495,21 +585,28 @@ def yard(work, seed=17):
     return lamps, h
 
 
+def view(h):
+    return kit.camera((float(path_x(-1.2)) + 0.15, -1.2, h(float(path_x(-1.2)), -1.2) + 1.65), LOOK, 80)
+
+
 def main():
     a = sys.argv[1:]
     out = a[0] if a else os.path.join(kit.HERE, "pictures", "graveyard.jpg")
-    width, samples = int(a[1]) if len(a) > 1 else 1920, int(a[2]) if len(a) > 2 else 160
     kit.fresh()
+    if a[1:] == ["finish"]:                                                                      # only the fog and the exposure again
+        with np.load(os.path.splitext(out)[0] + ".npz") as f:
+            lamps = [(tuple(r[:3]), tuple(r[3:6]), r[6]) for r in f["lamps"]]
+            return develop(f["light"].astype(np.float32), f["depth"], view(height), lamps, out)
+    width, samples = int(a[1]) if len(a) > 1 else 1920, int(a[2]) if len(a) > 2 else 160
     lamps, h = yard(os.path.dirname(os.path.abspath(out)))
     kit.log("yard")
-    sky = kit.night(TOWARD_MOON, 1.45)
-    kit.sky_round(sky, 0.85)
+    cam = view(h)
+    kit.sky_round(kit.night(TOWARD_MOON, 1.45, seen=np.array(LOOK) - np.array(cam.location)), 0.85)
     kit.lamp((0, 0, 0), MOON, 2.1, math.radians(1.2), "SUN", to=tuple(-unit([0.94, -0.30, 0.66])))
     lamps += monsters.risen(h, path_x)
     kit.log("triangles", sum(kit.triangles(o) for o in kit.bpy.data.objects if o.type == "MESH"))
-    cam = kit.camera((float(path_x(-1.2)) + 0.15, -1.2, h(float(path_x(-1.2)), -1.2) + 1.65), (-0.75, 20.0, 3.3), 80)
     light, depth = kit.render(out, width, width * 9 // 16, samples)
-    np.savez(os.path.splitext(out)[0] + ".npz", light=light.astype(np.float16), depth=depth)
+    np.savez(os.path.splitext(out)[0] + ".npz", light=light.astype(np.float16), depth=depth, lamps=np.array([[*at, *c, w] for at, c, w in lamps]))
     develop(light, depth, cam, lamps, out)
 
 

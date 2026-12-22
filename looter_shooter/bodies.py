@@ -125,22 +125,27 @@ class Body:
                 X[k] += w[k, None] * (V[k] @ R.T + t)
         return X
 
-    def make(self, part, name=None, keep=None, subdivide=0, mat=None, at=(0, 0, 0)):
-        """The part as it is posed now, as an object. keep: a test on the standing body's points; the rest is left out."""
+    def make(self, part, name=None, keep=None, subdivide=0, mat=None, at=(0, 0, 0), marks=None):
+        """The part as it is posed now, as an object. keep: a test on the standing body's points; the rest is left out.
+        marks: numbers for every point of the standing body, by name, for the material to read."""
         V, F, UV, W, m = self.parts[part]
         X = self.skin(part)
+        marks = dict(marks or {})
         if keep is not None:
             ok = keep(V)
             idx = np.nonzero([all(ok[i] for i in f) for f in F])[0]
             used = np.unique([i for k in idx for i in F[k]])
             to = {int(v): j for j, v in enumerate(used)}
             X, F, UV = X[used], [tuple(to[i] for i in F[k]) for k in idx], [UV[k] for k in idx]
-        X, F, UV = weld(X, F, UV)
+            marks = {k: v[used] for k, v in marks.items()}
+        X, F, UV, kept = weld(X, F, UV)
         me = bpy.data.meshes.new(name or part)
         me.from_pydata(X.tolist(), [], F)
         me.uv_layers.new(name="UVMap").data.foreach_set("uv", np.array([c for u in UV for c in u], np.float32).ravel())
         me.materials.append(mat or m)
         me.polygons.foreach_set("use_smooth", np.ones(len(F), bool))
+        for k, v in marks.items():
+            me.attributes.new(k, "FLOAT", "POINT").data.foreach_set("value", np.asarray(v, np.float32)[kept])
         ob = bpy.data.objects.new(name or part, me)
         bpy.context.scene.collection.objects.link(ob)
         ob.location = at
@@ -151,7 +156,7 @@ class Body:
 
 
 def weld(V, F, UV, eps=1e-5):
-    """Joins points that lie on each other (a glTF splits them along texture seams)."""
+    """Joins points that lie on each other (a glTF splits them along texture seams); says too which point stands for each."""
     key = np.round(np.asarray(V) / eps).astype(np.int64)
     _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     inv = inv.ravel()
@@ -161,7 +166,7 @@ def weld(V, F, UV, eps=1e-5):
         if len(set(g)) == len(g):
             FF.append(g)
             UU.append(u)
-    return np.asarray(V)[first], FF, UU
+    return np.asarray(V)[first], FF, UU, first
 
 
 def solid(piece):

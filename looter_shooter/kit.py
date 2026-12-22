@@ -762,22 +762,6 @@ def camera(at, to, across=80, roll=0.0):
     return ob
 
 
-def air(size, at, density=0.02, colour=(0.8, 0.88, 1.0), lean=0.35):
-    """Haze in a box, for light to be seen in (the game: light added up along each ray through the fog)."""
-    bpy.ops.mesh.primitive_cube_add(size=1, location=at)
-    ob = bpy.context.object
-    ob.name, ob.scale = "air", size
-    mat = bpy.data.materials.new("air")
-    mat.use_nodes = True
-    t = mat.node_tree
-    t.nodes.clear()
-    n = Nodes(t)
-    v = n("ShaderNodeVolumePrincipled", _Color=(*colour, 1), _Density=density, _Anisotropy=lean)
-    t.links.new(v.outputs[0], n("ShaderNodeOutputMaterial").inputs[1])
-    ob.data.materials.append(mat)
-    return ob
-
-
 def card(name, picture, size, at, turn=None, strength=0.0, cast=False):
     """A flat picture with see-through parts (flames, webs, leaves), as the game draws them. strength: it glows."""
     w, h = size
@@ -860,8 +844,11 @@ def web_picture(path, seed=0, n=768):
     return save_picture(path, np.dstack([np.full((n, n, 3), 0.5), np.clip(m * 0.75 + dirt, 0, 1)]))
 
 
-def night(moon, size=1.0, seed=3, w=4096):
-    """A night sky all round as light (rows from the top): stars, torn clouds lit from behind by the moon. moon: the way to it."""
+def night(moon, size=1.0, seed=3, w=4096, seen=None):
+    """A night sky all round as light (rows from the top): stars, torn clouds lit from behind by the moon. moon: the way to it.
+
+    seen: the way the camera looks; a wide lens draws the moon out toward the edge of the picture, and this takes that back.
+    """
     h = w // 2
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
     az, el = (x + 0.5) / w * 2 * np.pi, np.pi / 2 - (y + 0.5) / h * np.pi
@@ -892,11 +879,16 @@ def night(moon, size=1.0, seed=3, w=4096):
     out = sky_ + stars[..., None] * np.array([0.9, 0.95, 1.0]) * (1 - cloud[..., None]) ** 2
     out = out * (1 - 0.55 * cloud[..., None]) + lit * (cloud * (0.010 + 0.40 * halo) + thin * halo * 0.55 + halo * 0.07)[..., None]
     r = 0.030 * size                                                                       # the moon itself, with its seas
-    e1 = unit(np.cross(m, (0, 0, 1)))
-    u, v = D @ e1 / r, D @ np.cross(e1, m) / r
-    seas = sum(np.sin(u * a + b) * np.sin(v * c + d) for a, b, c, d in rng.uniform(1.2, 4.2, (6, 4))) / 6
+    away = unit(seen if seen is not None else m + np.array([0, 0, 1e-3]))
+    e1 = unit(away - m * (away @ m))
+    u, v = D @ e1 / (r * (away @ m if seen is not None else 1.0)), D @ np.cross(e1, m) / r
     disc = np.clip((1 - np.hypot(u, v)) * 24, 0, 1) * (D @ m > 0)
-    out += (disc * (1 - 0.72 * cloud) * (1.15 + 0.75 * seas) * (0.72 + 0.28 * np.sqrt(np.clip(1 - u * u - v * v, 0, 1))))[..., None] * np.array([1.0, 0.96, 0.88])
+    on = disc > 0
+    ball = np.stack([u[on], v[on], np.sqrt(np.clip(1 - u[on] ** 2 - v[on] ** 2, 0, 1))], 1)
+    seas = np.clip((noise(ball + 5.3, 1.5, 4, seed + 40) + 0.10) / 0.35, 0, 1)
+    face = np.zeros_like(u)
+    face[on] = (0.60 - 0.34 * seas + 0.10 * noise(ball, 7.0, 3, seed + 41)) * (0.55 + 0.45 * ball[:, 2] ** 0.5)
+    out = out * (1 - disc * (1 - 0.72 * cloud))[..., None] + (disc * (1 - 0.72 * cloud) * face)[..., None] * np.array([1.0, 0.96, 0.88])
     return np.where(D[..., 2:] < 0, sky_ * 0.35, out).astype(np.float32)
 
 
@@ -934,7 +926,7 @@ def sky(colour, strength=1.0):
 
 # ------------------------------------------------------------------------------------------------- the picture
 
-def render(path, width=1920, height=1080, samples=128, bounces=2, haze=False, passes=True, layer=False):
+def render(path, width=1920, height=1080, samples=128, bounces=2, layer=False):
     """Renders to an .exr beside ``path``: (light, depth in metres) as arrays, top row first.
 
     Two bounces of soft light stand for what the game is to work out once a room; a third would be more than it can.
@@ -947,14 +939,14 @@ def render(path, width=1920, height=1080, samples=128, bounces=2, haze=False, pa
     c.device, c.samples, c.use_adaptive_sampling, c.adaptive_threshold = "CPU", samples, True, 0.015
     c.use_denoising, c.denoiser, c.denoising_input_passes = True, "OPENIMAGEDENOISE", "RGB_ALBEDO_NORMAL"
     c.max_bounces, c.diffuse_bounces, c.glossy_bounces = bounces + 2, bounces, 2
-    c.transmission_bounces, c.transparent_max_bounces, c.volume_bounces = 2, 16, 1 if haze else 0
+    c.transmission_bounces, c.transparent_max_bounces, c.volume_bounces = 2, 16, 0
     c.sample_clamp_indirect, c.sample_clamp_direct = 4.0, 0.0
     c.caustics_reflective = c.caustics_refractive = False
     c.use_light_tree = True
     s.render.use_persistent_data = False
     s.view_settings.view_transform = "Raw" if "Raw" in _views(s) else "Standard"
     vl = s.view_layers[0]
-    vl.use_pass_z = passes
+    vl.use_pass_z = True
     s.render.image_settings.media_type = "MULTI_LAYER_IMAGE"
     s.render.image_settings.file_format = "OPEN_EXR_MULTILAYER"
     s.render.image_settings.color_depth = "32"
@@ -1002,44 +994,69 @@ def mist(light, depth, cam, thick=0.02, low=0.10, top=0.8, colour=(0.05, 0.08, 0
     beams   (from, to, radius at from, radius at to, colour, strength): shafts of light, bright only in themselves
     far     how far the fog goes on where nothing is hit; ``ceiling`` the height at which the thin fog has thinned to a third
     """
-    from scipy.ndimage import zoom
+    from scipy.ndimage import gaussian_filter, median_filter
     H, W = light.shape[:2]
     k = 2                                                                # the fog at half size, as the game would
-    z = np.minimum(np.where(np.isfinite(depth), depth, far), far)
-    zs = z[: H // k * k, : W // k * k].reshape(H // k, k, W // k, k).min((1, 3)).astype(np.float32)
+    assert H % k == 0 and W % k == 0
+    z = np.minimum(np.where(np.isfinite(depth), depth, far), far).astype(np.float32)
+    z = median_filter(z, 3)                                              # a twig thinner than a pixel takes the fog of what is behind it
+    cells = z.reshape(H // k, k, W // k, k)
     o, d = rays(cam, W // k, H // k)
-    length = np.linalg.norm(d, axis=-1)
-    clear, glow = np.ones_like(zs), np.zeros(zs.shape + (3,), np.float32)
     rng = np.random.default_rng(seed)
-    jitter = rng.random(zs.shape).astype(np.float32)
+    jitter = rng.random((H // k, W // k)).astype(np.float32)
     edges = (np.linspace(0, 1, steps + 1) ** power).astype(np.float32)
     waves = [(rng.normal(size=3) * [1, 1, 1.6], rng.uniform(0, 6.3)) for _ in range(9)]
-    for i in range(steps):
-        t = zs * (edges[i] + (edges[i + 1] - edges[i]) * jitter)
-        dt = zs * (edges[i + 1] - edges[i]) * length
-        P = o + d * t[..., None]
-        swirl = sum(np.sin(P @ (np.asarray(w) * 0.55 / wide * 1.33 ** j).astype(np.float32) + a) / 1.25 ** j for j, (w, a) in enumerate(waves)) / 3.2
-        up_ = np.maximum(P[..., 2], 0)
-        dens = (thick * np.exp(-up_ / ceiling) + low * np.exp(-up_ / top * 1.6)) * np.clip(1 + drift * swirl, 0.12, 3)
-        gain = np.empty(zs.shape + (3,), np.float32)
-        gain[:] = colour
-        for at, c, watts in lamps:
-            r2 = ((P - np.asarray(at, np.float32)) ** 2).sum(-1) + 0.05
-            gain += (watts * lit / r2)[..., None] * np.asarray(c, np.float32)
-        for a, b, ra, rb, c, power in beams:
-            a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
-            ab = b - a
-            s = ((P - a) @ ab) / (ab @ ab)
-            off = np.linalg.norm(P - a - np.clip(s, 0, 1)[..., None] * ab, axis=-1) / (ra + (rb - ra) * np.clip(s, 0, 1))
-            inside = np.clip((1 - off) * 2.2, 0, 1) * np.clip(s * 12, 0, 1) * np.clip((1.02 - s) * 12, 0, 1)
-            gain += (inside * power)[..., None] * np.asarray(c, np.float32)
-        take = 1 - np.exp(-dens * dt)
-        glow += (clear * take)[..., None] * gain
-        clear *= 1 - take
-    from scipy.ndimage import gaussian_filter
-    glow = gaussian_filter(glow, (1.2, 1.2, 0))
-    up = lambda m: zoom(m, (H / m.shape[0], W / m.shape[1]), order=1)[:H, :W]
-    return light * up(clear)[..., None] + np.stack([up(glow[..., c]) for c in range(3)], -1)
+
+    def through(zs, d, jitter):
+        """How much light gets through to each of these depths, and what the fog adds on the way: (n, 4)."""
+        clear, glow = np.ones_like(zs), np.zeros(zs.shape + (3,), np.float32)
+        length = np.linalg.norm(d, axis=-1)
+        for i in range(steps):
+            t = zs * (edges[i] + (edges[i + 1] - edges[i]) * jitter)
+            dt = zs * (edges[i + 1] - edges[i]) * length
+            P = o + d * t[..., None]
+            swirl = sum(np.sin(P @ (np.asarray(w) * 0.55 / wide * 1.33 ** j).astype(np.float32) + a) / 1.25 ** j for j, (w, a) in enumerate(waves)) / 3.2
+            up = np.maximum(P[..., 2], 0)
+            dens = (thick * np.exp(-up / ceiling) + low * np.exp(-up / top * 1.6)) * np.clip(1 + drift * swirl, 0.12, 3)
+            gain = np.empty(zs.shape + (3,), np.float32)
+            gain[:] = colour
+            for at, c, watts in lamps:
+                r2 = ((P - np.asarray(at, np.float32)) ** 2).sum(-1) + 0.05
+                gain += (watts * lit / r2)[..., None] * np.asarray(c, np.float32)
+            for a, b, ra, rb, c, strength in beams:
+                a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
+                ab = b - a
+                s = ((P - a) @ ab) / (ab @ ab)
+                off = np.linalg.norm(P - a - np.clip(s, 0, 1)[..., None] * ab, axis=-1) / (ra + (rb - ra) * np.clip(s, 0, 1))
+                inside = np.clip((1 - off) * 2.2, 0, 1) * np.clip(s * 12, 0, 1) * np.clip((1.02 - s) * 12, 0, 1)
+                gain += (inside * strength)[..., None] * np.asarray(c, np.float32)
+            take = 1 - np.exp(-dens * dt)
+            glow += (clear * take)[..., None] * gain
+            clear *= 1 - take
+        return np.concatenate([glow, clear[..., None]], -1)
+
+    def soften(fog, z):
+        """Takes out the grain, without letting fog run over an edge between near and far."""
+        total, weight = fog.copy(), np.ones_like(z)
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                if dx or dy:
+                    zz = np.roll(z, (dy, dx), (0, 1))
+                    w = np.exp(-((zz - z) / (0.06 * z + 0.02)) ** 2 - (dx * dx + dy * dy) / 2.9)
+                    total += np.roll(fog, (dy, dx), (0, 1)) * w[..., None]
+                    weight += w
+        return total / weight[..., None]
+    # each cell's nearest depth and, where an edge runs through it, its farthest; every pixel takes the fog of its own
+    near, back = cells.min((1, 3)), cells.max((1, 3))
+    front = through(near, d, jitter)
+    split = back > near * 1.02
+    behind = front.copy()
+    behind[split] = through(back[split], d[split], jitter[split])
+    front, behind = soften(front, near), soften(behind, back)
+    up = lambda m: np.repeat(np.repeat(m, k, 0), k, 1)
+    s = np.clip((z - up(near)) / np.maximum(up(back - near), 1e-4), 0, 1)[..., None]
+    fog = gaussian_filter(up(front) * (1 - s) + up(behind) * s, (0.6, 0.6, 0))        # as soft at an edge as the picture itself
+    return light * fog[..., 3:] + fog[..., :3]
 
 
 def aces(x):
