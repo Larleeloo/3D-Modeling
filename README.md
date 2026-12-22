@@ -17,7 +17,8 @@ Blender models, nearly all of them made by scripts, for two games:
 [`looter_shooter/`](looter_shooter/) is **the looter-shooter** planned for the
 arcade's cabinet 3, in haunted graveyards and tombs: four target pictures, the
 style guide and size limits its models follow, and the scripts that build them.
-Nothing from it is in the game yet - see [its README](looter_shooter/README.md).
+Its tomb and its graveyard are in the arcade as test rooms to walk round, the
+game itself is still being made - see [its README](looter_shooter/README.md).
 
 ### For Larson's Game
 

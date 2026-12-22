@@ -311,7 +311,9 @@ def tomb(folder):
         "exposure": 1.55, "saturation": 1.04,
         "sky": {"colour": [0.05 * 0.35, 0.075 * 0.35, 0.12 * 0.35]},
         "fog": {"thick": 0.006, "low": 0.045, "top": 0.6, "colour": [0.012, 0.022, 0.034], "lit": 0.018, "drift": 0.55, "beam": 14.0},
-        "beam": {"from": y_up(hole), "to": y_up(floor), "colour": t.MOON, "watts": 42000.0, "cone": 26.0, "soft": 0.35},
+        "beam": {"from": y_up(hole), "to": y_up(floor), "colour": t.MOON, "watts": 42000.0, "cone": 26.0, "soft": 0.35,
+                 # (its shaft in the fog, 1.55 m to each side where it ends, a little below the floor: how wide a metre from the lamp)
+                 "shaft": round(1.55 / (float(np.linalg.norm(floor - hole)) + 0.6), 4)},
         # (a candle's lamp, a fire's, and the light that falls in at the way out)
         "lamps": [lamp(a, c, w, "fire" if c == t.FIRE else "candle") for a, c, w in lamps]
                  + [lamp((0, L + 1.6, 2.4), (0.35, 0.75, 1.0), 240.0, "opening", size=0.8, to=y_up(np.array([0, L - 6, 0.6])))],
