@@ -51,12 +51,40 @@ def y_up(P):
     return np.stack([P[..., 0], P[..., 2], -P[..., 1]], -1)
 
 
+def inside_out(ob, place, vert, start, count):
+    """Which faces of a cloth look at what it lies on: each strip as a whole, by most of its faces. (A sheet has two sides, and
+    the game works out how open it lies on the side its corners look to.)"""
+    from mathutils.bvhtree import BVHTree
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    V, F = [], []
+    for o in kit.bpy.data.objects:                              # everything but the cloth itself
+        if o.type == "MESH" and o is not ob:
+            n = len(V)
+            V += [o.matrix_world @ v.co for v in o.data.vertices]
+            F += [[n + i for i in f.vertices] for f in o.data.polygons]
+    under = BVHTree.FromPolygons(V, F)
+    faces = [vert[a:a + n] for a, n in zip(start, count)]
+    first = np.repeat(vert[start], count)
+    strip = connected_components(coo_matrix((np.ones(len(vert)), (first, vert)), (len(place), len(place))), directed=False)[1][vert[start]]
+    votes = np.zeros(strip.max() + 1)
+    for k, f in zip(strip, faces):
+        P = place[f]
+        n, c = np.cross(P[2] - P[0], P[-1] - P[1]) if len(f) > 3 else np.cross(P[1] - P[0], P[2] - P[0]), P.mean(0)
+        near = under.find_nearest(c)[0]
+        votes[k] += (n @ (c - np.array(near))) / (np.linalg.norm(c - np.array(near)) + 1e-6)
+    kit.log(ob.name, "strips:", len(votes), "inside out:", int((votes < 0).sum()))
+    return votes[strip] < 0
+
+
 def corners(ob, fine=None):
     """An object's triangles by material: {name: (places, ways, uvs, marks, triangles)}, y up. fine: a flat one is cut this small."""
     bpy = kit.bpy
+    cloth = False
     for m in list(ob.modifiers):
         if m.type == "SOLIDIFY":                                                    # (cloth has a back in the game without one)
             ob.modifiers.remove(m)
+            cloth = True
     if ob.modifiers:
         whole = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
         ob.modifiers.clear()
@@ -83,6 +111,12 @@ def corners(ob, fine=None):
     M = np.array(ob.matrix_world, np.float32)
     place, way = place @ M[:3, :3].T + M[:3, 3], way @ np.linalg.inv(M[:3, :3])
     way /= np.linalg.norm(way, axis=1, keepdims=True) + 1e-12
+    if cloth:
+        turned = inside_out(ob, place, vert, get(me.polygons, "loop_start", len(me.polygons), np.int32), get(me.polygons, "loop_total", len(me.polygons), np.int32))
+        way[np.repeat(turned, get(me.polygons, "loop_total", len(me.polygons), np.int32))] *= -1
+        loops = loops.reshape(-1, 3)
+        loops[turned[face]] = loops[turned[face]][:, ::-1]
+        loops = loops.ravel()
     uv = get(me.uv_layers[0].data, "uv", nl * 2).reshape(-1, 2) if me.uv_layers else np.zeros((nl, 2), np.float32)
     mark = np.zeros((nl, 4), np.float32)
     mark[:, 3] = 1
@@ -206,6 +240,7 @@ def lamp(at, colour, watts, kind, **more):
 def cards(folder):
     """The flat pictures in the scene that are not flames (the game draws those itself), each where it hangs; its file goes into the folder."""
     import shutil
+    kit.bpy.context.view_layer.update()                         # (until then Blender has every new one at 0, 0, 0)
     out = []
     for o in kit.bpy.data.objects:
         if o.type != "MESH" or not o.data.materials or not o.data.materials[0].name.startswith("card ") or o.name.startswith(("flame", "fire")):
