@@ -1000,6 +1000,8 @@ def build(body, out_dir=EXPORT, blend=True):
     covers = coverage(body_prim, {it: prims for it, prims in worn.items() if it not in WARDROBE.SHEER},
                       log=lambda *a: None)
     for it in covers:
+        if slot_of(it) in ("shirt", "pants"):
+            covers[it] = WARDROBE.filled(body_prim, covers[it])
         covers[it] = WARDROBE.in_sock(new, it, body_prim) if it in socks else \
             WARDROBE.well_inside(body_prim, covers[it], WARDROBE.SKIN_MARGIN.get(slot_of(it), 0))
     # the head and neck (left out for a player looking through these eyes) and the rest

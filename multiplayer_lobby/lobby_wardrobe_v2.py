@@ -300,6 +300,7 @@ SHEER = {"shirt_mesh": ("undertop", 0.03), "pants_mesh": ("underwear", 0.018)}
 # an edge of it by looking in, or as the piece moves
 SKIN_MARGIN = {"shirt": 0.028, "pants": 0.028, "shoes": 0.014}
 MARGIN = {"shirt": 0.018, "pants": 0.012, "shoes": 0.012, "undertop": 0.0}
+HOLE = 0.02                             # a hole in what a shirt or pants lie over is none, up to so many square metres
 LEAST_SKIN, LEAST_CLOTH = 70, 150       # cells of fewer triangles go with others (each is something to draw)
 WAIST_GAP, WAIST_FADE = 0.0035, 0.09    # a shirt's hem over the pants; and how far up it is let out for it
 CUFF_GAP, CUFF_FADE = 0.0025, 0.06      # a pant leg's hem over a boot or a sock
@@ -556,6 +557,21 @@ def covered(prim, over, skin, depth=0.012, reach=0.06):
         hit[t] = all(tree.ray_cast(Vector(s - out[t] * depth), d, depth + reach)[0] is not None
                      for s in (mid[t], *(mid[t] + 0.7 * (P[t] - mid[t]))))
     return hit
+
+
+def filled(prim, hit, most=HOLE):
+    """hit, some of prim's triangles that something lies over, with the holes in it filled: the triangles it
+    leaves out in the middle of those it has, up to most square metres of them together. (Between the legs and
+    under the arms, straight out from the skin is not always out through the cloth.)"""
+    left = np.nonzero(~hit)[0]
+    if not len(left) or not hit.any():
+        return hit
+    a, b, c = (prim.pos[prim.idx[left, k]] for k in range(3))
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
+    of, n = pieces(prim.copy(idx=prim.idx[left]))
+    out = hit.copy()
+    out[left[np.bincount(of, area, n)[of] < most]] = True
+    return out
 
 
 def well_inside(prim, hit, margin):
