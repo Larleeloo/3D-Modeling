@@ -382,6 +382,12 @@ def half_arch(width, rise, n=12):
 
 # ------------------------------------------------------------------------------------------------- many parts, one model
 
+def remember(name, what):
+    """Keeps something with the scene (to_game.py reads it back): anything json can write."""
+    import json
+    bpy.context.scene[name] = json.dumps(what)
+
+
 class Piece:
     def __init__(self, seed=1):
         self.rng = np.random.default_rng(seed)

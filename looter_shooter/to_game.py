@@ -1,0 +1,235 @@
+"""Rooms and surfaces as Larson's Arcade loads them.
+
+  to_game.py surfaces <folder> [key ...]     the textures, each as three pictures the game packs for the graphics card
+  to_game.py tomb <folder>                   the crypt of tomb.py: tomb.glb and tomb.json
+
+A room is two files. The .glb holds its shapes, one mesh for each surface, y up: next to where a corner is, which way it
+faces and where it lies on a texture, its colour holds the kit's own numbers (red: the part's ``seed``; green: ``edge``;
+blue: ``rim``). The .json holds everything else: what each surface is made of (kit.surface's own words), the lamps, the
+flames, the fog, where to stand to see the target picture.
+"""
+import json
+import math
+import os
+import struct
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kit
+
+SURFACES = {}                                       # what kit.surface, kit.plain and kit.glow were asked for, by material name
+# how many pixels wide each texture is in the game: about 1,000 a metre for what makes up the walls and floors, less for small things
+SIZES = {"stone": 2048, "granite": 2048, "blocks": 2048, "flags": 2048, "rock": 2048, "mud": 2048, "soil": 2048, "slate": 1024, "wood": 1024, "bark": 1024,
+         "iron": 1024, "steel": 512, "brass": 512, "walnut": 1024, "leather": 512, "bone": 512, "linen": 512, "hide": 1024}
+
+
+def listen():
+    """Notes what each material is asked to be, as it is made."""
+    def noting(make, note):
+        def f(name, *a, **k):
+            SURFACES[name] = note(*a, **k)
+            return make(name, *a, **k)
+        return f
+    kit.surface = noting(kit.surface, lambda key, **k: {"texture": key, **k})
+    kit.plain = noting(kit.plain, lambda colour, rough=0.5, metal=0.0, glow=0.0, alpha=1.0, glow_colour=None, sub=0.0:
+                       {"colour": colour, "rough": rough, "metal": metal, "alpha": alpha, "glow": [*(glow_colour or colour), glow]})
+    kit.glow = noting(kit.glow, lambda colour, strength: {"colour": (0, 0, 0), "rough": 1.0, "glow": [*colour, strength]})
+    kit.glass = noting(kit.glass, lambda colour=(1, 1, 1), rough=0.03, tint=0.0: {"glass": True, "colour": colour, "rough": rough, "tint": tint})
+    kit.spark = noting(kit.spark, lambda colour, strength, scale=60.0, dark=0.15: {"spark": True, "colour": colour, "strength": strength, "scale": scale, "dark": dark})
+
+
+# ---------------------------------------------------------------------------------------------------------------- shapes
+
+def y_up(P):
+    return np.stack([P[..., 0], P[..., 2], -P[..., 1]], -1)
+
+
+def corners(ob, fine=None):
+    """An object's triangles by material: {name: (places, ways, uvs, marks, triangles)}, y up. fine: a flat one is cut this small."""
+    bpy = kit.bpy
+    if fine:
+        import bmesh
+        b = bmesh.new()
+        b.from_mesh(ob.data)
+        far = max(e.calc_length() for e in b.edges)
+        for axis in range(2):
+            lo, hi = min(v.co[axis] for v in b.verts), max(v.co[axis] for v in b.verts)
+            for c in np.arange(lo + fine, hi - fine / 2, fine):
+                bmesh.ops.bisect_plane(b, geom=b.verts[:] + b.edges[:] + b.faces[:], plane_co=[c if i == axis else 0 for i in range(3)], plane_no=[float(i == axis) for i in range(3)])
+        b.to_mesh(ob.data)
+        b.free()
+    me = ob.data
+    me.calc_loop_triangles()
+    nt, nl = len(me.loop_triangles), len(me.loops)
+    get = lambda what, name, n, t=np.float32: (lambda a: (what.foreach_get(name, a), a)[1])(np.empty(n, t))
+    loops, face = get(me.loop_triangles, "loops", nt * 3, np.int32), get(me.loop_triangles, "polygon_index", nt, np.int32)
+    vert = get(me.loops, "vertex_index", nl, np.int32)
+    place = get(me.vertices, "co", len(me.vertices) * 3).reshape(-1, 3)
+    way = get(me.corner_normals, "vector", nl * 3).reshape(-1, 3)
+    M = np.array(ob.matrix_world, np.float32)
+    place, way = place @ M[:3, :3].T + M[:3, 3], way @ np.linalg.inv(M[:3, :3])
+    way /= np.linalg.norm(way, axis=1, keepdims=True) + 1e-12
+    uv = get(me.uv_layers[0].data, "uv", nl * 2).reshape(-1, 2) if me.uv_layers else np.zeros((nl, 2), np.float32)
+    mark = np.zeros((nl, 4), np.float32)
+    mark[:, 3] = 1
+    of = get(me.polygons, "loop_total", len(me.polygons), np.int32)
+    for i, name in enumerate(("seed", "edge")):
+        if name in me.attributes:
+            mark[:, i] = np.repeat(get(me.attributes[name].data, "value", len(me.polygons)), of)
+    if "rim" in me.attributes:
+        mark[:, 2] = get(me.attributes["rim"].data, "value", len(me.vertices))[vert]
+    mat = get(me.polygons, "material_index", len(me.polygons), np.int32)[face]
+    out = {}
+    for m in np.unique(mat):
+        l = loops.reshape(-1, 3)[mat == m].ravel()
+        rows = np.concatenate([place[vert[l]], way[l], uv[l], mark[l]], 1)
+        key = np.round(rows * np.array([1e4] * 3 + [500] * 3 + [1e4] * 2 + [255] * 4)).astype(np.int64)
+        _, first, back = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        r, t = rows[first], back.reshape(-1, 3)
+        t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+        out[me.materials[int(m)].name] = (y_up(r[:, :3]), y_up(r[:, 3:6]), r[:, 6:8] * [1, 1], r[:, 8:], t)
+    return out
+
+
+def write_glb(path, meshes):
+    """meshes: [(name, material, places, ways, uvs, marks, triangles)]; one node each."""
+    blob, views, accs, names = bytearray(), [], [], sorted({m[1] for m in meshes})
+
+    def put(a, kind, comp, target, norm=False, bounds=False):
+        while len(blob) % 4:
+            blob.append(0)
+        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes, "target": target})
+        blob.extend(a.tobytes())
+        acc = {"bufferView": len(views) - 1, "componentType": comp, "count": len(a) if kind != "SCALAR" else a.size, "type": kind}
+        if norm:
+            acc["normalized"] = True
+        if bounds:
+            acc["min"], acc["max"] = [float(v) for v in a.min(0)], [float(v) for v in a.max(0)]
+        accs.append(acc)
+        return len(accs) - 1
+
+    nodes, gm = [], []
+    for name, mat, P, N, T, C, F in meshes:
+        at = {"POSITION": put(P.astype(np.float32), "VEC3", 5126, 34962, bounds=True), "NORMAL": put(N.astype(np.float32), "VEC3", 5126, 34962)}
+        if np.any(T):
+            at["TEXCOORD_0"] = put(T.astype(np.float32), "VEC2", 5126, 34962)
+        at["COLOR_0"] = put((np.clip(C, 0, 1) * 255 + 0.5).astype(np.uint8), "VEC4", 5121, 34962, norm=True)
+        small = len(P) <= 65535
+        gm.append({"name": name, "primitives": [{"attributes": at, "indices": put(F.astype(np.uint16 if small else np.uint32).ravel(), "SCALAR", 5123 if small else 5125, 34963),
+                                                 "material": names.index(mat)}]})
+        nodes.append({"name": name, "mesh": len(gm) - 1})
+    while len(blob) % 4:
+        blob.append(0)
+    doc = {"asset": {"version": "2.0", "generator": "looter_shooter/to_game.py"}, "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": gm,
+           "materials": [{"name": n} for n in names], "accessors": accs, "bufferViews": views, "buffers": [{"byteLength": len(blob)}]}
+    head = json.dumps(doc, separators=(",", ":")).encode()
+    head += b" " * (-len(head) % 4)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(head) + 8 + len(blob)) + struct.pack("<II", len(head), 0x4E4F534A) + head + struct.pack("<II", len(blob), 0x004E4942) + blob)
+    kit.log(path, f"{len(blob) / 1e6:.1f} MB,", sum(len(m[6]) for m in meshes), "triangles,", sum(len(m[2]) for m in meshes), "corners")
+
+
+def tidy(v):
+    """Numbers short enough to read, wherever they are."""
+    if isinstance(v, dict):
+        return {k: tidy(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple, np.ndarray)):
+        return [tidy(x) for x in v]
+    return round(float(v), 5) if isinstance(v, (float, np.floating)) else int(v) if isinstance(v, np.integer) else v
+
+
+def write_room(folder, name, room, fine=()):
+    """Every shape in the scene but its cards, and ``room`` (the rest of what the game needs to know) beside it."""
+    meshes = []
+    for ob in kit.bpy.data.objects:
+        if ob.type != "MESH" or not ob.data.materials or ob.data.materials[0].name.startswith("card "):
+            continue
+        for mat, arrays in corners(ob, dict(fine).get(ob.name)).items():
+            meshes.append((ob.name, mat, *arrays))
+    write_glb(os.path.join(folder, name + ".glb"), meshes)
+    used = {m[1] for m in meshes}
+    room["surfaces"] = {k: dict(v) for k, v in SURFACES.items() if k in used}
+    for v in room["surfaces"].values():
+        if "texture" in v:
+            v["metres"] = float(open(os.path.join(kit.TEXTURES, v["texture"] + ".txt")).read().split()[0])
+    with open(os.path.join(folder, name + ".json"), "w") as f:
+        body = json.dumps(tidy(room), indent=1)
+        f.write(__import__("re").sub(r"\[\s+([-\d.,\se]+?)\s+\]", lambda m: "[" + " ".join(m.group(1).split()) + "]", body) + "\n")
+    kit.log(name + ".json:", ", ".join(sorted(v["texture"] for v in room["surfaces"].values() if "texture" in v)))
+
+
+def lamp(at, colour, watts, kind):
+    return {"at": y_up(np.array(at, float)), "colour": colour, "watts": watts, "kind": kind}
+
+
+def tomb(folder):
+    import tomb as t
+    kit.fresh()
+    lamps = t.crypt(t.materials(), folder if os.path.isdir(folder) else "/tmp")
+    L = t.BAY * t.BAYS
+    hole, floor = np.array([t.HOLE[0] + 2.1, t.HOLE[1] - 3.0, 17.5]), np.array([0.62, 10.55, 0.4])
+    room = {
+        "name": "tomb",
+        "stand": {"at": y_up(np.array([-0.55, -1.85, 1.65])), "look": y_up(np.array([0.42, 9.0, 1.98])), "across": 80},
+        "inside": True,
+        "exposure": 1.55, "saturation": 1.04,
+        "sky": {"colour": [0.05 * 0.35, 0.075 * 0.35, 0.12 * 0.35]},
+        "fog": {"thick": 0.006, "low": 0.045, "top": 0.6, "colour": [0.012, 0.022, 0.034], "lit": 0.018, "drift": 0.55, "beam": 14.0},
+        "beam": {"from": y_up(hole), "to": y_up(floor), "colour": t.MOON, "watts": 42000.0, "cone": 26.0, "soft": 0.35},
+        "lamps": [lamp(a, c, w, "fire" if c == t.FIRE else "candle") for a, c, w in lamps],
+        "flames": [{"at": y_up(np.array(a)), "height": h, "kind": k} for a, h, k in json.loads(kit.bpy.context.scene["flames"])],
+        "webs": [{"at": y_up(np.array(o.location)), "size": max(v.co.z for v in o.data.vertices), "turn": o.rotation_euler.z, "picture": int(o.data.materials[0].name.split("web")[1][0])}
+                 for o in kit.bpy.data.objects if o.name.startswith("web")],
+        "wayout": {"at": y_up(np.array([0, L + 1.6, 2.4])), "to": y_up(np.array([0, L - 6, 0.6])), "colour": (0.35, 0.75, 1.0), "watts": 240.0, "size": 1.6},
+    }
+    write_room(folder, "tomb", room, fine={"floor": 0.25}.items())
+
+
+# --------------------------------------------------------------------------------------------------------------- textures
+
+def surfaces(folder, keys=()):
+    """Each surface as three .jpg: colour; normal (the way it faces, from its height, x right and y up the picture); rough
+    (red: how rough, green: how high, blue: how much metal). Where a smaller picture smooths bumps away, it is made rougher."""
+    from PIL import Image
+    os.makedirs(folder, exist_ok=True)
+    grey = lambda f: np.asarray(Image.open(f).convert("L"), np.float32) / 255
+    for key in keys or SIZES:
+        src = os.path.join(kit.TEXTURES, key)
+        metres, deep = (float(x) for x in open(src + ".txt").read().split())
+        n = SIZES[key]
+        h = np.asarray(Image.open(src + "_height.png"), np.float32)
+        h = h / (65535 if h.max() > 255 else 255)
+        k = h.shape[0] // n
+        small = lambda a: a.reshape(n, k, n, k, *a.shape[2:]).mean((1, 3))
+        step = metres / h.shape[0]
+        dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * deep / (2 * step)
+        dy = (np.roll(h, 1, 0) - np.roll(h, -1, 0)) * deep / (2 * step)
+        N = np.stack([-dx, -dy, np.ones_like(h)], -1)
+        N = small(N / np.linalg.norm(N, axis=-1, keepdims=True))
+        long = np.clip(np.linalg.norm(N, axis=-1), 0.3, 1)
+        N /= long[..., None]
+        r = small(grey(src + "_rough.jpg"))
+        r = np.clip(r ** 4 + (1 - long) * 0.6, 0, 1) ** 0.25                # (r^4: the width of the shine, squared)
+        metal = small(grey(src + "_metal.jpg")) if os.path.exists(src + "_metal.jpg") else np.zeros_like(r)
+        rgb = lambda a: Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
+        colour = (np.asarray(Image.open(src + "_albedo.jpg").convert("RGB"), np.float32) / 255) ** 2.2
+        out = os.path.join(folder, key)
+        rgb(small(colour) ** (1 / 2.2)).save(out + "_colour.jpg", quality=88)
+        rgb(N * 0.5 + 0.5).save(out + "_normal.jpg", quality=88, subsampling=0)
+        rgb(np.stack([r, small(h), metal], -1)).save(out + "_rough.jpg", quality=86, subsampling=0)
+        kit.log(key, n, "x", n, " ".join(f"{os.path.getsize(out + e) / 1e6:.2f}" for e in ("_colour.jpg", "_normal.jpg", "_rough.jpg")), "MB")
+
+
+def main():
+    what, folder, *rest = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    os.makedirs(folder, exist_ok=True)
+    if what == "surfaces":
+        return surfaces(folder, rest)
+    listen()
+    {"tomb": tomb}[what](folder)
+
+
+if __name__ == "__main__":
+    main()
