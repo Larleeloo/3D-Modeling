@@ -16,7 +16,8 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 import kit
 
 SURFACES = {}                                       # what kit.surface, kit.plain and kit.glow were asked for, by material name
@@ -160,8 +161,23 @@ def write_room(folder, name, room, fine=()):
     kit.log(name + ".json:", ", ".join(sorted(v["texture"] for v in room["surfaces"].values() if "texture" in v)))
 
 
-def lamp(at, colour, watts, kind):
-    return {"at": y_up(np.array(at, float)), "colour": colour, "watts": watts, "kind": kind}
+def lamp(at, colour, watts, kind, **more):
+    return {"at": y_up(np.array(at, float)), "colour": colour, "watts": watts, "kind": kind, **more}
+
+
+def cards(folder):
+    """The flat pictures in the scene that are not flames (the game draws those itself), each where it hangs; its file goes into the folder."""
+    import shutil
+    out = []
+    for o in kit.bpy.data.objects:
+        if o.type != "MESH" or not o.data.materials or not o.data.materials[0].name.startswith("card ") or o.name.startswith(("flame", "fire")):
+            continue
+        _, picture, strength = o.data.materials[0].name.split(" ")
+        c = [np.array(o.matrix_world @ v.co) for v in o.data.vertices]
+        if os.path.abspath(os.path.dirname(picture)) != os.path.abspath(folder):
+            shutil.copy(picture, folder)
+        out.append({"from": y_up(c[0]), "side": y_up(c[1] - c[0]), "up": y_up(c[3] - c[0]), "picture": os.path.basename(picture), "glow": float(strength)})
+    return out
 
 
 def tomb(folder):
@@ -178,12 +194,15 @@ def tomb(folder):
         "sky": {"colour": [0.05 * 0.35, 0.075 * 0.35, 0.12 * 0.35]},
         "fog": {"thick": 0.006, "low": 0.045, "top": 0.6, "colour": [0.012, 0.022, 0.034], "lit": 0.018, "drift": 0.55, "beam": 14.0},
         "beam": {"from": y_up(hole), "to": y_up(floor), "colour": t.MOON, "watts": 42000.0, "cone": 26.0, "soft": 0.35},
-        "lamps": [lamp(a, c, w, "fire" if c == t.FIRE else "candle") for a, c, w in lamps],
+        # (a candle's lamp, a fire's, and the light that falls in at the way out)
+        "lamps": [lamp(a, c, w, "fire" if c == t.FIRE else "candle") for a, c, w in lamps]
+                 + [lamp((0, L + 1.6, 2.4), (0.35, 0.75, 1.0), 240.0, "opening", size=1.6, to=y_up(np.array([0, L - 6, 0.6])))],
         "flames": [{"at": y_up(np.array(a)), "height": h, "kind": k} for a, h, k in json.loads(kit.bpy.context.scene["flames"])],
-        "webs": [{"at": y_up(np.array(o.location)), "size": max(v.co.z for v in o.data.vertices), "turn": o.rotation_euler.z, "picture": int(o.data.materials[0].name.split("web")[1][0])}
-                 for o in kit.bpy.data.objects if o.name.startswith("web")],
-        "wayout": {"at": y_up(np.array([0, L + 1.6, 2.4])), "to": y_up(np.array([0, L - 6, 0.6])), "colour": (0.35, 0.75, 1.0), "watts": 240.0, "size": 1.6},
+        # what shows through the way out is the graveyard's own target picture, until there is a graveyard behind it
+        "cards": cards(folder) + [{"from": y_up(np.array([-4.2, L + 3.2, -0.55])), "side": [8.4, 0, 0], "up": [0, 8.4 * 9 / 16, 0], "picture": "beyond.jpg", "glow": 1.6}],
     }
+    from PIL import Image
+    Image.open(os.path.join(HERE, "pictures", "graveyard.jpg")).resize((1024, 576), Image.LANCZOS).save(os.path.join(folder, "beyond.jpg"), quality=88)
     write_room(folder, "tomb", room, fine={"floor": 0.25}.items())
 
 
