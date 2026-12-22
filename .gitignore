@@ -12,3 +12,7 @@ __pycache__/
 *.iml
 .venv/
 venv/
+
+# The looter-shooter: made by surfaces.py and kit.py, too big to keep here
+looter_shooter/textures/
+looter_shooter/*.exr
