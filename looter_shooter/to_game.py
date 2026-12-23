@@ -276,7 +276,7 @@ def tomb(folder):
         # the way the speed test's camera takes (where, and what it looks at)
         "walk": [-hall.OUT, -hall.OUT, hall.OUT, south],
         "tour": tour([((-0.50, 2.4 - south, 1.65), (0.35, -8.0, 1.98)), ((-0.3, -12.0, 1.65), (0.3, 0.0, 1.7)), ((-2.0, -4.2, 1.65), (0.6, 0.6, 1.4)), ((-4.4, 0.6, 1.65), (-14.0, 0.0, 1.8)),
-                      ((-12.2, 1.0, 1.65), (-12.2, 12.0, 1.2)), ((-12.2, 9.0, 1.65), (-6.0, 13.5, 1.2)), ((-2.0, 12.4, 1.65), (3.0, 2.0, 1.9)), ((4.3, 12.2, 1.65), (14.0, 14.0, 1.2)),
+                      ((-11.6, 1.6, 1.65), (-12.2, 12.0, 1.4)), ((-12.2, 5.0, 1.65), (-12.2, 14.0, 1.2)), ((-12.1, 8.6, 1.65), (-8.0, 13.5, 1.2)), ((-9.4, 12.0, 1.65), (0.0, 12.4, 1.6)), ((-4.6, 12.2, 1.65), (2.0, 8.0, 1.8)), ((-0.6, 11.0, 1.65), (1.5, 2.0, 1.9)), ((4.3, 12.2, 1.65), (14.0, 14.0, 1.2)),
                       ((12.2, 4.0, 1.65), (3.0, 0.0, 1.6)), ((4.6, -3.8, 1.65), (-0.4, 0.4, 1.8))]),
         "inside": True,
         "exposure": 1.65, "saturation": 1.0,
@@ -317,92 +317,94 @@ def leaf(folder):
     write_thing(folder, "leaf", [p.make("leaf", [t.materials()["carved"]])])
 
 
-def behind(gy, h):
-    """What the picture does not show, for it is behind who looks: the yard's own wall and its gate, the road outside, and
-    hills all the way round."""
-    import graves as g
-    of = kit.bpy.data.materials
-    v = np.linspace(0, 1, 40)
-    gy.land(of["ground"], 160, (-5 - 4 * v - 60 * v ** 2)[::-1], "land behind")
-    gy.hills(of["hill"], (1.25, 2 * math.pi - 1.25), (200, 30), "hills behind")
-    st, ir, Y = kit.Piece(41), kit.Piece(42), -3.7
-    gx = float(gy.path_x(Y))
-    for s in (-1, 1):
-        # (in lengths that go down into the ground where it dips)
-        for k in range(3):
-            x = gx + s * (1.45 + 8 * k)
-            low = min(h(x + s * 8 * t, Y) for t in (0, 0.25, 0.5, 0.75, 1))
-            kit.wall(st, 8, 2.52, (x if s < 0 else x + 8, Y, low - 0.1), (0, 0, math.pi), 0.42, 0.45)
-            st.block((7.98, 0.16, 2.5), (x + s * 4, Y - 0.24, low + 1.15), 0.01)                      # (no light between its stones)
-            for i in range(9):
-                st.block((0.88, 0.62, 0.13), (x + s * (i + 0.5) * 8 / 9, Y - 0.22, low + 2.48), 0.03, (0, 0, st.rng.normal(0, 0.01)))
-        z = h(gx + s * 1.62, Y)
-        for zz, a, b in ((0.15, 0.96, 0.4), (1.35, 0.80, 2.2), (2.52, 0.98, 0.18), (2.66, 0.80, 0.12)):
-            st.block((a, a, b), (gx + s * 1.62, Y - 0.2, z + zz), 0.03)
-        g.urn(st, (gx + s * 1.62, Y - 0.2, z + 2.72), 1.4)
-        g.railing(ir, (gx + s * 1.20, Y - 0.2, h(gx, Y)), (gx + s * 0.03, Y - 0.2, h(gx, Y)), 2.05, 0, 0.13, 0.0, 0.0)
-    st.make("yard wall", [of["gravestone"]])
-    ir.make("yard gate", [of["iron"]])
-
-
 def graveyard(folder):
+    """The graveyard one plays in (churchyard.py), with what the rules know of it in graveyard.ground."""
+    import churchyard as c
     import graveyard as gy
     from PIL import Image
     kit.fresh()
-    flames, glass = [], []
-    kit.card = lambda name, picture, size, at, *a, **k: flames.append((at, size[1] / 1.3))        # (the game draws its own)
-    lit = gy.lit_glass
+    glass = gy.panes(os.path.join(folder, "panes.png"))
 
-    def lit_glass(name, picture, strength=5.0):
-        glass.append(picture)
+    def window(name, strength):
         SURFACES[name] = {"texture": "panes", "uv": True, "vary": 0.0, "wear": 0, "grime": 0, "shine": strength}
-        return lit(name, picture, strength)
-    gy.lit_glass = lit_glass
-    lamps, h = gy.yard(folder)
-    behind(gy, h)
+        return gy.lit_glass(name, glass, strength)
+    m = {**gy.materials(), "window": window("chapel glass", 3.4), "cold window": window("cold glass", 0.9), "coal": kit.glow("coal", (1.0, 0.22, 0.03), 5.0),
+         "far window": kit.glow("far window", (1.0, 0.56, 0.20), 2.6), "yard": kit.surface("yard stone", "granite", moss=0.75, low=0.6, grime=0.8, wear=0.45, vary=0.22, tint=(0.86, 0.88, 0.86)),
+         "flags": kit.surface("flagstones", "flags", moss=0.35, low=0.0, grime=0.6, wear=0, vary=0.0, tint=(0.74, 0.77, 0.80))}
+    light, land, hull = c.build(m)
     metres, deep = zip(*[(float(x) for x in open(os.path.join(kit.TEXTURES, k + ".txt")).read().split()) for k in ("soil", "mud")])
     # the ground is mud where people walk and dead turf beside it: ground_material() of graveyard.py, which the game has too
     SURFACES["ground"] = {"texture": "soil", "over": "mud", "metres over": metres[1], "bump": 0.075 / deep[0], "bump over": 0.075 / deep[1], "ground": True}
     SURFACES["water"]["ripples"] = True
     SURFACES["dead grass"]["sways"] = True
-    grass = kit.bpy.data.objects["grass"].data                                                      # how far up its blade each corner is: the wind bends it there
+    grass = kit.bpy.data.objects["yard grass"].data                                                 # how far up its blade each corner is: the wind bends it there
     grass.attributes.new("rim", "FLOAT", "POINT").data.foreach_set("value", np.tile(np.float32([0, 0, 0.35, 0.35, 1]), len(grass.vertices) // 5))
-    windows = lamps[-4:]
-    stand = np.array([float(gy.path_x(-1.2)) + 0.15, -1.2, h(float(gy.path_x(-1.2)), -1.2) + 1.65])
+    at = lambda x, y, up=1.65: (x, y, land.height(x, y) + up)
+    top = lambda x, y, up=1.65: (x, y, c.HIGH + up)
     room = {
         "name": "graveyard",
-        "stand": {"at": y_up(stand), "look": y_up(np.array(gy.LOOK)), "across": 80},
-        "walk": [-21.0, -52.0, 23.0, 3.2],
-        "tour": tour([(stand, gy.LOOK), ((0.5, 5.0, 1.43), (-2.5, 14.0, 1.2)), ((1.0, 10.5, 1.42), (6.0, 16.0, 1.2)), ((-0.5, 15.0, 1.46), (-8.0, 19.0, 1.8)),
-                      ((0.6, 19.5, 1.6), (0.0, 30.0, 2.6)), ((2.6, 22.5, 1.7), (11.0, 16.0, 2.0)), ((1.6, 21.0, 1.65), (0.0, 4.0, 1.5))]),
+        "stand": {"at": y_up(np.array(at(0.35, -41.0))), "look": y_up(np.array((-0.6, 0.0, 4.6))), "across": 80},
+        "walk": [-c.HALF + 0.6, -c.HALF + 0.6, c.HALF - 0.6, c.HALF - 0.6],
+        "tour": tour([(at(0.35, -41.0), (-0.6, 0.0, 4.6)), (at(0.5, -33.0), (-0.8, 0.0, 4.6)), (at(-0.3, -24.0), (8.0, -10.0, 2.0)), (at(-2.0, -15.5), (-22.0, -14.0, 1.2)), (at(-8.0, -9.4), (-30.0, -28.0, 0.4)),
+                      (at(-14.5, -7.0), (-24.0, 14.0, 2.0)), (at(-16.4, 4.0), (-28.0, 18.0, 2.2)), (at(-16.8, 16.0), (-27.6, 18.0, 2.0)), (at(-15.6, 28.0), (10.0, 36.0, 2.5)), (at(-3.0, 33.4), (20.0, 32.0, 3.0)),
+                      (at(10.0, 33.4), (28.5, 28.0, 3.6)), (at(14.2, 24.0), (22.0, 6.0, 1.2)), (at(13.7, 10.0), (3.0, 4.0, 6.0)), (at(14.2, -2.0), (0.0, -8.0, 3.0)), (at(8.0, -10.6), (-6.0, 6.0, 7.0))]),
         "inside": False,
         "exposure": 1.6, "saturation": 1.03,
         # a night with torn clouds and the moon behind them (kit.night), and its light
-        "sky": {"colour": [0.012, 0.024, 0.045], "toward": y_up(np.array(gy.TOWARD_MOON)), "size": 1.45, "strength": 0.85, "noise": "clouds.png"},
-        "moon": {"toward": y_up(kit.unit([0.94, -0.30, 0.66])), "colour": gy.MOON, "power": 2.1, "wide": math.radians(1.2)},
-        "fog": {"thick": 0.0050, "low": 0.046, "top": 0.75, "colour": [0.026, 0.050, 0.082], "lit": 0.017, "drift": 0.80, "ceiling": 26.0, "wide": 2.2, "reach": 70.0},
+        "sky": {"colour": [0.012, 0.024, 0.045], "toward": y_up(np.array(c.TOWARD_MOON)), "size": 1.45, "strength": 0.85, "noise": "clouds.png"},
+        "moon": {"toward": y_up(np.array(c.TOWARD_MOON)), "colour": c.MOON, "power": 2.6, "wide": math.radians(1.2)},
+        "fog": {"thick": 0.0042, "low": 0.040, "top": 0.75, "colour": [0.026, 0.050, 0.082], "lit": 0.017, "drift": 0.80, "ceiling": 26.0, "wide": 2.2, "reach": 90.0},
         # the part of it people walk in: the soft light is worked out here, and the moon's shadows are drawn
-        "area": {"from": y_up(np.array([-23.0, 5.0 + 50.0, -1.6])), "to": y_up(np.array([25.0, -6.0, 13.0])), "step": 1.5},
+        "area": {"from": y_up(np.array([-c.HALF - 2.0, c.HALF + 2.0, -1.8])), "to": y_up(np.array([c.HALF + 2.0, -c.HALF - 2.0, 10.0])), "step": 2.0},
         # (the wet path shines with lamps far off, and the night is dark: their light is drawn as far as it can be seen)
-        "faint": 0.0025,
-        "lamps": [lamp(a, c, w, "lantern" if w > 20 else "candle") for a, c, w in lamps[:-4]] + [lamp(a, c, w / 1.3, "glow", size=0.6) for a, c, w in windows],
-        "flames": [{"at": y_up(np.array(a, float)), "height": k, "kind": "candle"} for a, k in flames],
+        "faint": 0.0030,
+        "lamps": [lamp(a, col, w, "fire" if col == c.FIRE else "lantern" if w > 20 else "candle") for a, col, w in light.lamps] + [lamp(a, (1.0, 0.55, 0.22), w, "glow", size=s) for a, _, w, s in light.cold],
+        "flames": [{"at": y_up(np.array(a, float)), "height": k, "kind": kind} for a, k, kind in light.flames],
         "rain": 0.0,
+        "things": [{"thing": "wing", "at": y_up(hull_spin((s * -1.17 + float(hull_spin((*c.GATES[name], 0), -turn)[0]), c.HALF + 0.12, 0.02), turn)), "turn": turned((0, 0, math.radians(turn + (0 if s > 0 else 180))))}
+                   for name, turn in c.TURNS.items() for s in (1, -1)],
     }
-    path = lambda y: float(gy.path_x(y))
-    x, y = path(11.5) + 4.35, 11.8
-    room["things"] = [{"thing": "mummy", "at": y_up(np.array([a, b, h(a, b) + 0.02])), "turn": turned((0, 0, t))}
-                      for a, b, t in ((path(6.9) + 0.30, 6.9, -0.35), (path(13.8) - 0.60, 13.8, 0.12), (path(11.6) - 3.6, 11.6, 0.35), (path(19.5) + 3.6, 19.5, -0.2), (path(24.8) + 0.2, 24.8, 0.0), (path(22.0) - 5.2, 22.0, 0.3))]
-    room["things"].append({"thing": "ghost", "at": y_up(np.array([x, y, h(x, y) + 0.45])), "turn": turned((0.08, 0, -0.95)), "drifts": True,
-                           "lamp": lamp((0, 0, 1.25), (0.40, 0.74, 1.0), 16.0, "glow", size=0.25)})
     G = np.random.default_rng(3).random((256, 256)).astype(np.float32)                              # (night()'s own noise)
     Image.fromarray((G * 255 + 0.5).astype(np.uint8)).save(os.path.join(folder, "clouds.png"))
     write_room(folder, "graveyard", room)
-    pane = Image.open(glass[0]).convert("RGB")
+    hull.write(os.path.join(folder, "graveyard.ground"))
+    kit.log("graveyard.ground:", hull.triangles(), "triangles,", len(hull.places["graves"]), "graves,", len(room["lamps"]), "lamps,", len(room["flames"]), "flames")
+    pane = Image.open(glass).convert("RGB")
     os.makedirs(os.path.join(folder, "surfaces"), exist_ok=True)
     pane.save(os.path.join(folder, "surfaces", "panes_colour.jpg"), quality=92)
     Image.new("RGB", (64, 64), (128, 128, 255)).save(os.path.join(folder, "surfaces", "panes_normal.jpg"), quality=95)
     Image.new("RGB", (64, 64), (46, 128, 0)).save(os.path.join(folder, "surfaces", "panes_rough.jpg"), quality=95)
+    os.remove(glass)
+
+
+def wing(folder):
+    """One wing of an iron gate, which fills half a pointed way 2.4 m wide: it turns about its own upright axis and reaches 1.16 m along +x."""
+    kit.fresh()
+    p, wide, spring, rise = kit.Piece(8), 1.16, 2.1, 2.28
+    arch = kit.half_arch(2.4, rise, 24)                                                             # (along, up) from the side to the middle
+    top = lambda x: spring + float(np.interp(x + 0.04, arch[:, 0], arch[:, 1])) - 0.10
+    bar = lambda a, b, r=0.012, n=6: p.tube([a, b], r, n, 0)
+    p.block((0.045, 0.045, top(0.0)), (0.022, 0, 0.10 + top(0.0) / 2), 0.006, seed=0.4)
+    p.block((0.045, 0.045, top(wide - 0.02) - 0.10), (wide - 0.022, 0, 0.10 + top(wide - 0.02) / 2 - 0.05), 0.006, seed=0.4)
+    n = 8
+    for i in range(1, n):
+        x = wide * i / n
+        bar((x, 0, 0.16), (x, 0, top(x)))
+        p.turned([(0.012, 0), (0.026, 0.03), (0.026, 0.05), (0.012, 0.08)], (x, 0, 1.62), 8, 0)
+    p.rib([(-0.020, -0.018), (0.020, -0.018), (0.020, 0.018), (-0.020, 0.018), (-0.020, -0.018)], [(x, 0, top(x) + 0.02) for x in np.linspace(0.0, wide - 0.01, 16)], 0, up=(0, 1, 0))
+    for z in (0.16, 1.02, 1.24, 2.12):
+        p.block((wide - 0.04, 0.030, 0.040), (wide / 2, 0, z), 0.005, seed=0.4)
+    for i in range(n):                                                                              # rings between the two rails, scrolls over them
+        x, t = wide * (i + 0.5) / n, np.linspace(0, 2 * np.pi, 13)
+        p.tube([(x + math.cos(a) * 0.052, 0, 1.13 + math.sin(a) * 0.075) for a in t], 0.007, 5, 0, ends=False)
+    for s in (-1, 1):
+        t = np.linspace(0, 1, 18)
+        r = 0.20 * (1 - 0.80 * t)
+        p.tube([(wide / 2 + s * (0.24 - r_ * math.cos(a)), -0.012, 2.40 + r_ * math.sin(a)) for r_, a in zip(r, t * 8.6)], 0.009, 5, 0)
+    p.slab([(-0.10, 0.0), (0.10, 0.0), (0.10, 0.17), (-0.10, 0.17)], 0.05, 0.006, (wide - 0.10, -0.005, 1.02 + 0.03), None, 0)      # the lock
+    for z in (0.42, 1.95):                                                                          # what it hangs on
+        p.turned([(0.0, 0), (0.036, 0.0), (0.036, 0.12), (0.0, 0.12)], (0.0, 0, z), 10, 0)
+    write_thing(folder, "wing", [p.make("wing", [kit.surface("iron", "iron", vary=0.1, wear=0.3, grime=0.3)])])
 
 
 def ghost(folder):
@@ -485,7 +487,7 @@ def main():
     if what == "surfaces":
         return surfaces(folder, rest)
     listen()
-    {"tomb": tomb, "graveyard": graveyard, "ledger": ledger, "leaf": leaf, "shotgun": shotgun, "mummy": mummy, "ghost": ghost}[what](folder)
+    {"tomb": tomb, "graveyard": graveyard, "ledger": ledger, "leaf": leaf, "wing": wing, "shotgun": shotgun, "mummy": mummy, "ghost": ghost}[what](folder)
 
 
 if __name__ == "__main__":

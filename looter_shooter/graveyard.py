@@ -148,14 +148,12 @@ STONE, SLATE, GLASS, WOOD, IRON, DARK = range(6)
 
 
 def window(p, x, y, z, w, h, face=-1, side=False):
-    """A lancet: glowing glass in a moulded frame, on a wall at y (or at x, when side)."""
+    """A lancet: glowing glass in a moulded frame, on a wall at y (or at x, when side) that looks to -y or -x, or the other way (``face`` 1)."""
     q = pointed(w, w * 0.95, 9)
     out = [(-w / 2, 0)] + [(a - w / 2, h - w * 0.95 + b) for a, b in q] + [(w / 2, 0)]
-    turn = (0, 0, 0) if not side else (0, 0, math.pi / 2 * -face)
+    turn = (0, 0, math.pi if face > 0 else 0) if not side else (0, 0, math.pi / 2 * face)
     R = rot(*turn)
     V = np.array([(a, -0.02, b) for a, b in out])
-    if face > 0 and not side:
-        V[:, 1] *= -1
     uv = [((a + w / 2) / w, b / h) for a, b in out]
     p.add(V, [tuple(range(len(out)))], GLASS, (x, y, z), R, UV=[uv], N=np.tile([0, -1.0, 0], (len(V), 1)))
     path = np.array([(a, -0.06, b) for a, b in out + [out[0]]])
@@ -173,10 +171,9 @@ def spire(p, at, r, h, n=8, mat=SLATE, turn=math.pi / 8):
     return p.add(V, F, mat, at, flat=True)
 
 
-def chapel(p, at):
+def chapel(p, at, z0=-0.4):
     x0, y0 = at
     W, E, R_, L = 4.7, 6.8, 13.4, 19.0                                                          # half width, eaves, ridge, length
-    z0 = -0.4
     front = [(-W, 0), (W, 0), (W, E), (0.0, R_ + 0.5), (-W, E)]
     p.slab(front, 0.8, 0.04, (x0, y0 + 0.4, z0), mat=STONE)
     for s in (-1, 1):
@@ -228,6 +225,19 @@ def chapel(p, at):
         p.block((1.05, 1.25, 0.25), (x0 + s * W, y0 + 0.1, z0 + 7.7), 0.05, mat=STONE)
         spire(p, (x0 + s * W, y0 + 0.1, z0 + 7.8), 0.55, 2.4, 4, STONE, math.pi / 4)
     p.block((2 * W + 0.3, 0.22, 0.22), (x0, y0 - 0.04, z0 + 6.2), 0.04, mat=STONE)
+    # the back: a great window of three lancets with a small round one over them
+    yb = y0 + L + 0.5
+    p.slab(front, 0.6, 0.04, (x0, yb - 0.3, z0), mat=STONE)
+    for k, h in ((-1, 5.6), (0, 7.2), (1, 5.6)):
+        window(p, x0 + k * 1.72, yb, z0 + 2.2, 1.24, h, 1)
+    p.block((5.6, 0.36, 0.22), (x0, yb + 0.06, z0 + 1.95), 0.04, mat=STONE)
+    c = np.array([x0, yb + 0.02, z0 + 10.9])
+    p.add(np.stack([c[0] - np.cos(a) * 0.52, 0 * a + c[1], c[2] + np.sin(a) * 0.52], 1), [tuple(range(32))], GLASS, UV=[[(0.5 + 0.3 * math.cos(t), 0.5 + 0.1 * math.sin(t)) for t in a]], N=np.tile([0, 1.0, 0], (32, 1)))
+    p.rib([(b * 1.2, d * 1.2) for b, d in ((-0.10, 0.10), (-0.10, 0.0), (-0.04, -0.07), (0.04, -0.07), (0.10, 0.0), (0.10, 0.10))], [(c[0] + math.cos(t) * 0.6, c[1] + 0.05, c[2] + math.sin(t) * 0.6) for t in np.linspace(0, 2 * np.pi, 25)], STONE, up=(0, -1, 0))
+    for s in (-1, 1):
+        p.block((0.9, 1.1, 7.6), (x0 + s * W, yb - 0.1, z0 + 3.8), 0.05, mat=STONE)
+        p.block((1.05, 1.25, 0.25), (x0 + s * W, yb - 0.1, z0 + 7.7), 0.05, mat=STONE)
+        spire(p, (x0 + s * W, yb - 0.1, z0 + 7.8), 0.55, 2.4, 4, STONE, math.pi / 4)
     q = Piece(5)
     g.cross(q, (0, 0, 0), 1.5, ring=True)
     for v, n in zip(q.V, q.N):
@@ -436,14 +446,18 @@ def scatter(rng, n, tries=4000):
     return out
 
 
-def yard(work, seed=17):
+def materials():
     s = kit.surface
-    m = {"stone": s("gravestone", "granite", moss=0.55, low=0.5, grime=0.7, wear=0.5, vary=0.25, tint=(0.95, 0.97, 0.98)), "iron": s("iron", "iron", vary=0.1, wear=0.3, grime=0.3),
-         "blocks": s("chapel stone", "blocks", vary=0.10, wear=0.3, grime=0.5, moss=0.25, low=0.4, tint=(0.80, 0.82, 0.86)), "slate": s("slate", "slate", vary=0.05, wear=0.0, grime=0.3, tint=(0.75, 0.80, 0.9)),
-         "wood": s("wood", "wood", uv=True, vary=0.25, grime=0.7, wear=0.5), "bark": s("bark", "bark", uv=True, vary=0.1, grime=0.6, wear=0, tint=(0.62, 0.62, 0.66), bump=1.5), "bone": s("bone", "bone", vary=0.15, grime=0.8, wear=0, scale=2.0),
-         "ground": ground_material(), "water": water(), "dark": kit.plain("dark", (0.003, 0.003, 0.004), 0.9), "glass": kit.glass("lamp glass"), "wax": kit.plain("wax", (0.7, 0.55, 0.38), 0.45, glow=0.5, glow_colour=(1.0, 0.45, 0.15)),
-         "red": kit.plain("red glass", (0.35, 0.01, 0.008), 0.15, glow=2.4, glow_colour=(1.0, 0.10, 0.03)), "grass": kit.plain("dead grass", (0.105, 0.092, 0.045), 0.85), "crow": kit.plain("crow", (0.006, 0.006, 0.009), 0.35),
-         "earth": s("earth", "soil", vary=0.35, wear=0, grime=0.5, tint=(0.62, 0.55, 0.47), scale=1.6), "hill": kit.plain("hill", (0.012, 0.016, 0.020), 1.0), "pebble": s("pebble", "rock", vary=0.3, wear=0, grime=0.6)}
+    return {"stone": s("gravestone", "granite", moss=0.55, low=0.5, grime=0.7, wear=0.5, vary=0.25, tint=(0.95, 0.97, 0.98)), "iron": s("iron", "iron", vary=0.1, wear=0.3, grime=0.3),
+            "blocks": s("chapel stone", "blocks", vary=0.10, wear=0.3, grime=0.5, moss=0.25, low=0.4, tint=(0.80, 0.82, 0.86)), "slate": s("slate", "slate", vary=0.05, wear=0.0, grime=0.3, tint=(0.75, 0.80, 0.9)),
+            "wood": s("wood", "wood", uv=True, vary=0.25, grime=0.7, wear=0.5), "bark": s("bark", "bark", uv=True, vary=0.1, grime=0.6, wear=0, tint=(0.62, 0.62, 0.66), bump=1.5), "bone": s("bone", "bone", vary=0.15, grime=0.8, wear=0, scale=2.0),
+            "ground": ground_material(), "water": water(), "dark": kit.plain("dark", (0.003, 0.003, 0.004), 0.9), "glass": kit.glass("lamp glass"), "wax": kit.plain("wax", (0.7, 0.55, 0.38), 0.45, glow=0.5, glow_colour=(1.0, 0.45, 0.15)),
+            "red": kit.plain("red glass", (0.35, 0.01, 0.008), 0.15, glow=2.4, glow_colour=(1.0, 0.10, 0.03)), "grass": kit.plain("dead grass", (0.105, 0.092, 0.045), 0.85), "crow": kit.plain("crow", (0.006, 0.006, 0.009), 0.35),
+            "earth": s("earth", "soil", vary=0.35, wear=0, grime=0.5, tint=(0.62, 0.55, 0.47), scale=1.6), "hill": kit.plain("hill", (0.012, 0.016, 0.020), 1.0), "pebble": s("pebble", "rock", vary=0.3, wear=0, grime=0.6)}
+
+
+def yard(work, seed=17):
+    m = materials()
     rng = np.random.default_rng(seed)
     h = height
     land(m["ground"])
