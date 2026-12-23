@@ -1,15 +1,17 @@
 """Rooms and surfaces as Larson's Arcade loads them.
 
   to_game.py surfaces <folder> [key ...]     the textures, each as three pictures the game packs for the graphics card
-  to_game.py tomb <folder>                   the crypt of tomb.py: tomb.shapes and tomb.json
-  to_game.py graveyard <folder>              the yard of graveyard.py, with the clouds' noise for its sky
-  to_game.py shotgun <folder>                the gun of guns.py, by itself, round its own middle
+  to_game.py tomb <folder>                   the crypt one plays in, tomb_hall.py: tomb.shapes, tomb.json and tomb.ground
+  to_game.py graveyard <folder>              the churchyard one plays in, churchyard.py: the same three, with the clouds' noise for its sky
+  to_game.py pistol|shotgun <folder>         a gun of guns.py in the hand: what of it moves is a thing of its own, and so is what it shoots
+  to_game.py box|shrine|signs <folder>       what relics.py makes, in the pieces that move
+  to_game.py ledger|leaf|wing <folder>       what moves in the rooms: the slab over a grave in the tomb's floor, the one in its doorways, a wing of the graveyard's gates
   to_game.py ghost <folder>                  the ghost of monsters.py, its hem at 0, 0, 0
   to_game.py mummy <folder>                  the mummy of monsters.py in mid step, standing at 0, 0, 0
 
 A room is two files. The .shapes holds its shapes, one mesh for each surface, y up: next to where a corner is, which way it
 faces and where it lies on a texture, its marks hold the kit's own numbers (the part's ``seed``; ``edge``; ``rim``, or how much
-of the ground is path, or how far up a blade of grass; the fourth is spare). The .json holds everything else: what each surface
+of the ground is path; the fourth is spare). The .json holds everything else: what each surface
 is made of (kit.surface's own words), the lamps, the flames, the fog and the sky, where to stand to see the target picture.
 """
 import json
@@ -23,6 +25,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import kit
+from hull import spin as hull_spin
 
 SURFACES = {}                                       # what kit.surface, kit.plain and kit.glow were asked for, by material name
 # how many pixels wide each texture is in the game: about 1,000 a metre for what makes up the walls and floors, less for small things
@@ -201,6 +204,7 @@ def tidy(v):
 
 def write_room(folder, name, room, fine=()):
     """Every shape in the scene but its cards, and ``room`` (the rest of what the game needs to know) beside it."""
+    kit.bpy.context.view_layer.update()                         # (until then Blender has every new one at 0, 0, 0)
     meshes = []
     for ob in kit.bpy.data.objects:
         if ob.type != "MESH" or not ob.data.materials or ob.data.materials[0].name.startswith("card "):
@@ -240,7 +244,7 @@ def lamp(at, colour, watts, kind, **more):
 def cards(folder):
     """The flat pictures in the scene that are not flames (the game draws those itself), each where it hangs; its file goes into the folder."""
     import shutil
-    kit.bpy.context.view_layer.update()                         # (until then Blender has every new one at 0, 0, 0)
+    kit.bpy.context.view_layer.update()                         # (as in write_room)
     out = []
     for o in kit.bpy.data.objects:
         if o.type != "MESH" or not o.data.materials or not o.data.materials[0].name.startswith("card ") or o.name.startswith(("flame", "fire")):
@@ -253,172 +257,162 @@ def cards(folder):
     return out
 
 
-def closed(t, m, lamps):
-    """The picture looks into the crypt from a bay that is not there: here it is, so that one can turn round in it, with two
-    candles in its corners; the corners of the far wall are shut, and all of it stands in the dark, for its stones have gaps."""
-    import graves as g
-    st, v, w, c, near, L = kit.Piece(31), kit.Piece(32), kit.Piece(33), kit.Piece(34), -4.2, t.BAY * t.BAYS
-    for s in (-1, 1):
-        g.column(st, (s * t.NAVE, near, 0), t.TOP, 0.27)
-        g.across(st, (s * t.NAVE, near), (s * t.NAVE, 0), t.TOP, 1.9, 0, 9)
-        x0, x1 = sorted((s * t.NAVE, s * t.AISLE))
-        g.bay(v, x0, x1, near, 0, t.TOP, 1.45, 0, 1, 6)
-        g.spandrel(v, (s * t.NAVE, near), (s * t.NAVE, 0), t.TOP, 1.9, 2.95)
-        for y in (near, L):
-            st.block((0.36, 0.36, 4.6), (s * (t.AISLE - 0.04), y - 0.04 * (1 if y > 0 else -1), 2.3), 0.03)
-        kit.wall(w, -near, t.TOP + 1.6, (s * t.AISLE, 0 if s > 0 else near, 0), (0, 0, -s * math.pi / 2), 0.42, 0.35, bevel=0.022)
-        f = []
-        g.candles(c, (s * 4.75, near + 0.42, 0), 5, 0.13, 0, f)
-        x, y, z = np.mean([a for a, _ in f], 0)
-        lamps.append(((x, y, z + 0.16), t.CANDLE, 9.0))
-        kit.remember("flames", json.loads(kit.bpy.context.scene["flames"]) + [([float(k) for k in a], float(h), "candle") for a, h in f])
-    g.bay(v, -t.NAVE, t.NAVE, near, 0, t.TOP, 2.95, 0, 1, 9)
-    v.make("vault near", [m["vault"], m["stone"]])
-    st.make("columns near", [m["stone"]])
-    w.make("walls near", [m["stone"]])
-    c.make("candles near", [m["wax"]])
-    # behind the stones: a sheet on every side, open at the way out and well round the hole in the vault
-    d, X, Y0, Y1, Z = kit.Piece(35), 6.6, near - 0.5, L + 0.46, 6.2
-    sheet = lambda *P: d.add(P, [(0, 1, 2, 3)], 0, seed=0.0)
-    for x in (-X, X):
-        sheet((x, Y0, -0.2), (x, Y1, -0.2), (x, Y1, Z), (x, Y0, Z))
-    sheet((-X, Y0, -0.2), (X, Y0, -0.2), (X, Y0, Z), (-X, Y0, Z))
-    for x0, x1, z0 in ((-X, -1.5, -0.2), (-1.5, 1.5, 4.5), (1.5, X, -0.2)):
-        sheet((x0, Y1, z0), (x1, Y1, z0), (x1, Y1, Z), (x0, Y1, Z))
-    x0, x1, y0, y1 = -1.6, 5.6, 5.4, 12.6
-    for a, b, e, f in ((-X, Y0, X, y0), (-X, y1, X, Y1), (-X, y0, x0, y1), (x1, y0, X, y1)):
-        sheet((a, b, Z), (e, b, Z), (e, f, Z), (a, f, Z))
-    d.make("dark", [kit.plain("dark", (0.012, 0.010, 0.008), 1.0)])
+FIRES = 2.4                                                      # so many times stronger than in the picture every lamp of the tomb shines
 
 
 def tomb(folder):
+    """The tomb one plays in (tomb_hall.py), with what the rules know of it in tomb.ground."""
     import tomb as t
+    import tomb_hall as hall
+    from graveyard import water
     kit.fresh()
-    m = t.materials()
-    lamps = t.crypt(m, folder if os.path.isdir(folder) else "/tmp")
-    closed(t, m, lamps)
-    L = t.BAY * t.BAYS
-    hole, floor = np.array([t.HOLE[0] + 2.1, t.HOLE[1] - 3.0, 17.5]), np.array([0.62, 10.55, 0.4])
+    m = {**t.materials(), "water": water(), "glass": kit.glass("lamp glass")}
+    light, slabs, hull = hall.build(m)
+    SURFACES["water"]["ripples"] = True
+    for k, more in (("stone", 1.0), ("floor", 1.0), ("rubble", 1.0), ("vault", 0.6), ("carved stone", 0.6)):          # (grayer stone, for the same reason as the paler fires)
+        SURFACES[k]["tint"] = [t * (1 + more * by) for t, by in zip(SURFACES[k].get("tint", (1, 1, 1)), (-0.10, -0.02, 0.10))]
+    hx, hy, _ = hall.HOLE
+    foot, top = np.array([-0.25, 0.65, 0.9]), np.array([hx, hy, hall.TOP + hall.HIGH])
+    hole = foot + (top - foot) * (17.5 - foot[2]) / (top[2] - foot[2])
+    south = hall.AISLE + 4 * hall.BAY
     room = {
         "name": "tomb",
-        "stand": {"at": y_up(np.array([-0.55, -1.85, 1.65])), "look": y_up(np.array([0.42, 9.0, 1.98])), "across": 80},
-        # the floor one can walk on lies between these, and the way the speed test's camera takes (where, and what it looks at)
-        "walk": [-5.2, -21.9, 5.2, 4.0],
-        "tour": tour([((-0.55, -1.85, 1.65), (0.42, 9.0, 1.98)), ((-0.3, 3.0, 1.65), (0.6, 10.0, 1.6)), ((-1.6, 6.8, 1.65), (1.2, 10.5, 1.0)),
-                      ((-2.1, 10.5, 1.65), (1.6, 11.6, 1.1)), ((-0.6, 14.5, 1.65), (2.6, 19.0, 1.7)), ((0.0, 18.0, 1.65), (0.0, 24.0, 1.7)),
-                      ((0.3, 19.0, 1.65), (5.0, 19.0, 1.7)), ((0.4, 18.6, 1.65), (0.3, 8.0, 2.4))]),
+        "stand": {"at": y_up(np.array([-0.50, 2.4 - south, 1.65])), "look": y_up(np.array([0.35, -8.0, 1.98])), "across": 80},
+        # the way the speed test's camera takes (where, and what it looks at)
+        "walk": [-hall.OUT, -hall.OUT, hall.OUT, south],
+        "tour": tour([((-0.50, 2.4 - south, 1.65), (0.35, -8.0, 1.98)), ((-0.3, -12.0, 1.65), (0.3, 0.0, 1.7)), ((-2.0, -4.2, 1.65), (0.6, 0.6, 1.4)), ((-4.4, 0.6, 1.65), (-14.0, 0.0, 1.8)),
+                      ((-11.6, 1.6, 1.65), (-12.2, 12.0, 1.4)), ((-12.2, 5.0, 1.65), (-12.2, 14.0, 1.2)), ((-12.35, 9.2, 1.65), (-10.5, 15.0, 1.2)), ((-11.8, 12.2, 1.65), (0.0, 12.4, 1.6)), ((-8.6, 12.35, 1.65), (2.0, 12.0, 1.7)), ((-4.6, 12.2, 1.65), (2.0, 8.0, 1.8)), ((-0.6, 11.0, 1.65), (1.5, 2.0, 1.9)), ((4.3, 12.2, 1.65), (14.0, 14.0, 1.2)), ((8.2, 12.35, 1.65), (14.0, 12.4, 1.3)), ((10.6, 12.3, 1.65), (14.5, 9.0, 1.3)), ((11.8, 11.1, 1.65), (12.6, 3.0, 1.5)), ((12.2, 8.0, 1.65), (10.0, 0.0, 1.6)),
+                      ((11.8, 3.6, 1.65), (3.0, 0.0, 1.6)), ((8.4, 0.7, 1.65), (0.0, 0.0, 1.5)), ((4.7, -1.2, 1.65), (-0.4, 0.3, 1.7)), ((4.4, -4.2, 1.65), (-0.4, 0.4, 1.8))]),
         "inside": True,
-        "exposure": 1.55, "saturation": 1.04,
+        "exposure": 1.65, "saturation": 1.0,
+        # (these halls are wider than the tomb of the picture: with its fires, its haze and all that comes back from the walls they
+        # are brown from end to end; so the fires are stronger, and it stays dark between them)
+        "bounce": 0.45, "faint": round(0.012 * FIRES, 4),
         "sky": {"colour": [0.05 * 0.35, 0.075 * 0.35, 0.12 * 0.35]},
-        "fog": {"thick": 0.006, "low": 0.045, "top": 0.6, "colour": [0.012, 0.022, 0.034], "lit": 0.018, "drift": 0.55, "beam": 14.0},
-        "beam": {"from": y_up(hole), "to": y_up(floor), "colour": t.MOON, "watts": 42000.0, "cone": 26.0, "soft": 0.35,
-                 # (its shaft in the fog, 1.55 m to each side where it ends, a little below the floor: how wide a metre from the lamp)
-                 "shaft": round(1.55 / (float(np.linalg.norm(floor - hole)) + 0.6), 4)},
-        # (a candle's lamp, a fire's, and the light that falls in at the way out)
-        "lamps": [lamp(a, c, w, "fire" if c == t.FIRE else "candle") for a, c, w in lamps]
-                 + [lamp((0, L + 1.6, 2.4), (0.35, 0.75, 1.0), 240.0, "opening", size=0.8, to=y_up(np.array([0, L - 6, 0.6])))],
-        "flames": [{"at": y_up(np.array(a)), "height": h, "kind": k} for a, h, k in json.loads(kit.bpy.context.scene["flames"])],
-        # what shows through the way out is the graveyard's own target picture, until there is a graveyard behind it
-        "cards": cards(folder) + [{"from": y_up(np.array([-4.2, L + 3.2, -0.55])), "side": [8.4, 0, 0], "up": [0, 8.4 * 9 / 16, 0], "picture": "beyond.jpg", "glow": 1.6}],
+        "fog": {"thick": 0.0022, "low": 0.020, "top": 0.55, "colour": [0.012, 0.022, 0.034], "lit": 0.0055, "drift": 0.55, "beam": 14.0},
+        "beam": {"from": y_up(hole), "to": y_up(foot), "colour": t.MOON, "watts": 34000.0, "cone": 28.0, "soft": 0.35,
+                 # (its shaft in the fog, 1.7 m to each side where it ends, a little below the floor: how wide a metre from the lamp)
+                 "shaft": round(1.7 / (float(np.linalg.norm(foot - hole)) + 0.9), 4)},
+        "lamps": [lamp(a, c, w, "fire" if c == hall.FIRE else "candle") for a, c, w in light.lamps]
+                 + [lamp(a, t.MOON, w, "glow", size=s, to=y_up(to)) for a, to, w, s in light.cold]
+                 + [lamp((0.2, -0.1, 2.5), t.MOON, 36.0, "glow", size=0.6)],                        # what the lit stones under the hole send out all round
+        "flames": [{"at": y_up(np.array(a)), "height": h, "kind": k} for a, h, k in light.flames],
+        "things": [{"thing": "ledger", "at": y_up(np.array(a)), "turn": turned((0, 0, r))} for a, r, _ in slabs]
+                  + [{"thing": "leaf", "at": y_up(hull_spin((0, hall.AISLE + n * hall.BAY + 0.40, 0), turn)), "turn": turned((0, 0, math.radians(turn)))} for _, turn, n in hall.ARMS],
     }
-    import guns
-    # the gun someone left, floating and turning, and the mummy on its way, as they are in the picture
-    room["things"] = [
-        {"thing": "shotgun", "at": y_up(np.array([0.57, 2.26, 1.05])), "turn": turned((0.16, -0.22, math.pi - 0.35)), "floats": True,
-         "lamp": lamp((0, -0.1, -0.12), guns.linear(t.GUN), 15.0, "glow", size=0.12)},
-        {"thing": "mummy", "at": y_up(np.array([-1.70, 8.20, 0.0])), "turn": turned((0, 0, 0.12))},
-    ]
-    from PIL import Image
-    Image.open(os.path.join(HERE, "pictures", "graveyard.jpg")).resize((1024, 576), Image.LANCZOS).save(os.path.join(folder, "beyond.jpg"), quality=88)
-    write_room(folder, "tomb", room, fine={"floor": 0.25}.items())
+    for l in room["lamps"]:
+        l["watts"] = round(l["watts"] * FIRES, 2)
+    write_room(folder, "tomb", room)
+    hull.write(os.path.join(folder, "tomb.ground"))
+    kit.log("tomb.ground:", hull.triangles(), "triangles,", len(hull.places["graves"]), "graves,", len(room["lamps"]), "lamps,", len(room["flames"]), "flames")
 
 
-def behind(gy, h):
-    """What the picture does not show, for it is behind who looks: the yard's own wall and its gate, the road outside, and
-    hills all the way round."""
+def ledger(folder):
+    """The slab over a grave in the floor, its top at 0, 0, 0."""
     import graves as g
-    of = kit.bpy.data.materials
-    v = np.linspace(0, 1, 40)
-    gy.land(of["ground"], 160, (-5 - 4 * v - 60 * v ** 2)[::-1], "land behind")
-    gy.hills(of["hill"], (1.25, 2 * math.pi - 1.25), (200, 30), "hills behind")
-    st, ir, Y = kit.Piece(41), kit.Piece(42), -3.7
-    gx = float(gy.path_x(Y))
-    for s in (-1, 1):
-        # (in lengths that go down into the ground where it dips)
-        for k in range(3):
-            x = gx + s * (1.45 + 8 * k)
-            low = min(h(x + s * 8 * t, Y) for t in (0, 0.25, 0.5, 0.75, 1))
-            kit.wall(st, 8, 2.52, (x if s < 0 else x + 8, Y, low - 0.1), (0, 0, math.pi), 0.42, 0.45)
-            st.block((7.98, 0.16, 2.5), (x + s * 4, Y - 0.24, low + 1.15), 0.01)                      # (no light between its stones)
-            for i in range(9):
-                st.block((0.88, 0.62, 0.13), (x + s * (i + 0.5) * 8 / 9, Y - 0.22, low + 2.48), 0.03, (0, 0, st.rng.normal(0, 0.01)))
-        z = h(gx + s * 1.62, Y)
-        for zz, a, b in ((0.15, 0.96, 0.4), (1.35, 0.80, 2.2), (2.52, 0.98, 0.18), (2.66, 0.80, 0.12)):
-            st.block((a, a, b), (gx + s * 1.62, Y - 0.2, z + zz), 0.03)
-        g.urn(st, (gx + s * 1.62, Y - 0.2, z + 2.72), 1.4)
-        g.railing(ir, (gx + s * 1.20, Y - 0.2, h(gx, Y)), (gx + s * 0.03, Y - 0.2, h(gx, Y)), 2.05, 0, 0.13, 0.0, 0.0)
-    st.make("yard wall", [of["gravestone"]])
-    ir.make("yard gate", [of["iron"]])
+    import tomb as t
+    kit.fresh()
+    p = kit.Piece(5)
+    g.ledger(p)
+    write_thing(folder, "ledger", [p.make("ledger", [t.materials()["carved"]])])
+
+
+def leaf(folder):
+    """The slab of stone that closes a doorway of the tomb: 2.4 m wide with a pointed top, what is carved on it looking toward -y."""
+    import graves as g
+    import tomb as t
+    kit.fresh()
+    p = kit.Piece(6)
+    g.leaf(p)
+    write_thing(folder, "leaf", [p.make("leaf", [t.materials()["carved"]])])
 
 
 def graveyard(folder):
+    """The graveyard one plays in (churchyard.py), with what the rules know of it in graveyard.ground."""
+    import churchyard as c
     import graveyard as gy
     from PIL import Image
     kit.fresh()
-    flames, glass = [], []
-    kit.card = lambda name, picture, size, at, *a, **k: flames.append((at, size[1] / 1.3))        # (the game draws its own)
-    lit = gy.lit_glass
+    glass = gy.panes(os.path.join(folder, "panes.png"))
 
-    def lit_glass(name, picture, strength=5.0):
-        glass.append(picture)
+    def window(name, strength):
         SURFACES[name] = {"texture": "panes", "uv": True, "vary": 0.0, "wear": 0, "grime": 0, "shine": strength}
-        return lit(name, picture, strength)
-    gy.lit_glass = lit_glass
-    lamps, h = gy.yard(folder)
-    behind(gy, h)
+        return gy.lit_glass(name, glass, strength)
+    m = {**gy.materials(), "window": window("chapel glass", 3.4), "cold window": window("cold glass", 0.9), "coal": kit.glow("coal", (1.0, 0.22, 0.03), 5.0),
+         "far window": kit.glow("far window", (1.0, 0.56, 0.20), 2.6), "yard": kit.surface("yard stone", "granite", moss=0.75, low=0.6, grime=0.8, wear=0.45, vary=0.22, tint=(0.86, 0.88, 0.86)),
+         "flags": kit.surface("flagstones", "flags", moss=0.35, low=0.0, grime=0.6, wear=0, vary=0.0, tint=(0.74, 0.77, 0.80))}
+    light, land, hull = c.build(m)
     metres, deep = zip(*[(float(x) for x in open(os.path.join(kit.TEXTURES, k + ".txt")).read().split()) for k in ("soil", "mud")])
     # the ground is mud where people walk and dead turf beside it: ground_material() of graveyard.py, which the game has too
-    SURFACES["ground"] = {"texture": "soil", "over": "mud", "metres over": metres[1], "bump": 0.075 / deep[0], "bump over": 0.075 / deep[1], "ground": True}
+    SURFACES["ground"] = {"texture": "soil", "over": "mud", "metres over": metres[1], "bump": 0.075 / deep[0], "bump over": 0.075 / deep[1], "ground": True,
+                          "grass": 42, "tall": 0.34}                                               # the game sows it: tufts a square metre, and how tall the tallest are
     SURFACES["water"]["ripples"] = True
-    SURFACES["dead grass"]["sways"] = True
-    grass = kit.bpy.data.objects["grass"].data                                                      # how far up its blade each corner is: the wind bends it there
-    grass.attributes.new("rim", "FLOAT", "POINT").data.foreach_set("value", np.tile(np.float32([0, 0, 0.35, 0.35, 1]), len(grass.vertices) // 5))
-    windows = lamps[-4:]
-    stand = np.array([float(gy.path_x(-1.2)) + 0.15, -1.2, h(float(gy.path_x(-1.2)), -1.2) + 1.65])
+    at = lambda x, y, up=1.65: (x, y, land.height(x, y) + up)
+    top = lambda x, y, up=1.65: (x, y, c.HIGH + up)
     room = {
         "name": "graveyard",
-        "stand": {"at": y_up(stand), "look": y_up(np.array(gy.LOOK)), "across": 80},
-        "walk": [-21.0, -52.0, 23.0, 3.2],
-        "tour": tour([(stand, gy.LOOK), ((0.5, 5.0, 1.43), (-2.5, 14.0, 1.2)), ((1.0, 10.5, 1.42), (6.0, 16.0, 1.2)), ((-0.5, 15.0, 1.46), (-8.0, 19.0, 1.8)),
-                      ((0.6, 19.5, 1.6), (0.0, 30.0, 2.6)), ((2.6, 22.5, 1.7), (11.0, 16.0, 2.0)), ((1.6, 21.0, 1.65), (0.0, 4.0, 1.5))]),
+        "stand": {"at": y_up(np.array(at(0.35, -41.0))), "look": y_up(np.array((-0.6, 0.0, 4.6))), "across": 80},
+        "walk": [-c.HALF + 0.6, -c.HALF + 0.6, c.HALF - 0.6, c.HALF - 0.6],
+        "tour": tour([(at(0.35, -41.0), (-0.6, 0.0, 4.6)), (at(0.5, -33.0), (-0.8, 0.0, 4.6)), (at(-0.3, -24.0), (8.0, -10.0, 2.0)), (at(-2.0, -15.5), (-22.0, -14.0, 1.2)), (at(-8.0, -9.4), (-30.0, -28.0, 0.4)),
+                      (at(-14.5, -7.0), (-24.0, 14.0, 2.0)), (at(-16.4, 4.0), (-28.0, 18.0, 2.2)), (at(-16.8, 16.0), (-27.6, 18.0, 2.0)), (at(-15.6, 28.0), (10.0, 36.0, 2.5)), (at(-3.0, 33.4), (20.0, 32.0, 3.0)),
+                      (at(10.0, 33.4), (28.5, 28.0, 3.6)), (at(14.2, 24.0), (22.0, 6.0, 1.2)), (at(13.7, 10.0), (3.0, 4.0, 6.0)), (at(14.2, -2.0), (0.0, -8.0, 3.0)), (at(8.0, -10.6), (-6.0, 6.0, 7.0))]),
         "inside": False,
         "exposure": 1.6, "saturation": 1.03,
         # a night with torn clouds and the moon behind them (kit.night), and its light
-        "sky": {"colour": [0.012, 0.024, 0.045], "toward": y_up(np.array(gy.TOWARD_MOON)), "size": 1.45, "strength": 0.85, "noise": "clouds.png"},
-        "moon": {"toward": y_up(kit.unit([0.94, -0.30, 0.66])), "colour": gy.MOON, "power": 2.1, "wide": math.radians(1.2)},
-        "fog": {"thick": 0.0050, "low": 0.046, "top": 0.75, "colour": [0.026, 0.050, 0.082], "lit": 0.017, "drift": 0.80, "ceiling": 26.0, "wide": 2.2, "reach": 70.0},
+        "sky": {"colour": [0.012, 0.024, 0.045], "toward": y_up(np.array(c.TOWARD_MOON)), "size": 1.45, "strength": 0.85, "noise": "clouds.png", "lights": 2.0},
+        "moon": {"toward": y_up(np.array(c.TOWARD_MOON)), "colour": c.MOON, "power": 3.0, "wide": math.radians(1.2)},
+        "fog": {"thick": 0.0042, "low": 0.040, "top": 0.75, "colour": [0.026, 0.050, 0.082], "lit": 0.017, "drift": 0.80, "ceiling": 26.0, "wide": 2.2, "reach": 90.0},
         # the part of it people walk in: the soft light is worked out here, and the moon's shadows are drawn
-        "area": {"from": y_up(np.array([-23.0, 5.0 + 50.0, -1.6])), "to": y_up(np.array([25.0, -6.0, 13.0])), "step": 1.5},
+        "area": {"from": y_up(np.array([-c.HALF - 2.0, c.HALF + 2.0, -1.8])), "to": y_up(np.array([c.HALF + 2.0, -c.HALF - 2.0, 10.0])), "step": 2.0},
         # (the wet path shines with lamps far off, and the night is dark: their light is drawn as far as it can be seen)
-        "faint": 0.0025,
-        "lamps": [lamp(a, c, w, "lantern" if w > 20 else "candle") for a, c, w in lamps[:-4]] + [lamp(a, c, w / 1.3, "glow", size=0.6) for a, c, w in windows],
-        "flames": [{"at": y_up(np.array(a, float)), "height": k, "kind": "candle"} for a, k in flames],
+        "faint": 0.0030,
+        "lamps": [lamp(a, col, w, "fire" if col == c.FIRE else "lantern" if w > 20 else "candle") for a, col, w in light.lamps] + [lamp(a, (1.0, 0.55, 0.22), w, "glow", size=s) for a, _, w, s in light.cold],
+        "flames": [{"at": y_up(np.array(a, float)), "height": k, "kind": kind} for a, k, kind in light.flames],
         "rain": 0.0,
+        "things": [{"thing": "wing", "at": y_up(hull_spin((s * -1.17 + float(hull_spin((*c.GATES[name], 0), -turn)[0]), c.HALF + 0.12, 0.02), turn)), "turn": turned((0, 0, math.radians(turn + (0 if s > 0 else 180))))}
+                   for name, turn in c.TURNS.items() for s in (1, -1)],
     }
-    path = lambda y: float(gy.path_x(y))
-    x, y = path(11.5) + 4.35, 11.8
-    room["things"] = [{"thing": "mummy", "at": y_up(np.array([a, b, h(a, b) + 0.02])), "turn": turned((0, 0, t))}
-                      for a, b, t in ((path(6.9) + 0.30, 6.9, -0.35), (path(13.8) - 0.60, 13.8, 0.12), (path(11.6) - 3.6, 11.6, 0.35), (path(19.5) + 3.6, 19.5, -0.2), (path(24.8) + 0.2, 24.8, 0.0), (path(22.0) - 5.2, 22.0, 0.3))]
-    room["things"].append({"thing": "ghost", "at": y_up(np.array([x, y, h(x, y) + 0.45])), "turn": turned((0.08, 0, -0.95)), "drifts": True,
-                           "lamp": lamp((0, 0, 1.25), (0.40, 0.74, 1.0), 16.0, "glow", size=0.25)})
     G = np.random.default_rng(3).random((256, 256)).astype(np.float32)                              # (night()'s own noise)
     Image.fromarray((G * 255 + 0.5).astype(np.uint8)).save(os.path.join(folder, "clouds.png"))
     write_room(folder, "graveyard", room)
-    pane = Image.open(glass[0]).convert("RGB")
+    hull.write(os.path.join(folder, "graveyard.ground"))
+    kit.log("graveyard.ground:", hull.triangles(), "triangles,", len(hull.places["graves"]), "graves,", len(room["lamps"]), "lamps,", len(room["flames"]), "flames")
+    pane = Image.open(glass).convert("RGB")
     os.makedirs(os.path.join(folder, "surfaces"), exist_ok=True)
     pane.save(os.path.join(folder, "surfaces", "panes_colour.jpg"), quality=92)
     Image.new("RGB", (64, 64), (128, 128, 255)).save(os.path.join(folder, "surfaces", "panes_normal.jpg"), quality=95)
     Image.new("RGB", (64, 64), (46, 128, 0)).save(os.path.join(folder, "surfaces", "panes_rough.jpg"), quality=95)
+    os.remove(glass)
+
+
+def wing(folder):
+    """One wing of an iron gate, which fills half a pointed way 2.4 m wide: it turns about its own upright axis and reaches 1.16 m along +x."""
+    kit.fresh()
+    p, wide, spring, rise = kit.Piece(8), 1.16, 2.1, 2.28
+    arch = kit.half_arch(2.4, rise, 24)                                                             # (along, up) from the side to the middle
+    top = lambda x: spring + float(np.interp(x + 0.04, arch[:, 0], arch[:, 1])) - 0.10
+    bar = lambda a, b, r=0.012, n=6: p.tube([a, b], r, n, 0)
+    p.block((0.045, 0.045, top(0.0)), (0.022, 0, 0.10 + top(0.0) / 2), 0.006, seed=0.4)
+    p.block((0.045, 0.045, top(wide - 0.02) - 0.10), (wide - 0.022, 0, 0.10 + top(wide - 0.02) / 2 - 0.05), 0.006, seed=0.4)
+    n = 8
+    for i in range(1, n):
+        x = wide * i / n
+        bar((x, 0, 0.16), (x, 0, top(x)))
+        p.turned([(0.012, 0), (0.026, 0.03), (0.026, 0.05), (0.012, 0.08)], (x, 0, 1.62), 8, 0)
+    p.rib([(-0.020, -0.018), (0.020, -0.018), (0.020, 0.018), (-0.020, 0.018), (-0.020, -0.018)], [(x, 0, top(x) + 0.02) for x in np.linspace(0.0, wide - 0.01, 16)], 0, up=(0, 1, 0))
+    for z in (0.16, 1.02, 1.24, 2.12):
+        p.block((wide - 0.04, 0.030, 0.040), (wide / 2, 0, z), 0.005, seed=0.4)
+    for i in range(n):                                                                              # rings between the two rails, scrolls over them
+        x, t = wide * (i + 0.5) / n, np.linspace(0, 2 * np.pi, 13)
+        p.tube([(x + math.cos(a) * 0.052, 0, 1.13 + math.sin(a) * 0.075) for a in t], 0.007, 5, 0, ends=False)
+    for s in (-1, 1):
+        t = np.linspace(0, 1, 18)
+        r = 0.20 * (1 - 0.80 * t)
+        p.tube([(wide / 2 + s * (0.24 - r_ * math.cos(a)), -0.012, 2.40 + r_ * math.sin(a)) for r_, a in zip(r, t * 8.6)], 0.009, 5, 0)
+    p.slab([(-0.10, 0.0), (0.10, 0.0), (0.10, 0.17), (-0.10, 0.17)], 0.05, 0.006, (wide - 0.10, -0.005, 1.02 + 0.03), None, 0)      # the lock
+    for z in (0.42, 1.95):                                                                          # what it hangs on
+        p.turned([(0.0, 0), (0.036, 0.0), (0.036, 0.12), (0.0, 0.12)], (0.0, 0, z), 10, 0)
+    write_thing(folder, "wing", [p.make("wing", [kit.surface("iron", "iron", vary=0.1, wear=0.3, grime=0.3)])])
 
 
 def ghost(folder):
@@ -444,10 +438,64 @@ def turned(euler):
     return (C @ np.array(Euler(euler).to_matrix()) @ C.T).ravel()
 
 
-def shotgun(folder):
+def gun(folder, kind):
+    """A gun as the game holds it: x to its left, y up, z the way it shoots, from the middle of the right palm. Its bolt or pump lies as
+    it does (the game pushes it back); its hammer lies round what it turns about, its magazine round the neck of it."""
     import guns
     kit.fresh()
-    write_thing(folder, "shotgun", [guns.shotgun(7).make("shotgun", guns.materials((176, 92, 255), "gun"))])
+    mats = guns.materials((255, 255, 255), "gun")
+    for what in ("gun light", "gun strip"):                             # (its light is the colour of the gun it is)
+        SURFACES[what]["dyed"] = True
+    held = guns.HELD[kind]
+    palm = np.array(held["palm"], float)
+    own = lambda P: y_up(np.stack([(P := np.array(P, float) - palm)[..., 1], -P[..., 0], P[..., 2]], -1))
+    turn = (0, 0, -math.pi / 2)
+
+    def write(name, piece, middle, more=()):
+        obs = [o for o in kit.bpy.data.objects if o.type == "MESH"]
+        for o in obs:
+            kit.bpy.data.objects.remove(o)
+        ob = piece.make(name, mats, tuple(np.array(kit.rot(*turn)) @ -np.asarray(middle, float)), turn)
+        kit.bpy.context.view_layer.update()
+        write_thing(folder, name, [ob], more)
+    places = {k: own(v) if np.ndim(v) else v for k, v in held.items() if k != "palm"}
+    middles = {"": palm, "bolt": palm, "pump": palm, "hammer": held["hangs"], "glass": held["feeds"]}
+    for part, piece in (guns.pistol if kind == "pistol" else guns.shotgun)(apart=True).items():
+        write(kind + (part and "_" + part), piece, middles[part], {} if part else {"held": places})
+    write(*{"pistol": ("case", guns.case(), (0, 0, 0)), "shotgun": ("shell", guns.shell(), (0, 0, 0))}[kind])
+
+
+def box(folder):
+    """A box of ammo: the case itself, what stands in it, and its lid, round what that hangs on."""
+    import relics as r
+    kit.fresh()
+    mats = r.of_box()
+    SURFACES["box light"]["dyed"] = True                                # (the light of the door behind which there is more of it)
+    for part, piece in r.box().items():
+        name = "box" + (part and "_" + part)
+        write_thing(folder, name, [piece.make(name, mats)], {} if part else {"hangs": y_up(np.array(r.LID, float))})
+
+
+def shrine(folder):
+    """The shrine: what stands, and what turns in the air over it, round its own middle."""
+    import relics as r
+    kit.fresh()
+    mats = r.of_shrine()
+    for what in ("flows", "core"):
+        SURFACES["shrine " + what]["dyed"] = True
+    for part, piece in r.shrine().items():
+        name = "shrine" + (part and "_" + part)
+        write_thing(folder, name, [piece.make(name, mats)], {} if part else {"middle": r.MIDDLE})
+
+
+def signs(folder):
+    """What hangs in the light of a door and says what there is more of behind it."""
+    import relics as r
+    kit.fresh()
+    mats = r.of_signs()
+    SURFACES["sign light"].update(dyed=True, casts=False)
+    for part, piece in r.signs().items():
+        write_thing(folder, "sign_" + part, [piece.make("sign " + part, mats)], {"casts": False})
 
 
 def mummy(folder):
@@ -501,7 +549,7 @@ def main():
     if what == "surfaces":
         return surfaces(folder, rest)
     listen()
-    {"tomb": tomb, "graveyard": graveyard, "shotgun": shotgun, "mummy": mummy, "ghost": ghost}[what](folder)
+    {"tomb": tomb, "graveyard": graveyard, "ledger": ledger, "leaf": leaf, "wing": wing, "pistol": lambda f: gun(f, "pistol"), "shotgun": lambda f: gun(f, "shotgun"), "box": box, "shrine": shrine, "signs": signs, "mummy": mummy, "ghost": ghost}[what](folder)
 
 
 if __name__ == "__main__":
