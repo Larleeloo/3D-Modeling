@@ -50,18 +50,24 @@ BARE = -1                                                       # the side whose
 HOLE = ((0.0, -0.17, 1.08 + UP), (0.18, 0.0, 1.30 + UP))        # the box its fallen-in side is in
 
 
+def dead(which="masculine"):
+    """One of the arcade's bodies dried onto its bones and grown: itself, its corners, their bones, and how far from its skin a point is
+    (without a head)."""
+    b = dried(Body(which, ("Body",)), 0.62)
+    V, F, UV, W, _ = b.parts["Body"]
+    X, F, _, kept = weld(V, F, UV)
+    X, b.head, b.tail = grown(X), grown(b.head), grown(b.tail)
+    P, N = flesh.smooth_body(X, F, 2)
+    k = (P[:, 2] < 1.53 + UP) | (np.abs(P[:, 0]) > 0.15)
+    return b, X, W[kept], Solid(P[k], N[k])
+
+
 class Sculpt(Work):
     """The body as one distance function, in metres, standing with its arms out: x to its left, -y ahead, z up."""
 
     def __init__(self, which="masculine"):
-        self.b = b = dried(Body(which, ("Body",)), 0.62)
-        V, F, UV, W, _ = b.parts["Body"]
-        X, F, _, kept = weld(V, F, UV)
-        X, b.head, b.tail = grown(X), grown(b.head), grown(b.tail)
-        self.skin, self.weights = X, W[kept]
-        P, N = flesh.smooth_body(X, F, 2)
-        k = (P[:, 2] < 1.53 + UP) | (np.abs(P[:, 0]) > 0.15)                                       # its own head comes from dead_head()
-        body = Solid(P[k], N[k])
+        self.b, self.skin, self.weights, body = dead(which)
+        b = self.b
 
         def lumpy(P):                                                                                # skin that has dried hangs in folds and hollows
             d = body(P)
@@ -290,59 +296,19 @@ class Skin:
         kit.log("field")
         V, F = f.mesh()
         kit.log("skin of", len(F), "triangles")
-        V, F = self.thin(V, F, faces)
+        # not so few on the face and the hands
+        V, F = flesh.thinned(V, F, faces, np.maximum(np.clip(1.5 - np.linalg.norm(V - HEAD, axis=1) / 0.14, 0, 1), np.clip((np.abs(V[:, 0]) - 0.68) / 0.04, 0, 1) * 0.8))
         kit.log("thinned to", len(F))
         self.V, self.F = V, F
         self.W = self.bones(V, goes)
         # what the face and the hands show is seen from near: they get more of the picture
         head, hand = np.linalg.norm(V - HEAD, axis=1) < 0.16, np.abs(V[:, 0]) > 0.69
         big = np.where(head[F].all(1), 1.55, np.where(hand[F].all(1), 1.25, 1.0))
-        uv = self.unwrap(V, F, big)
+        uv = flesh.unwrap(*flesh.apart(V, F, big), 0.0025, 62)
         n = flesh.ways(V, F)
         self.uv, self.N = uv, n
         kit.log("unwrapped")
         self.paint(uv, n, size)
-
-    def thin(self, V, F, faces):
-        """Fewer triangles, but not so few on the face and the hands."""
-        bpy = kit.bpy
-        me = bpy.data.meshes.new("thin")
-        me.vertices.add(len(V))
-        me.vertices.foreach_set("co", V.astype(np.float32).ravel())
-        me.loops.add(len(F) * 3)
-        me.loops.foreach_set("vertex_index", F.astype(np.int32).ravel())
-        me.polygons.add(len(F))
-        me.polygons.foreach_set("loop_start", np.arange(0, len(F) * 3, 3, dtype=np.int32))
-        me.update(calc_edges=True)
-        ob = bpy.data.objects.new("thin", me)
-        bpy.context.scene.collection.objects.link(ob)
-        g = ob.vertex_groups.new(name="keep")
-        near = np.maximum(np.clip(1.5 - np.linalg.norm(V - HEAD, axis=1) / 0.14, 0, 1), np.clip((np.abs(V[:, 0]) - 0.68) / 0.04, 0, 1) * 0.8)
-        for level in range(1, 11):
-            i = np.nonzero(np.round(near * 10).astype(int) == level)[0]
-            if len(i):
-                g.add(i.tolist(), level / 10, "REPLACE")
-        m = ob.modifiers.new("d", "DECIMATE")
-        m.ratio = faces / len(F)
-        m.vertex_group, m.vertex_group_factor, m.invert_vertex_group = "keep", 1.2, True
-        out = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-        X = np.empty(len(out.vertices) * 3)
-        out.vertices.foreach_get("co", X)
-        T = np.empty(len(out.loops), np.int32)
-        out.loops.foreach_get("vertex_index", T)
-        bpy.data.objects.remove(ob)
-        bpy.data.meshes.remove(me)
-        return X.reshape(-1, 3), T.reshape(-1, 3)
-
-    def unwrap(self, V, F, big):
-        X, G, at = [], np.zeros_like(F), 0
-        for k in np.unique(big):                                                                    # each part for itself, so much larger
-            i = np.nonzero(big == k)[0]
-            used, inv = np.unique(F[i], return_inverse=True)
-            X.append(V[used] * k + [0, 0, 3.0 * len(X)])
-            G[i] = inv.reshape(-1, 3) + at
-            at += len(used)
-        return flesh.unwrap(np.concatenate(X), G, 0.0025, 62)
 
     def bones(self, V, goes):
         """Which bones carry each corner: those of the arcade's skin nearest to it; the jaw its own."""
@@ -694,10 +660,16 @@ LINKS, LINK = 3, 0.185                                                          
 SKIRTS = 1.030 + UP                                                                                       # from here down
 
 
-def bones():
+def frame():
+    """The arcade's bones, grown; and with which of them each of its small bones goes."""
     path = os.path.join(os.path.dirname(kit.HERE), "masculine_model_v2", "masculine_model_v2.glb")
     rig, goes = glb.Rig.of(path, lambda n: not n.startswith(SKIP) and not n.endswith("_End") and n[-1] != "4")
     rig.at = glb.y_up(grown(np.stack([rig.at[:, 0], -rig.at[:, 2], rig.at[:, 1]], 1)))
+    return rig, goes
+
+
+def bones():
+    rig, goes = frame()
     for name, x, y in TAILS:
         up = MIX + "Hips"
         for k in range(LINKS):
