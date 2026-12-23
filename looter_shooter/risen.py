@@ -287,17 +287,25 @@ def mix(t, a, b):
     return a * (1 - t) + b * t
 
 
+def large(P):
+    """Where its corners would be if everything were as large as it is looked at: its head most of all, then its hands, its legs least."""
+    head, out, low = ramp(P[:, 2], HEAD[2] - 0.17, HEAD[2] - 0.05), ramp(np.abs(P[:, 0]), 0.66, 0.74), ramp(1.02 - P[:, 2], 0, 0.12)
+    Q = np.array(P, float)
+    for k, much, at in ((head, 2.8, HEAD - [0, 0, 0.17]), (out, 1.7, np.stack([np.sign(P[:, 0]) * 0.66, 0 * out, 0 * out + 1.474 + UP], 1)), (low, 0.4, np.array([0, 0, 1.02]))):
+        Q = np.where(k[:, None] > 0, at + (P - at) * (1 + (much - 1) * k[:, None]), Q)
+    return Q
+
+
 class Skin:
     """The body thinned to what the game draws, its corners' bones, and its pictures."""
 
-    def __init__(self, sculpt, rig, goes, step=0.0025, faces=11000, size=2048):
+    def __init__(self, sculpt, rig, goes, step=0.0025, faces=15600, size=2048):
         self.s, self.rig = sculpt, rig
         f = self.field = Field((-1.00, -0.17, -0.01), (1.00, 0.19, 1.87), step, 0.02).fill(sculpt)
         kit.log("field")
         V, F = f.mesh()
         kit.log("skin of", len(F), "triangles")
-        # not so few on the face and the hands
-        V, F = flesh.thinned(V, F, faces, np.maximum(np.clip(1.5 - np.linalg.norm(V - HEAD, axis=1) / 0.14, 0, 1), np.clip((np.abs(V[:, 0]) - 0.68) / 0.04, 0, 1) * 0.8))
+        V, F = flesh.thinned(V, F, faces, large)
         kit.log("thinned to", len(F))
         self.V, self.F = V, F
         self.W = self.bones(V, goes)
@@ -816,7 +824,7 @@ def make(folder, draft=False):
     sculpt = Sculpt()
     rig, goes = bones()
     kit.log("sculpted")
-    skin = Skin(sculpt, rig, goes, 0.004 if draft else 0.0025, 12500, size)
+    skin = Skin(sculpt, rig, goes, 0.004 if draft else 0.0025, size=size)
     clothes = Clothes(sculpt, rig, goes, size)
     # under the trousers there is nothing to see
     mid = skin.V[skin.F].mean(1)

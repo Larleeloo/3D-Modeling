@@ -22,7 +22,7 @@ from kit import Piece, noise, rot, unit
 from tomb_hall import CANDLE, FIRE, Lights, Place
 
 MOON = (0.46, 0.64, 1.0)
-TOWARD_MOON = unit([0.52, 0.86, 0.56])                          # it stands over the chapel's right shoulder, seen from the south gate
+TOWARD_MOON = unit([0.50, 0.87, 0.43])                          # it stands over the chapel's right shoulder, seen from the south gate: low enough to be in the picture
 HALF, FINE, HULL = 44.0, 0.25, 0.75                             # half the yard inside its wall; how fine its ground is drawn, and how fine the rules know it
 TERRACE, HIGH = (-13.5, 9.0, 2.25, 27.75), 0.9                  # x from, to, y from, to; and how high
 CHAPEL, CROSS = (0.0, 5.4), (0.0, -8.0)
@@ -195,7 +195,7 @@ def build(m, seed=33):
     pits(at, hull, light, land)
     lanterns(at, hull, light, land)
     ground(m, hull, land)
-    small(at, land, taken, stones)
+    small(at, land)
     at.make()
     for k, (name, turn) in enumerate(TURNS.items()):
         hull.turn = turn
@@ -325,23 +325,9 @@ def high(land, x, y):
     return float(land(np.array([x], float), np.array([y], float))[0][0])
 
 
-def small(at, land, taken, stones):
-    """Grass, pebbles, puddles, crows."""
+def small(at, land):
+    """Pebbles, puddles, crows. (The grass is not among them: the game sows it itself, by what to_game.py says of the ground.)"""
     rng = at.rng
-    x, y = rng.uniform(-HALF, HALF, (2, 46000))
-    for (sx, sy), k in zip(rng.permutation(stones)[:230], range(230)):                           # more of it at the foot of stones
-        x, y = np.append(x, sx + rng.normal(0, 0.34, 9)), np.append(y, sy + rng.normal(0, 0.24, 9))
-    x, y = np.clip(x, -HALF + 0.1, HALF - 0.1), np.clip(y, -HALF + 0.1, HALF - 0.1)
-    h, bare = land(x, y)
-    P = np.stack([x, y, 0 * x], 1)
-    thick = noise(P, 0.16, 3, 31) * 0.5 + 0.5
-    a, b, c, d = TERRACE
-    e = CLOISTER
-    ok = (bare < 0.45) & (rng.random(len(x)) < 0.16 + 1.05 * smooth((thick - 0.34) / 0.34)) & ~((x > a - 0.4) & (x < b + 0.4) & (y > c - 0.4) & (y < d + 0.4)) & (h > WATER + 0.02)
-    ok &= ~((x > e[0]) & (x < e[1]) & (y > e[2]) & (y < e[3]) & ~((np.abs(x - (e[0] + e[1]) / 2) < 4.0) & (np.abs(y - (e[2] + e[3]) / 2) < 4.0)))
-    for hx, hy, turn in HOUSES:
-        ok &= np.hypot(x - hx, y - hy) > 2.7
-    g.grass(at["grass"], np.stack([x, y, h], 1)[ok][:24000], (0.08, 0.32), 0, 5)
     way = np.concatenate([curve(s, 0.5)[:, :2] for _, s in PATHS])
     way = way[np.abs(way).max(1) < HALF - 1]
     for k in range(900):                                                                         # stones in the mud

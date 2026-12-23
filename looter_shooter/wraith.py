@@ -56,6 +56,23 @@ def shaft(a, b, r, knobs=(1.9, 1.8), bow=(0, 0, 0)):
     return flesh.line(a + t[:, None] * (b - a) + np.sin(np.pi * t)[:, None] * np.asarray(bow, float), r * k), (a, b)
 
 
+def blade(rows, thick):
+    """A curved plate through a net of points (rows of as many each), as thick at each as ``thick`` says."""
+    from scipy.interpolate import CubicSpline
+    from scipy.spatial import cKDTree
+    Q = np.concatenate([np.asarray(rows, float), np.asarray(thick, float)[..., None]], 2)
+    for axis in (0, 1):
+        n = Q.shape[axis]
+        Q = CubicSpline(np.arange(n), Q, axis)(np.linspace(0, n - 1, 100))
+    Q = Q.reshape(-1, 4)
+    tree = cKDTree(Q[:, :3])
+
+    def f(P):
+        d, i = tree.query(P, 4)
+        return (d - Q[i, 3]).min(1)
+    return f
+
+
 class Bones(Work):
     """Its skeleton down to the hips as one distance function; every piece of it belongs to one bone of the rig."""
 
@@ -71,7 +88,7 @@ class Bones(Work):
             self.arm(s, side)
 
     def put(self, bone, f, points, k=0.0, more=0.03, op=None):
-        self.goes.append(bone if op is None else None)
+        self.goes.append((bone, op is None))
         return self.on(f, points, k, more, op)
 
     def skull(self):
@@ -141,17 +158,48 @@ class Bones(Work):
                 self.put(side + "Shoulder", shaft(a, b, r, (1.1, 1.3))[0], (a, b), 0.004, 0.02)
 
     def hips(self):
-        self.put("Hips", lambda P: d_box(P, (0, 0.062, 0.955 + UP), (0.034, 0.010, 0.048), 0.010, (0.35, 0, 0)), (0, 0.06, 0.955 + UP), 0.0, 0.07)
+        """Two curved blades, the empty sockets of its legs, a loop below each, and between them the end of its back."""
+        low = np.array([0, 0, UP])
+        # five bones of its back grown into one, bent like a hook, with four pairs of holes in it
+        t = np.linspace(0, 1, 5)
+        mid = lambda t: low + [0, 0.047 + 0.034 * math.sin(t * 2.1), 1.022 - 0.104 * t]
+        rows = np.array([[mid(u) + [w * a, 0.006 * a * a * (1 - u), 0] for a in (-1, -0.5, 0, 0.5, 1)] for u, w in zip(t, (0.044, 0.040, 0.030, 0.021, 0.011))])
+        thick = np.interp(t, [0, 1], [0.0125, 0.0055])[:, None] * [0.72, 0.92, 1, 0.92, 0.72]
+        self.put("Hips", blade(rows, thick), rows, 0.004, 0.04)
+        self.put("Hips", ball(low + [0, 0.043, 1.028], (0.0235, 0.0165, 0.0105)), low + [0, 0.043, 1.028], 0.006, 0.05)
+        for u in (0.08, 0.30, 0.52, 0.74):
+            self.put("Hips", ball(mid(u) + [0, 0.014 - 0.006 * u, 0], (0.0044, 0.0085 - 0.003 * u, 0.0085)), mid(u), 0.006, 0.05)
+            for s in (-1, 1):
+                q = mid(u + 0.11) + [s * (0.0215 - 0.0105 * u), 0, 0]
+                for y in (-1, 1):
+                    far, near = q + [0, y * 0.030, 0], q + [0, y * (0.0075 - 0.0040 * u), 0]
+                    self.put("Hips", flesh.bar(far, near, 0.0042 - 0.0012 * u), (far, near), 0.003, 0.006, cut)
+        tail = low + np.array([(0, 0.0760, 0.918), (0, 0.0740, 0.902), (0, 0.0660, 0.889)])
+        self.put("Hips", flesh.line(tail, np.array([0.0085, 0.0062, 0.0036])), tail, 0.004, 0.03)
         for s in (-1, 1):
-            up = lambda *q: np.array(q) * [s, 1, 1] + [0, 0, UP]
-            joint, back, top, side, front = up(0.086, 0.000, 0.918), up(0.034, 0.066, 0.985), up(0.080, 0.058, 1.042), up(0.128, 0.008, 1.030), up(0.118, -0.050, 0.985)
-            for a, b, c in ((back, top, joint), (top, side, joint), (side, front, joint)):
-                self.put("Hips", flat(a, b, c, 0.0036), (a, b, c), 0.003, 0.02)
-            rim = np.array([back, top, side, front])
-            self.put("Hips", flesh.line(rim, np.full(4, 0.0082)), rim, 0.006, 0.02)
-            self.put("Hips", ball(joint, 0.021), joint, 0.010, 0.04)
-            for a, b, r in ((joint, up(0.010, -0.050, 0.900), 0.0078), (joint, up(0.062, 0.022, 0.845), 0.0090), (up(0.062, 0.022, 0.845), up(0.016, -0.044, 0.880), 0.0068)):
-                self.put("Hips", shaft(a, b, r, (1.2, 1.2))[0], (a, b), 0.008, 0.02)
+            up = lambda *q: np.asarray(q, float) * [s, 1, 1] + low
+            # the blade: its rim, the hollow in it, and where it runs together over the socket
+            rim = [(0.036, 0.081, 0.985), (0.050, 0.089, 1.022), (0.080, 0.071, 1.050), (0.113, 0.034, 1.054), (0.132, -0.012, 1.032), (0.123, -0.054, 0.990)]
+            hollow = [(0.042, 0.068, 0.972), (0.060, 0.072, 0.997), (0.086, 0.056, 1.008), (0.110, 0.027, 1.008), (0.124, -0.008, 0.996), (0.118, -0.044, 0.970)]
+            neck = [(0.049, 0.055, 0.956), (0.063, 0.044, 0.957), (0.077, 0.029, 0.954), (0.088, 0.012, 0.951), (0.096, -0.008, 0.948), (0.101, -0.028, 0.944)]
+            foot = [(0.066, 0.040, 0.934), (0.072, 0.031, 0.932), (0.079, 0.020, 0.930), (0.086, 0.008, 0.928), (0.091, -0.005, 0.926), (0.095, -0.018, 0.925)]
+            rows = np.array([[up(*q) for q in row] for row in (rim, hollow, neck, foot)])
+            thick = np.array([[62, 60, 55, 68, 55, 66], [62, 40, 26, 26, 30, 52], [68, 66, 70, 78, 78, 70], [70, 85, 100, 110, 100, 80]]) / 1e4
+            self.put("Hips", blade(rows, thick), rows, 0.004, 0.02)
+            a, b = up(0.066, 0.042, 0.931), up(0.058, 0.052, 0.917)
+            self.put("Hips", shaft(a, b, 0.0052, (1.2, 0.7))[0], (a, b), 0.006, 0.02)
+            joint, out = up(0.089, -0.003, 0.914), unit([s * 0.80, -0.38, -0.46])
+            self.put("Hips", ball(joint, 0.0275), joint, 0.010, 0.05)
+            # the loop: along the front to the middle, and back below to what one sits on
+            front, seat = up(0.0105, -0.058, 0.882), up(0.062, 0.012, 0.836)
+            for q, r in (([up(0.078, -0.022, 0.914), up(0.052, -0.046, 0.913), up(0.028, -0.057, 0.905), up(0.011, -0.060, 0.893)], (0.0125, 0.0082, 0.0078, 0.0085)),
+                         ([up(0.084, 0.016, 0.900), up(0.077, 0.026, 0.876), up(0.069, 0.022, 0.850), seat], (0.0165, 0.0120, 0.0135, 0.0112)),
+                         ([seat, up(0.043, -0.012, 0.842), up(0.026, -0.036, 0.856), up(0.0125, -0.055, 0.872)], (0.0105, 0.0066, 0.0062, 0.0070))):
+                self.put("Hips", flesh.line(np.array(q), np.array(r)), q, 0.008, 0.03)
+            self.put("Hips", ball(front, (0.0078, 0.0070, 0.0185)), front, 0.006, 0.04)
+            # the socket looks out, down and a little forward
+            self.put("Hips", ball(joint + out * 0.0135, 0.0225), joint, 0.0025, 0.05, cut)
+            self.put("Hips", ball(joint + out * 0.002 - [0, 0, 0.010], (0.010, 0.010, 0.013)), joint, 0.003, 0.05, cut)
 
     def arm(self, s, side):
         a, e, h = (self.at(side + n) for n in ("Arm", "ForeArm", "Hand"))
@@ -185,15 +233,15 @@ class Bones(Work):
     def only(self, which):
         """The pieces of some bones alone: those for whose name ``which`` says so."""
         w = Work(self.base)
-        w.marks = [m for m, n in zip(self.marks, self.goes) if n and which(n)]
+        w.marks = [m for m, (n, _) in zip(self.marks, self.goes) if which(n)]
         return w
 
     def owners(self, V):
         """For each point the piece it is of: the name of its bone."""
         best, who = np.full(len(V), 9.0), np.zeros(len(V), int)
-        names = sorted({n for n in self.goes if n})
-        for (a, b, f, _, _), n in zip(self.marks, self.goes):
-            if n is None:
+        names = sorted({n for n, _ in self.goes})
+        for (a, b, f, _, _), (n, there) in zip(self.marks, self.goes):
+            if not there:                                                                           # what is taken away is of no bone
                 continue
             i = np.nonzero(((V > a) & (V < b)).all(1))[0]
             if len(i):
@@ -642,11 +690,11 @@ class Bare:
         V, F, at = [], [], 0
         hand = lambda side: lambda n: n.startswith(side + "Hand")
         arm = lambda side: lambda n: n in (side + "Arm", side + "ForeArm")
-        rest = lambda n: n != "Head" and "Hand" not in n and not n.endswith("Arm")
+        rest = lambda n: n not in ("Head", "Hips") and "Hand" not in n and not n.endswith("Arm")
         for which, lo, hi, faces in ((lambda n: n == "Head", HEAD - [0.10, 0.13, 0.17], HEAD + [0.10, 0.14, 0.13], 3000),
                                      (hand("Left"), (0.66, -0.13, 1.40), (0.96, 0.10, 1.50), 1500), (hand("Right"), (-0.96, -0.13, 1.40), (-0.66, 0.10, 1.50), 1500),
                                      (arm("Left"), (0.16, -0.06, 1.42), (0.73, 0.08, 1.53), 420), (arm("Right"), (-0.73, -0.06, 1.42), (-0.16, 0.08, 1.53), 420),
-                                     (rest, (-0.24, -0.14, 0.86), (0.24, 0.16, 1.70), 6000)):
+                                     (lambda n: n == "Hips", (-0.16, -0.10, 0.86), (0.16, 0.13, 1.18), 1500), (rest, (-0.24, -0.14, 1.04), (0.24, 0.16, 1.70), 4700)):
             X, G = Field(lo, hi, 0.0022, 0.02).fill(shape.only(which), 4, 0.004).mesh(0.0002)
             X, G = kit.thin(X, G, faces)
             V.append(X)

@@ -183,35 +183,17 @@ def smooth_body(V, F, levels=2):
     return P.reshape(-1, 3), N.reshape(-1, 3)
 
 
-def thinned(V, F, faces, keep):
-    """The mesh in fewer triangles, but not so few where ``keep`` (0..1, one a corner) is high."""
-    bpy = kit.bpy
-    me = bpy.data.meshes.new("thin")
-    me.vertices.add(len(V))
-    me.vertices.foreach_set("co", V.astype(np.float32).ravel())
-    me.loops.add(len(F) * 3)
-    me.loops.foreach_set("vertex_index", F.astype(np.int32).ravel())
-    me.polygons.add(len(F))
-    me.polygons.foreach_set("loop_start", np.arange(0, len(F) * 3, 3, dtype=np.int32))
-    me.update(calc_edges=True)
-    ob = bpy.data.objects.new("thin", me)
-    bpy.context.scene.collection.objects.link(ob)
-    g = ob.vertex_groups.new(name="keep")
-    for level in range(1, 11):
-        i = np.nonzero(np.round(keep * 10).astype(int) == level)[0]
-        if len(i):
-            g.add(i.tolist(), level / 10, "REPLACE")
-    m = ob.modifiers.new("d", "DECIMATE")
-    m.ratio = faces / len(F)
-    m.vertex_group, m.vertex_group_factor, m.invert_vertex_group = "keep", 1.2, True
-    out = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-    X = np.empty(len(out.vertices) * 3)
-    out.vertices.foreach_get("co", X)
-    T = np.empty(len(out.loops), np.int32)
-    out.loops.foreach_get("vertex_index", T)
-    bpy.data.objects.remove(ob)
-    bpy.data.meshes.remove(me)
-    return X.reshape(-1, 3), T.reshape(-1, 3)
+def thinned(V, F, faces, large):
+    """The mesh in fewer triangles, spent as if some parts of it were larger than they are: ``large`` says where its corners are then (a
+    shape that swells here and there, but does not fold)."""
+    from scipy.spatial import cKDTree
+    X = large(V)
+    Y, F = kit.thin(X, F, faces)
+    P = V[cKDTree(X).query(Y)[1]]                                                                 # back to its own size, from the nearest corner it had
+    for _ in range(5):
+        J = np.stack([(large(P + e) - large(P - e)) / 2e-4 for e in np.eye(3) * 1e-4], 2)
+        P = P + np.linalg.solve(J, (Y - large(P))[..., None])[..., 0]
+    return P, np.array([t for t in F if len(t) == 3])
 
 
 # ---------------------------------------------------------------------------------------------------------------- textures

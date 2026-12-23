@@ -9,7 +9,7 @@
 
 A room is two files. The .shapes holds its shapes, one mesh for each surface, y up: next to where a corner is, which way it
 faces and where it lies on a texture, its marks hold the kit's own numbers (the part's ``seed``; ``edge``; ``rim``, or how much
-of the ground is path, or how far up a blade of grass; the fourth is spare). The .json holds everything else: what each surface
+of the ground is path; the fourth is spare). The .json holds everything else: what each surface
 is made of (kit.surface's own words), the lamps, the flames, the fog and the sky, where to stand to see the target picture.
 """
 import json
@@ -334,11 +334,9 @@ def graveyard(folder):
     light, land, hull = c.build(m)
     metres, deep = zip(*[(float(x) for x in open(os.path.join(kit.TEXTURES, k + ".txt")).read().split()) for k in ("soil", "mud")])
     # the ground is mud where people walk and dead turf beside it: ground_material() of graveyard.py, which the game has too
-    SURFACES["ground"] = {"texture": "soil", "over": "mud", "metres over": metres[1], "bump": 0.075 / deep[0], "bump over": 0.075 / deep[1], "ground": True}
+    SURFACES["ground"] = {"texture": "soil", "over": "mud", "metres over": metres[1], "bump": 0.075 / deep[0], "bump over": 0.075 / deep[1], "ground": True,
+                          "grass": 42, "tall": 0.34}                                               # the game sows it: tufts a square metre, and how tall the tallest are
     SURFACES["water"]["ripples"] = True
-    SURFACES["dead grass"]["sways"] = True
-    grass = kit.bpy.data.objects["yard grass"].data                                                 # how far up its blade each corner is: the wind bends it there
-    grass.attributes.new("rim", "FLOAT", "POINT").data.foreach_set("value", np.tile(np.float32([0, 0, 0.35, 0.35, 1]), len(grass.vertices) // 5))
     at = lambda x, y, up=1.65: (x, y, land.height(x, y) + up)
     top = lambda x, y, up=1.65: (x, y, c.HIGH + up)
     room = {
@@ -351,8 +349,8 @@ def graveyard(folder):
         "inside": False,
         "exposure": 1.6, "saturation": 1.03,
         # a night with torn clouds and the moon behind them (kit.night), and its light
-        "sky": {"colour": [0.012, 0.024, 0.045], "toward": y_up(np.array(c.TOWARD_MOON)), "size": 1.45, "strength": 0.85, "noise": "clouds.png"},
-        "moon": {"toward": y_up(np.array(c.TOWARD_MOON)), "colour": c.MOON, "power": 2.6, "wide": math.radians(1.2)},
+        "sky": {"colour": [0.012, 0.024, 0.045], "toward": y_up(np.array(c.TOWARD_MOON)), "size": 1.45, "strength": 0.85, "noise": "clouds.png", "lights": 2.0},
+        "moon": {"toward": y_up(np.array(c.TOWARD_MOON)), "colour": c.MOON, "power": 3.0, "wide": math.radians(1.2)},
         "fog": {"thick": 0.0042, "low": 0.040, "top": 0.75, "colour": [0.026, 0.050, 0.082], "lit": 0.017, "drift": 0.80, "ceiling": 26.0, "wide": 2.2, "reach": 90.0},
         # the part of it people walk in: the soft light is worked out here, and the moon's shadows are drawn
         "area": {"from": y_up(np.array([-c.HALF - 2.0, c.HALF + 2.0, -1.8])), "to": y_up(np.array([c.HALF + 2.0, -c.HALF - 2.0, 10.0])), "step": 2.0},
