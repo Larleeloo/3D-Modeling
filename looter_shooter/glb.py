@@ -109,6 +109,21 @@ class Rig:
         return R, T
 
 
+def facing(V, N, F):
+    """``N``, the way each corner faces, with its triangle's own where it has none: two triangles back to back cancel each other out, and
+    light on what faces nowhere is no number at all: one such pixel is enough for the game's picture to turn black from there."""
+    V, N = np.asarray(V, float), np.array(N, float)
+    none = np.linalg.norm(N, axis=1) < 0.5
+    if none.any():
+        n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+        size = np.linalg.norm(n, axis=1, keepdims=True)
+        n = np.where(size > 1e-14, n / np.maximum(size, 1e-14), [[0, 1.0, 0]])
+        for i in range(3):
+            k = none[F[:, i]]
+            N[F[k, i]] = n[k]
+    return N
+
+
 class File:
     """What goes into a .glb, piece by piece."""
 
@@ -187,6 +202,7 @@ class File:
         w /= w.sum(1, keepdims=True)
         k = np.where(w > 0, k, 0)
         F = np.asarray(F)
+        N = facing(V, N, F)
         at = {"POSITION": self.numbers(np.asarray(V, np.float32), "VEC3", bounds=True), "NORMAL": self.numbers(np.asarray(N, np.float32), "VEC3"),
               "TEXCOORD_0": self.numbers(np.stack([uv[:, 0], 1 - uv[:, 1]], 1).astype(np.float32), "VEC2"),
               "JOINTS_0": self.numbers(k.astype(np.uint8), "VEC4"), "WEIGHTS_0": self.numbers(w.astype(np.float32), "VEC4")}

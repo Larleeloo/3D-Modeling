@@ -148,7 +148,7 @@ through each room and keeps it beside the room.
 | `drape.py` | clothes and shrouds: cut to shape, torn, and let fall on a body as cloth |
 | `risen.py`, `wraith.py` | the zombie and the ghost of the game |
 | `moves.py`, `motion/` | how they move: recordings of people, put onto the monsters' bones and bent into what a dead man makes of them |
-| `glb.py` | writes a character, its bones, pictures and movements as the game reads them |
+| `glb.py` | writes a character, its bones, pictures and movements as the game reads them, and sees to it that every corner faces some way |
 | `to_game.py` | the rooms, the things that stand in them, the guns and the textures as the game reads them: shapes packed small, and beside them the lamps, flames, fog and sky, what each surface is made of, how thick the grass grows |
 
 The recordings in `motion/` are a few seconds each of the Carnegie Mellon
