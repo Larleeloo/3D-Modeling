@@ -58,6 +58,26 @@ def rot(rx=0.0, ry=0.0, rz=0.0):
     return np.array(Matrix.Rotation(rz, 3, "Z") @ Matrix.Rotation(ry, 3, "Y") @ Matrix.Rotation(rx, 3, "X"))
 
 
+def _across(V, F, first=False):
+    """Each face's way out, as long as twice its area, in one go for all with as many corners. first: only of its first three corners."""
+    V, out, n = np.asarray(V, float), np.zeros((len(F), 3)), np.fromiter((len(f) for f in F), np.int64, len(F))
+    for k in np.unique(n):
+        which = np.flatnonzero(n == k)
+        p = V[np.array([F[i][:3] if first else F[i] for i in which], np.int64)]
+        a, b = p[:, 1:-1] - p[:, :1], p[:, 2:] - p[:, :1]
+        out[which] = np.stack([(a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1]).sum(1), (a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2]).sum(1),
+                               (a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]).sum(1)], 1)
+    return out
+
+
+def _spread(n, F, way):
+    """What each face says, added up at its corners: n of them."""
+    count = np.fromiter((len(f) for f in F), np.int64, len(F))
+    at = np.fromiter((i for f in F for i in f), np.int64, int(count.sum()))
+    of = np.repeat(way, count, 0)
+    return np.stack([np.bincount(at, of[:, k], n) for k in range(3)], 1)
+
+
 def _cube():
     corners = [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
     idx = {c: i for i, c in enumerate(corners)}
@@ -237,7 +257,8 @@ def carve(f, lo, hi, step, faces=None, crumbs=0.01):
 
 
 def signed_volume(V, F):
-    return sum(np.dot(V[f[0]], np.cross(V[f[i]], V[f[i + 1]])) for f in F for i in range(1, len(f) - 1)) / 6
+    V = np.asarray(V, float)
+    return float((V[np.fromiter((f[0] for f in F), np.int64, len(F))] * _across(V, F)).sum()) / 6
 
 
 def thin(V, F, faces):
@@ -399,22 +420,13 @@ class Piece:
         """Puts a shape in: turned by ``turn`` (3x3 or three angles), then moved to ``at``. flat: no smoothing."""
         V = np.asarray(V, float) * scale
         if flat and N is None:
-            VV, FF, NN = [], [], []
-            for f in F:
-                p = V[list(f)]
-                n = unit(np.cross(p[1] - p[0], p[2] - p[0]))
-                FF.append(tuple(range(len(VV), len(VV) + len(f))))
-                VV += list(p)
-                NN += [n] * len(f)
-            V, F, N = np.array(VV), FF, np.array(NN)
+            way = _across(V, F, True)
+            way /= np.linalg.norm(way, axis=1, keepdims=True) + 1e-12
+            begin = [0, *np.cumsum([len(f) for f in F]).tolist()]
+            V, N = V[[i for f in F for i in f]], np.repeat(way, np.diff(begin), 0)
+            F = [tuple(range(a, b)) for a, b in zip(begin[:-1], begin[1:])]
         elif N is None:
-            N = np.zeros_like(V)
-            for f in F:
-                p = V[list(f)]
-                n = np.zeros(3)
-                for i in range(1, len(f) - 1):
-                    n += np.cross(p[i] - p[0], p[i + 1] - p[0])
-                N[list(f)] += n
+            N = _spread(len(V), F, _across(V, F))
             N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-12
         if turn is not None:
             R = rot(*turn) if np.ndim(turn) == 1 else np.asarray(turn)
@@ -499,13 +511,10 @@ class Piece:
 
 def _facet(V, F):
     """Normals for swept shapes: smooth along the path, sharp across it (each strip has its own points)."""
-    N = np.zeros_like(V)
-    for f in F:
-        p = V[list(f)]
-        n = np.cross(p[1] - p[0], p[2] - p[0])
-        if len(f) > 4:
-            n = sum(np.cross(p[i] - p[0], p[i + 1] - p[0]) for i in range(1, len(f) - 1))
-        N[list(f)] += n
+    way = _across(V, F)
+    four = np.fromiter((len(f) == 4 for f in F), bool, len(F))
+    way[four] = _across(V, F, True)[four]
+    N = _spread(len(V), F, way)
     return N / (np.linalg.norm(N, axis=1, keepdims=True) + 1e-12)
 
 

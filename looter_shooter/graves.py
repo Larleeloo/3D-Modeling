@@ -750,3 +750,161 @@ if __name__ == "__main__":
         make(p)
         V, F = np.concatenate(p.V), p.F
         print(f"{name:18} {p.triangles():6} triangles, limit {kit.LIMITS[limit]}, volume {kit.signed_volume(V, F):7.3f}")
+
+
+# ------------------------------------------------------------------------------------------------- what the rooms one plays in need besides
+
+def mourner_shape(P):
+    """A hooded figure of stone in a long robe, its head bowed, its hands before it: 1.8 m, looking toward -y."""
+    x, y, z = P[:, 0], P[:, 1], P[:, 2]
+    X = np.stack([np.abs(x), y, z], 1)
+    th = np.arctan2(x, 0.04 - y)
+    fall = np.clip((1.30 - z) / 1.2, 0, 1)
+    d = d_limb(P, (0, 0.03, 1.33), (0, 0.05, 0.05), 0.175, 0.315)
+    d = d + fall * (0.026 * np.abs(np.sin(5.5 * th + 0.5 * z)) ** 0.7 + 0.012 * np.sin(17 * th - 1.6 * z + 1)) - 0.014 * fall
+    d = join(d, d_limb(X, (0.0, 0.04, 1.46), (0.19, 0.04, 1.43), 0.115, 0.095), 0.08)
+    d = join(d, d_limb(X, (0.225, 0.03, 1.40), (0.275, -0.03, 1.13), 0.080, 0.085), 0.045)
+    d = join(d, d_limb(X, (0.275, -0.03, 1.13), (0.080, -0.285, 1.16), 0.085, 0.070), 0.04)
+    for u, drop in ((0.25, 0.30), (0.55, 0.42), (0.85, 0.34)):                                   # its sleeves
+        q = np.array([0.275 - 0.195 * u, -0.03 - 0.255 * u, 1.13])
+        d = join(d, d_limb(X, q, q + [0.015, 0.02, -drop], 0.062, 0.022), 0.055)
+    d = join(d, d_ball(X, (0.046, -0.335, 1.165), (0.044, 0.055, 0.040)), 0.018)
+    hood = d_ball(P, (0, -0.035, 1.655), (0.135, 0.165, 0.170))
+    hood = join(hood, d_limb(P, (0, 0.03, 1.765), (0, 0.17, 1.66), 0.070, 0.035), 0.07)
+    hood = join(hood, d_limb(X, (0.12, -0.02, 1.55), (0.10, -0.13, 1.42), 0.055, 0.030), 0.06)
+    d = join(d, hood, 0.055)
+    d = cut(d, d_ball(P, (0, -0.185, 1.625), (0.086, 0.135, 0.118)), 0.018)
+    return d + 0.004 * noise(P, 6.0, 2, 5)
+
+
+def mourner(p, at, turn=0.0, size=1.0, mat=0, faces=5200, bowl=True, flames=None, wax=None):
+    """The figure on its foot of stone; bowl: it holds one, with candles in it (in ``wax``, another Piece's or this one's)."""
+    V, F = kept(("mourner", faces), lambda: carve(mourner_shape, (-0.48, -0.50, -0.02), (0.48, 0.48, 1.90), 0.017, faces))
+    R, at = rot(0, 0, turn), np.asarray(at, float)
+    foot, seed = 0.40, p.rng.random()
+    for s, z0, h in ((0.96, 0.0, 0.14), (0.84, 0.14, foot - 0.22), (0.92, foot - 0.08, 0.08)):
+        p.block((s, s, h), at + [0, 0, z0 + h / 2], 0.022, R, mat, 0.35, seed=seed)
+    V = V.copy()
+    V[:, 2] = np.maximum(V[:, 2], 0)
+    p.add(V, F, mat, at + [0, 0, foot], R, size, seed=seed)
+    if bowl:
+        c = np.array([0, -0.36, 1.185]) * size @ R.T + at + [0, 0, foot]
+        p.turned([(0.035, 0.0), (0.045, 0.012), (0.10, 0.035), (0.15, 0.085), (0.162, 0.115), (0.150, 0.118), (0.10, 0.070), (0.0, 0.055)], c, 18, mat, seed=seed)
+        if flames is not None:
+            candles(wax or p, c + [0, 0, 0.065], 5, 0.085, 0, flames, (0.05, 0.13), (0.016, 0.024), pool=False)
+        return c + [0, 0, 0.30]
+    return at + [0, 0, foot + 1.8]
+
+
+def ledger(p, at=(0, 0, 0), size=(1.0, 2.05, 0.14), turn=0.0, mat=0, seed=0.4):
+    """The slab over a grave in a floor: a border, a cross, a skull over crossed bones, all worn by feet. Its top is at ``at``, along y."""
+    R, at, (w, d, h) = rot(0, 0, turn), np.asarray(at, float), size
+    put = lambda s, c, b, t=0.0, k=0.0: p.block(s, np.array(c, float) @ R.T + at, b, R @ rot(0, 0, t), mat, k, seed=seed)
+    put((w, d, h), (0, 0, -h / 2), 0.022, k=0.5)
+    e, z = 0.012, 0.004
+    for s in (-1, 1):
+        put((0.045, d - 0.16, e), (s * (w / 2 - 0.09), 0, z), 0.004)
+        put((w - 0.22, 0.045, e), (0, s * (d / 2 - 0.09), z), 0.004)
+    put((0.085, d * 0.50, e), (0, d * 0.10, z), 0.005)
+    put((w * 0.46, 0.085, e), (0, d * 0.20, z), 0.005)
+    V, F = kept(("skull", 420, False, 0.0), lambda: carve(lambda P: skull_shape(P, False, True, 0.0), (-8.5, -11, -11.5), (8.5, 12, 11.5), 0.6, 420))
+    p.add(V * [1, 0.32, 1], F, mat, np.array([0, -d * 0.27, -0.004]) @ R.T + at, R @ rot(math.pi / 2, 0, 0) @ np.diag([1, 1, 1.0]), 0.0085, seed=seed)
+    for s in (-1, 1):
+        put((0.34, 0.036, e * 1.2), (0, -d * 0.345, z), 0.006, s * 0.55)
+    return p
+
+
+def bone_wall(p, length, at=(0, 0, 0), turn=0.0, top=2.2, mat=0, stone=None, gaps=()):
+    """A wall built of the dead, looking toward -y: courses of long bones, their ends outward, and a row of skulls on each.
+    gaps: (from, to) along it left free."""
+    R, at = rot(0, 0, turn), np.asarray(at, float)
+    rng = p.rng
+    k = 8
+    a = 2 * np.pi * np.arange(k) / k
+    end = np.stack([np.cos(a) * (1 + 0.35 * np.cos(2 * a)), np.sin(a) * (1 - 0.10 * np.cos(2 * a))], 1) * 0.030      # two knuckles side by side
+    ring = lambda s, y: np.column_stack([end[:, 0] * s, np.full(k, y), end[:, 1] * s])
+    knob = np.concatenate([ring(0.72, 0.10), ring(1.0, 0.028), ring(0.80, 0.004), [[0, 0.010, 0]]])
+    faces = [(i * k + j, i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j) for i in range(2) for j in range(k)] + [(2 * k + j, 2 * k + (j + 1) % k, 3 * k) for j in range(k)]
+    free = lambda x: not any(g0 < x < g1 for g0, g1 in gaps)
+    z, course = 0.02, 0
+    while z < top - 0.16:
+        for row in range(5):                                                                     # bones
+            n = int(length / 0.082)
+            for i in range(n):
+                x = (i + 0.5 + 0.5 * (row % 2)) * length / n
+                if x < length and free(x):
+                    p.add(knob, faces, mat, np.array([x + rng.normal(0, 0.005), rng.normal(0, 0.012), z + 0.034 + row * 0.060]) @ R.T + at, R @ rot(0, rng.uniform(0, 3.1), 0) @ rot(rng.normal(0, 0.06), 0, rng.normal(0, 0.06)), rng.uniform(0.9, 1.12))
+        z += 5 * 0.060 + 0.012
+        if z > top - 0.10:
+            break
+        n = int(length / 0.178)
+        for i in range(n):                                                                       # skulls on them
+            x = (i + 0.5) * length / n
+            if free(x) and rng.random() > 0.04:
+                skull(p, np.array([x + rng.normal(0, 0.008), 0.085 + rng.normal(0, 0.010), z + 0.082]) @ R.T + at, (rng.normal(0, 0.10), rng.normal(0, 0.09), turn + rng.normal(0, 0.16)), rng.uniform(0.92, 1.04), mat, 420, False, fine=0.6)
+        z += 0.165
+        course += 1
+    return z
+
+
+def tunnel(p, wide, spring, rise, deep, mat=0, at=(0, 0, 0), turn=0.0, cuts=4):
+    """The inside of a passage through a wall, along y from the middle of its foot: two jambs and a pointed roof, seen from within."""
+    R, q = rot(0, 0, turn), pointed(wide, rise, 9)
+    line = [(-wide / 2, z) for z in np.linspace(0, spring, 5)[:-1]] + [(s - wide / 2, spring + h) for s, h in q] + [(wide / 2, z) for z in np.linspace(spring, 0, 5)[1:]]
+    line = np.array(line)
+    along = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))])
+    V = np.array([(x, y, z) for y in np.linspace(0, deep, cuts + 1) for x, z in line])
+    n, F, UV = len(line), [], []
+    for i in range(cuts):
+        for j in range(n - 1):
+            f = (i * n + j, i * n + j + 1, (i + 1) * n + j + 1, (i + 1) * n + j)
+            F.append(f)
+            UV.append([(V[k][1], along[k % n]) for k in f])
+    mid, f = np.array([0, deep / 2, spring * 0.6]), F[0]
+    if np.dot(np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]]), mid - V[f[0]]) < 0:
+        F, UV = [f[::-1] for f in F], [u[::-1] for u in UV]
+    return p.add(V, F, mat, at, R, UV=UV, seed=0.0)
+
+
+def arched(middle, wide, spring, rise, course=0.42, height=4.3, room=0.10):
+    """What kit.wall is to leave open for a pointed doorway: course by course, a little wider than the arch."""
+    arch = half_arch(wide, rise, 20)
+    out = []
+    for z in np.arange(0, spring + rise, course):
+        half = wide / 2 + room + 0.02 - (np.interp(z - spring, arch[:, 1], arch[:, 0]) if z > spring else 0)
+        if half > 0.06:
+            out.append((middle - half, middle + half, z - 0.01, z + course))
+    return out
+
+
+def leaf(p, wide=2.4, spring=2.1, thick=0.22, mat=0, seed=0.45):
+    """The slab that closes a pointed doorway: a border, a cross-shaped tree with a skull at its foot, two rings nobody has pulled for long."""
+    q = np.array([(-wide / 2 + s_, spring + h) for s_, h in pointed(wide, wide * 0.95, 14)])
+    line = np.concatenate([[(-wide / 2, -0.02)], q, [(wide / 2, -0.02)]]) * [0.985, 1.0]
+    n = len(line)
+    V = np.array([(x, y, z) for y in (0.0, thick) for x, z in line])
+    F = [tuple(range(n)), tuple(range(n, 2 * n))[::-1]] + [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)]
+    if kit.signed_volume(V, F) < 0:
+        F = [f[::-1] for f in F]
+    p.add(*_flat(V, F), mat, N=_flat_n(V, F), seed=seed)
+    mid = np.array([0, 1.9])
+    for k, (w, h) in enumerate(((0.92, 0.035), (0.80, 0.022))):                                  # two lines round its edge
+        inner = (line - mid) * [w, 0.5 + w / 2] + mid
+        inner[0, 1] = inner[-1, 1] = 0.10 + 0.08 * k
+        ring = np.concatenate([inner, inner[:1]])
+        p.rib([(-h, 0.02), (-h * 0.6, -0.030), (h * 0.6, -0.030), (h, 0.02)], [(x, 0.0, z) for x, z in ring], mat, up=(0, 1, 0))
+        p.seed[-1] = seed
+    put = lambda s, c, b=0.012, t=0.0: p.block(s, c, b, rot(0, t, 0), mat, 0, seed=seed)
+    put((0.17, 0.07, 2.45), (0, -0.01, 1.62))                                                    # the tree: a post, and arms that end in leaves
+    for z, w in ((1.45, 0.62), (2.05, 0.74), (2.62, 0.50)):
+        for s in (-1, 1):
+            V, F, _ = kit.tube([(0, -0.02, z - 0.10), (s * w * 0.45, -0.03, z), (s * w * 0.85, -0.02, z + 0.14), (s * w, -0.01, z + 0.30)], [0.055, 0.045, 0.035, 0.018], 7)
+            p.add(V, F, mat, seed=seed)
+            p.turned([(0.0, -0.02), (0.075, -0.01), (0.085, 0.012), (0.05, 0.035), (0.0, 0.04)], (s * w, 0.0, z + 0.33), 10, mat, turn=(math.pi / 2, 0, 0), seed=seed)
+    skull(p, (0, -0.03, 0.62), (0, 0, 0), 1.9, mat, 1400, True)
+    p.seed[-1400:] = [seed] * len(p.seed[-1400:])
+    for s in (-1, 1):
+        a = np.linspace(0, 2 * np.pi, 19)
+        p.tube([(s * 0.62 + math.cos(t) * 0.115, -0.055, 0.98 + math.sin(t) * 0.115) for t in a], 0.017, 7, mat, seed=seed, ends=False)
+        put((0.09, 0.09, 0.09), (s * 0.62, -0.03, 1.10), 0.02)
+    return p
