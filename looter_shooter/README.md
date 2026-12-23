@@ -25,7 +25,7 @@ already uses. This is the game itself, as it is played:
 |---|---|
 | ![The tomb in the game: vaulted halls in firelight round a grave in the moonlight, a ghost before it, zombies coming between the pillars, a glowing pistol in the player's hand](pictures/tomb_in_game.jpg) | ![The graveyard in the game: a zombie at arm's length, more on the wet path, statues that hold candles, a chapel with lit windows under the moon, a shotgun in the player's hands](pictures/graveyard_in_game.jpg) |
 | **The tomb** | **The graveyard** |
-| ![The zombie: skin like old leather, ribs showing in its side, amber eyes, the skulls of a tomb's wall behind it](pictures/zombie_in_game.jpg) | ![The ghost: a skeleton in a torn, glowing shroud, a cold light in its chest](pictures/ghost_in_game.jpg) |
+| ![The zombie beside a stone grave: thin and leathery, amber eyes, ribs showing in its side, moonlight on its shoulders and candlelight from below](pictures/zombie_in_game.jpg) | ![The ghost before the same grave: a skeleton in a torn, glowing shroud, a cold light in its chest](pictures/ghost_in_game.jpg) |
 | **The zombie** | **The ghost** |
 
 ## Style guide
