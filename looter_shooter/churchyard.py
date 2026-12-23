@@ -440,6 +440,10 @@ def chapel(at, hull, light, land):
             n = max(1, int((q - p) / 0.95))
             for i in range(n):
                 st.block(((q - p) / n - 0.01, 0.62, 0.15), np.array([p + (i + 0.5) * (q - p) / n, at_ + 0.24, HIGH - 0.045]) @ R.T, 0.03, R @ rot(0, 0, rng.normal(0, 0.006)), 0, 0.5)
+        for c, w in gap:                                                                        # (and a row of flat ones at the head of each stair)
+            n = max(2, int(2 * w / 0.95))
+            for i in range(n):
+                st.block((2 * w / n - 0.01, 0.44, 0.15), np.array([c - w + (i + 0.5) * 2 * w / n, at_ + 0.295, HIGH - 0.062]) @ R.T, 0.02, R @ rot(0, 0, rng.normal(0, 0.004)), 0, 0.5)
     nx, ny = int((x1 - x0 - 1.0) / 0.5), int((y1 - y0 - 1.0) / 0.5)
     X, Y = np.meshgrid(np.linspace(x0 + 0.45, x1 - 0.45, nx + 1), np.linspace(y0 + 0.45, y1 - 0.45, ny + 1))
     P = np.stack([X.ravel(), Y.ravel(), 0 * X.ravel()], 1)
@@ -448,6 +452,10 @@ def chapel(at, hull, light, land):
     F = [(i, i + 1, i + nx + 2, i + nx + 1) for i in a if not (cx - 4.4 < V[i, 0] < cx + 3.9 and cy + 0.8 < V[i, 1] < cy + 18.2)]
     at["flags"].add(V, F, 0, seed=0.0)
     hull.box("terrace", "STONE", ((x0 + x1) / 2, (y0 + y1) / 2, -0.4), (x1 - x0, y1 - y0, HIGH + 0.4))
+    d, i, top = Piece(12), 0.44, HIGH - 0.05                                                    # it is hollow: dark sheets behind its walls, for they have gaps
+    for p, q in (((x0 + i, y0 + i), (x1 - i, y0 + i)), ((x1 - i, y0 + i), (x1 - i, y1 - i)), ((x1 - i, y1 - i), (x0 + i, y1 - i)), ((x0 + i, y1 - i), (x0 + i, y0 + i))):
+        d.add([(*p, -0.5), (*q, -0.5), (*q, top), (*p, top)], [(0, 1, 2, 3)], 0, seed=0.0)
+    d.make("terrace dark", [at.m["dark"]])
     c = Piece(11)
     gy.chapel(c, CHAPEL, HIGH + 0.03)
     c.make("chapel", [at.m[k] for k in ("blocks", "slate", "window", "wood", "iron", "dark")])

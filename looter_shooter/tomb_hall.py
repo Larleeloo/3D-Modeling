@@ -651,32 +651,42 @@ def floor(m, hull, slabs):
 
 
 def behind():
-    """What is behind the stones, for they have gaps between them: dark sheets round every part, open where one goes through and well round the hole."""
+    """What is behind the stones, for they have gaps between them, and under the walls' feet: dark sheets round every part, open where one goes through and well round the hole."""
     d, far, up = Piece(3), 1.13, TOP + HIGH + 0.45
     d_ = kit.plain("dark", (0.012, 0.010, 0.008), 1.0)
 
     def sheet(turn, *P):
         d.add(spin(P, turn), [(0, 1, 2, 3)], 0, seed=0.0)
 
-    def upright(turn, x0, y0, x1, y1, top, z0=-0.2):
+    def upright(turn, x0, y0, x1, y1, top, z0=-0.2, inward=None):
         sheet(turn, (x0, y0, z0), (x1, y1, z0), (x1, y1, top), (x0, y0, top))
+        if inward:                                                                              # and from its foot to under the edge of the floor
+            sheet(turn, (x0, y0, z0), (x1, y1, z0), (x1 + inward[0], y1 + inward[1], z0), (x0 + inward[0], y0 + inward[1], z0))
 
     for _, turn, bays in ARMS:
         end = AISLE + bays * BAY
         for s in (-1, 1):                                                                       # the arm's side walls, its end, its roof
             x = s * (AISLE + far)
             for a, b, z in ((AISLE + far, DOOR - 1.05, -0.2), (DOOR + 1.05, end + 0.7, -0.2), (DOOR - 1.05, DOOR + 1.05, 3.55)):
-                upright(turn, x, a, x, b, up, z)
-            upright(turn, s * (AISLE + far), end + 0.44, s * 1.32, end + 0.44, up)
+                upright(turn, x, a, x, b, up, z, (-s * (far + 0.08), 0) if z < 0 else None)
+            upright(turn, s * (AISLE + far), end + 0.44, s * 1.32, end + 0.44, up, -0.2, (0, -0.52))
+            q = lambda x0, x1, y0, y1: sheet(turn, (s * x0, y0, -0.2), (s * x1, y0, -0.2), (s * x1, y1, -0.2), (s * x0, y1, -0.2))
+            q(AISLE - 0.08, AISLE + far, AISLE - 0.08, AISLE + far)                              # under the corner to the next arm, and the sides of the way into a chamber
+            q(AISLE - 0.08, IN + 0.08, DOOR - 1.30, DOOR - 0.88)
+            q(AISLE - 0.08, IN + 0.08, DOOR + 0.88, DOOR + 1.30)
         upright(turn, -1.32, end + 0.44, 1.32, end + 0.44, up, 4.5)
         upright(turn, -1.4, end + 0.66, 1.4, end + 0.66, 4.6)
         sheet(turn, (-AISLE - far, AISLE, up), (AISLE + far, AISLE, up), (AISLE + far, end + 0.7, up), (-AISLE - far, end + 0.7, up))
         a, b, top = IN - 0.40, OUT + 0.40, TOP2 + HIGH2 + 0.45                                    # a chamber
         for x0, x1, z in ((a, DOOR - 1.05, -0.2), (DOOR + 1.05, b, -0.2), (DOOR - 1.05, DOOR + 1.05, 3.55)):
-            upright(turn, a, x0, a, x1, top, z)
-            upright(turn, x0, a, x1, a, top, z)
-        upright(turn, b, a, b, b, top)
-        upright(turn, a, b, b, b, top)
+            upright(turn, a, x0, a, x1, top, z, (0.48, 0) if z < 0 else None)
+            upright(turn, x0, a, x1, a, top, z, (0, 0.48) if z < 0 else None)
+        upright(turn, b, a, b, b, top, -0.2, (-0.48, 0))
+        upright(turn, a, b, b, b, top, -0.2, (0, -0.48))
+        if CHAMBERS[turn] == "flooded crypt":                                                     # and under the stones round its water
+            i, o = IN + 0.86, OUT - 0.86
+            for x0, x1, y0, y1 in ((i - 0.75, o + 0.75, i - 0.75, i), (i - 0.75, o + 0.75, o, o + 0.75), (i - 0.75, i, i, o), (o, o + 0.75, i, o)):
+                sheet(turn, (x0, y0, -0.07), (x1, y0, -0.07), (x1, y1, -0.07), (x0, y1, -0.07))
         hx, hy, r = FALLEN.get(CHAMBERS[turn], (0, 0, 0))
         r *= 2.2
         for x0, x1, y0, y1 in ((a, b, a, hy - r), (a, b, hy + r, b), (a, hx - r, hy - r, hy + r), (hx + r, b, hy - r, hy + r)) if r else ((a, b, a, b),):

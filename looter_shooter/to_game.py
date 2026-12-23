@@ -3,7 +3,7 @@
   to_game.py surfaces <folder> [key ...]     the textures, each as three pictures the game packs for the graphics card
   to_game.py tomb <folder>                   the crypt one plays in, tomb_hall.py: tomb.shapes, tomb.json and tomb.ground
   to_game.py graveyard <folder>              the yard of graveyard.py, with the clouds' noise for its sky
-  to_game.py shotgun <folder>                the gun of guns.py, by itself, round its own middle
+  to_game.py pistol|shotgun <folder>         a gun of guns.py in the hand: what of it moves is a thing of its own, and so is what it shoots
   to_game.py ghost <folder>                  the ghost of monsters.py, its hem at 0, 0, 0
   to_game.py mummy <folder>                  the mummy of monsters.py in mid step, standing at 0, 0, 0
 
@@ -430,10 +430,64 @@ def turned(euler):
     return (C @ np.array(Euler(euler).to_matrix()) @ C.T).ravel()
 
 
-def shotgun(folder):
+def gun(folder, kind):
+    """A gun as the game holds it: x to its left, y up, z the way it shoots, from the middle of the right palm. Its bolt or pump lies as
+    it does (the game pushes it back); its hammer lies round what it turns about, its magazine round the neck of it."""
     import guns
     kit.fresh()
-    write_thing(folder, "shotgun", [guns.shotgun(7).make("shotgun", guns.materials((176, 92, 255), "gun"))])
+    mats = guns.materials((255, 255, 255), "gun")
+    for what in ("gun light", "gun strip"):                             # (its light is the colour of the gun it is)
+        SURFACES[what]["dyed"] = True
+    held = guns.HELD[kind]
+    palm = np.array(held["palm"], float)
+    own = lambda P: y_up(np.stack([(P := np.array(P, float) - palm)[..., 1], -P[..., 0], P[..., 2]], -1))
+    turn = (0, 0, -math.pi / 2)
+
+    def write(name, piece, middle, more=()):
+        obs = [o for o in kit.bpy.data.objects if o.type == "MESH"]
+        for o in obs:
+            kit.bpy.data.objects.remove(o)
+        ob = piece.make(name, mats, tuple(np.array(kit.rot(*turn)) @ -np.asarray(middle, float)), turn)
+        kit.bpy.context.view_layer.update()
+        write_thing(folder, name, [ob], more)
+    places = {k: own(v) if np.ndim(v) else v for k, v in held.items() if k != "palm"}
+    middles = {"": palm, "bolt": palm, "pump": palm, "hammer": held["hangs"], "glass": held["feeds"]}
+    for part, piece in (guns.pistol if kind == "pistol" else guns.shotgun)(apart=True).items():
+        write(kind + (part and "_" + part), piece, middles[part], {} if part else {"held": places})
+    write(*{"pistol": ("case", guns.case(), (0, 0, 0)), "shotgun": ("shell", guns.shell(), (0, 0, 0))}[kind])
+
+
+def box(folder):
+    """A box of ammo: the case itself, what stands in it, and its lid, round what that hangs on."""
+    import relics as r
+    kit.fresh()
+    mats = r.of_box()
+    SURFACES["box light"]["dyed"] = True                                # (the light of the door behind which there is more of it)
+    for part, piece in r.box().items():
+        name = "box" + (part and "_" + part)
+        write_thing(folder, name, [piece.make(name, mats)], {} if part else {"hangs": y_up(np.array(r.LID, float))})
+
+
+def shrine(folder):
+    """The shrine: what stands, and what turns in the air over it, round its own middle."""
+    import relics as r
+    kit.fresh()
+    mats = r.of_shrine()
+    for what in ("flows", "core"):
+        SURFACES["shrine " + what]["dyed"] = True
+    for part, piece in r.shrine().items():
+        name = "shrine" + (part and "_" + part)
+        write_thing(folder, name, [piece.make(name, mats)], {} if part else {"middle": r.MIDDLE})
+
+
+def signs(folder):
+    """What hangs in the light of a door and says what there is more of behind it."""
+    import relics as r
+    kit.fresh()
+    mats = r.of_signs()
+    SURFACES["sign light"].update(dyed=True, casts=False)
+    for part, piece in r.signs().items():
+        write_thing(folder, "sign_" + part, [piece.make("sign " + part, mats)], {"casts": False})
 
 
 def mummy(folder):
@@ -487,7 +541,7 @@ def main():
     if what == "surfaces":
         return surfaces(folder, rest)
     listen()
-    {"tomb": tomb, "graveyard": graveyard, "ledger": ledger, "leaf": leaf, "wing": wing, "shotgun": shotgun, "mummy": mummy, "ghost": ghost}[what](folder)
+    {"tomb": tomb, "graveyard": graveyard, "ledger": ledger, "leaf": leaf, "wing": wing, "pistol": lambda f: gun(f, "pistol"), "shotgun": lambda f: gun(f, "shotgun"), "box": box, "shrine": shrine, "signs": signs, "mummy": mummy, "ghost": ghost}[what](folder)
 
 
 if __name__ == "__main__":

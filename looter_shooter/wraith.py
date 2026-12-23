@@ -410,7 +410,7 @@ class Shroud:
                 self.strip(q + out * 0.006, out, wide, 1)
         V = near[1][near[1][:, 2] > HEAD[2] - 0.05]
         tip = V[np.argsort(-V[:, 1])[:8]].mean(0)
-        for x, long, wide in ((0.012, 0.46, 0.026), (-0.014, 0.34, 0.020)):
+        for x, long, wide in ((0.012, 0.33, 0.026), (-0.014, 0.22, 0.020)):
             t = np.linspace(0, 1, 12)
             q = tip + np.stack([x * (1 + t), -0.012 + 0.035 * np.sin(t * 2.2), 0.010 - long * t], 1)
             self.strip(q, np.tile([0, 1.0, 0], (12, 1)), wide, 2)
