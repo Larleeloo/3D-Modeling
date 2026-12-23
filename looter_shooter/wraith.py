@@ -1,7 +1,8 @@
 """The ghost one fights, for the game: the bones of somebody in a hooded shroud too thin and too torn to hide them, with a cold light
 where the heart was.
 
-  wraith.py <folder> [draft]    wraith.glb (bones, shroud, eyes and their pictures); draft: smaller pictures
+  wraith.py <folder> [draft] [hung]    wraith.glb (bones, shroud, eyes and their pictures); draft: coarser; hung: the cloth as it was hung
+                                       last time, which is what takes long
 
 It stands as the arcade's characters do, on the arcade's bones, so that the game can pose it; it has no feet, and hangs in the air. The
 shroud hung on it as cloth while its arms came forward (drape.py); from the waist down, below the sleeves and behind the hood it is
@@ -181,6 +182,12 @@ class Bones(Work):
         q = np.array([j[2] + w * 0.002, j[2] + w * 0.016, j[2] + w * 0.030 + [0, 0, -0.001], j[2] + w * 0.046 + [0, 0, -0.005], j[2] + w * 0.060 + [0, 0, -0.013]])
         self.put(f"{side}Hand{name}3", flesh.line(q, r * np.array([1.40, 0.88, 0.95, 0.66, 0.14])), q)
 
+    def only(self, which):
+        """The pieces of some bones alone: those for whose name ``which`` says so."""
+        w = Work(self.base)
+        w.marks = [m for m, n in zip(self.marks, self.goes) if n and which(n)]
+        return w
+
     def owners(self, V):
         """For each point the piece it is of: the name of its bone."""
         best, who = np.full(len(V), 9.0), np.zeros(len(V), int)
@@ -222,8 +229,15 @@ class Shroud:
     """Its robe, its hood with a mantle, and strips torn from both: cut, hung, thinned, and painted on one picture. What is left of the
     cloth at a place, and how fine it is torn there, is a function of where that place was when the cloth was still whole."""
 
-    def __init__(self, b, skin, weights, solid, rig, goes, size=2048, fine=1.0):
+    def __init__(self, b, skin, weights, solid, rig, goes, fine=1.0, hung=None):
+        """``hung``: the robe and the hood as they were hung before (all but how they are cut)."""
         self.b, self.skin, self.weights, self.solid, self.rig, self.goes = b, skin, weights, solid, rig, goes
+        robe, hood = hung or self.dressed(fine)
+        robe["left"], hood["left"] = self.robe_left, self.hood_left
+        self.all = [robe, hood, self.rags(robe, hood)]
+
+    def dressed(self, fine):
+        b, skin, weights, solid = self.b, self.skin, self.weights, self.solid
         head = lambda P: d_ball(P, HEAD + [0, 0.012, 0.030], (0.082, 0.104, 0.098))
         self.body = lambda P: join(join(solid(P), head(P), 0.02), d_limb(P, (0, 0.03, 1.50), (0, 0.03, 1.70), 0.045), 0.03)
         near = Field((-1.0, -0.22, 0.55), (1.0, 0.24, 1.92), 0.008, 0.02).fill(lambda P: np.maximum(self.body(P), 0.62 - P[:, 2]))
@@ -239,7 +253,7 @@ class Shroud:
         robe = self.hang("Robe", self.robe(0.0115 * fine), body, poses, 7600)
         over = (np.concatenate([V, robe["V"]]), np.concatenate([F, robe["F"] + len(V)]), np.concatenate([W, robe["W"]]))
         hood = self.hang("Hood", self.hood(0.0095 * fine), over, poses, 3600, stiff=1.6, pins=self.rim)
-        self.all = [robe, hood, self.rags(robe, hood)]
+        return robe, hood
 
     # ---- how much cloth is left at a place (metres from the edge of what is torn away; below 0: gone)
 
@@ -298,7 +312,7 @@ class Shroud:
             q = np.hypot(P[:, 0] / wide, (y - 0.012 - 0.05 * k) / deep)
             return join(d, np.maximum((q - 1) * np.minimum(wide, deep), z - 1.24 - UP), 0.05)
         g = Field((-0.84, -0.46, 0.18), (0.84, 0.56, 1.64), step, 0.05).fill(f, 4, 0.0)
-        return drape.cloth(g, lambda c: self.robe_left(c) > -0.022), self.robe_left
+        return drape.cloth(g, lambda c: self.robe_left(c) > -0.022)
 
     def hood(self, step):
         H = HEAD + [0, 0.012, 0.030]
@@ -319,7 +333,7 @@ class Shroud:
             d[i] += 0.0075 * np.sin(over * 11 + 9 * q[:, 1] + 1.6 * noise(q, 9.0, 2, 61)) * np.clip((q[:, 1] - H[1] + 0.13) / 0.08, 0, 1) * np.clip((q[:, 2] - 1.42 - UP) / 0.1, 0, 1)
             return d
         g = Field((-0.44, -0.30, 1.18), (0.44, 0.36, 2.02), step, 0.05).fill(f, 4, 0.0)
-        return drape.cloth(g, lambda c: self.hood_left(c) > -0.018), self.hood_left
+        return drape.cloth(g, lambda c: self.hood_left(c) > -0.018)
 
     def rim(self, V):
         """What of the hood does not hang but stands: the rim round the face."""
@@ -327,7 +341,7 @@ class Shroud:
         return (face < 1.30) & (V[:, 1] < HEAD[1] - 0.02) & (V[:, 2] > HEAD[2] - 0.05)
 
     def hang(self, name, cut_, body, poses, faces, pins=None, **how):
-        (V, F), left = cut_
+        V, F = cut_
         W = drape.weights(V, self.skin, self.weights)
         at = lambda n: self.b.at[MIX + n]
         if name == "Robe":                                                                              # below the waist it goes with the hips alone
@@ -352,14 +366,16 @@ class Shroud:
         kit.log(name, "hung")
         X = X * 0.6 + 0.4 * (A @ X) / n
         L, G = kit.thin(X, F, faces)
-        return {"name": name, "left": left, "whole": V, "V": X, "F": F, "W": W, "N": flesh.ways(X, F), "low": L, "tri": np.array([t for t in G if len(t) == 3])}
+        return {"name": name, "whole": V, "V": X, "F": F, "W": W, "N": flesh.ways(X, F), "low": L, "tri": np.array([t for t in G if len(t) == 3])}
 
     # ---- what has torn loose
 
     def rags(self, robe, hood):
         """Long strips: from the robe's hem, from the mantle down its back, out of the sleeves, off the point of the hood."""
         rng = np.random.default_rng(21)
-        near = [np.concatenate([g["V"][g["left"](g["whole"]) > 0.004] for g in some]) for some in ((robe,), (robe, hood))]
+        arms = [self.b.at[MIX + side + n] for side in ("Left", "Right") for n in ("Arm", "ForeArm", "Hand")]
+        near = [np.concatenate([g["V"][(g["left"](g["whole"]) > 0.004) & (g["W"][:, arms].sum(1) < 0.12) & (np.abs(g["V"][:, 0]) < 0.32)] for g in some])
+                for some in ((robe,), (robe, hood))]
         round_ = [(np.arctan2(V[:, 0], -(V[:, 1] - 0.03)), V) for V in near]
         self.strips = []
 
@@ -370,19 +386,20 @@ class Shroud:
             a = a + 0.10 * np.sin(np.linspace(0, 4, 12) * rng.uniform(0.6, 1.2) + rng.uniform(0, 6)) * np.linspace(0, 1, 12)
             r = np.zeros(12)
             for k in range(12):
-                i = (np.abs((at - a[k] + np.pi) % (2 * np.pi) - np.pi) < 0.10) & (np.abs(V[:, 2] - z[k]) < 0.05) & (np.abs(V[:, 0]) < 0.42)
-                r[k] = np.quantile(np.hypot(V[i, 0], V[i, 1] - 0.03), 0.92) if i.sum() > 2 else r[k - 1] + 0.004
+                i = (np.abs((at - a[k] + np.pi) % (2 * np.pi) - np.pi) < 0.12) & (np.abs(V[:, 2] - z[k]) < 0.05)
+                r[k] = np.quantile(np.hypot(V[i, 0], V[i, 1] - 0.03), 0.92) if i.sum() > 2 else r[k - 1] + 0.004 if k else 0.19
+                r[k] = np.clip(r[k], r[k - 1] - 0.022, r[k - 1] + 0.022) if k else min(r[k], 0.24)          # (it falls, whatever the cloth beside it does)
             for _ in range(2):
                 r[1:-1] = (r[:-2] + r[1:-1] + r[2:]) / 3
             r += 0.007 + 0.014 * np.linspace(0, 1, 12)
             out = np.stack([np.sin(a), -np.cos(a), 0 * a], 1)
-            self.strip(out * r[:, None] + np.stack([0 * z, 0 * z + 0.03, z], 1), out, wide, rng)
+            self.strip(out * r[:, None] + np.stack([0 * z, 0 * z + 0.03, z], 1), out, wide, 0)
         for k in range(15):
             down(0.35 + (2 * np.pi - 0.70) * (k + rng.uniform(-0.3, 0.3)) / 14, UP + rng.uniform(0.55, 0.92), rng.uniform(0.52, 0.86), rng.uniform(0.020, 0.044), 0)
         for a, top, long, wide in ((2.45, 1.30, 0.80, 0.036), (3.05, 1.27, 1.02, 0.046), (-2.65, 1.29, 0.92, 0.034), (-2.05, 1.30, 0.62, 0.030), (1.85, 1.29, 0.56, 0.028)):
             down(a, top + UP, long, wide, 1)
         for s in (1, -1):                                                                               # below each sleeve
-            V = near[0][(near[0][:, 0] * s > 0.44)]
+            V = robe["V"][(robe["left"](robe["whole"]) > 0.004) & (robe["V"][:, 0] * s > 0.44)]
             edge = np.quantile(V[:, 0] * s, 0.96)
             for u, long, wide in ((0.05, 0.40, 0.024), (0.40, 0.52, 0.032), (0.85, 0.34, 0.022)):
                 x = edge - 0.012 - u * 0.16
@@ -390,15 +407,15 @@ class Shroud:
                 low = V[i][np.argsort(V[i][:, 2])[:6]].mean(0)
                 q = low + np.linspace(-0.05, 1, 12)[:, None] * [s * 0.03, 0.02 * rng.normal(), -long]
                 out = np.tile([0, 1.0 if u < 0.5 else -1.0, 0], (12, 1))
-                self.strip(q + out * 0.006, out, wide, rng)
+                self.strip(q + out * 0.006, out, wide, 1)
         V = near[1][near[1][:, 2] > HEAD[2] - 0.05]
         tip = V[np.argsort(-V[:, 1])[:8]].mean(0)
         for x, long, wide in ((0.012, 0.46, 0.026), (-0.014, 0.34, 0.020)):
             t = np.linspace(0, 1, 12)
             q = tip + np.stack([x * (1 + t), -0.012 + 0.035 * np.sin(t * 2.2), 0.010 - long * t], 1)
-            self.strip(q, np.tile([0, 1.0, 0], (12, 1)), wide, rng)
+            self.strip(q, np.tile([0, 1.0, 0], (12, 1)), wide, 2)
         V, F, C, at = [], [], [], 0
-        for k, (q, out, w, L) in enumerate(self.strips):
+        for k, (q, out, w, L, _) in enumerate(self.strips):
             n = len(q)
             along = np.gradient(q, axis=0)
             t = flesh.unit_rows(np.cross(along, out))
@@ -413,11 +430,17 @@ class Shroud:
                 F += [np.stack([i, i + 1, i + n + 1], 1), np.stack([i, i + n + 1, i + n], 1)]
             at += 3 * n
         V, F, C = np.concatenate(V), np.concatenate(F), np.concatenate(C)
-        W = drape.weights(V, np.concatenate([robe["V"], hood["V"]]), np.concatenate([robe["W"], hood["W"]]), 4)
+        # a strip goes with the place it hangs from, all of it: what is beside its lower end may be something else altogether
+        W = np.zeros((len(V), robe["W"].shape[1]))
+        sleeve = robe["W"][:, arms].sum(1)
+        for k, (q, _, _, _, on) in enumerate(self.strips):
+            g, j = ((robe, sleeve < 0.12), (robe, (sleeve > 0.6) & (robe["V"][:, 0] * q[0][0] > 0)), (hood, slice(None)))[on]
+            W[np.round(C[:, 2]) == k] = drape.weights(q[:1], g["V"][j], g["W"][j], 4)
         return {"name": "Rags", "left": self.strip_left, "whole": C, "V": V, "F": F, "W": W, "N": flesh.ways(V, F), "low": V, "tri": F}
 
-    def strip(self, q, out, wide, rng):
-        self.strips.append((q, flesh.unit_rows(out), wide, np.linalg.norm(np.diff(q, axis=0), axis=1).sum()))
+    def strip(self, q, out, wide, on):
+        """Its middle line, which way it faces, half its width; on: 0 the robe, 1 a sleeve, 2 the hood."""
+        self.strips.append((q, flesh.unit_rows(out), wide, np.linalg.norm(np.diff(q, axis=0), axis=1).sum(), on))
 
     def strip_left(self, c):
         """For a strip: c says how far beside its middle, how far down it, and which one."""
@@ -612,14 +635,25 @@ def carried(rig, hangs, V, W):
 class Bare:
     """The skeleton thinned to what the game draws, and its pictures; one of them is the light of its heart on it."""
 
-    def __init__(self, shape, rig, step=0.0025, faces=11000, size=2048):
+    def __init__(self, shape, rig, step=0.0025, size=2048):
         self.s, self.rig = shape, rig
-        f = self.field = Field((-1.00, -0.16, 0.86), (1.00, 0.17, 1.90), step, 0.02).fill(shape, 5, 0.004)
-        V, F = f.mesh(0.0001)
-        kit.log("bones of", len(F), "triangles")
-        far = lambda V: np.maximum(np.clip(1.5 - np.linalg.norm(V - HEAD, axis=1) / 0.14, 0, 1), np.clip((np.abs(V[:, 0]) - 0.68) / 0.04, 0, 1) * 0.8)
-        V, F = flesh.thinned(V, F, faces, far(V))
-        kit.log("thinned to", len(F))
+        self.field = Field((-1.00, -0.16, 0.86), (1.00, 0.17, 1.90), step, 0.02).fill(shape, 5, 0.004)
+        # each part for itself, in as many triangles as it is worth: a rib is a thread that thins to nothing beside a skull
+        V, F, at = [], [], 0
+        hand = lambda side: lambda n: n.startswith(side + "Hand")
+        arm = lambda side: lambda n: n in (side + "Arm", side + "ForeArm")
+        rest = lambda n: n != "Head" and "Hand" not in n and not n.endswith("Arm")
+        for which, lo, hi, faces in ((lambda n: n == "Head", HEAD - [0.10, 0.13, 0.17], HEAD + [0.10, 0.14, 0.13], 3000),
+                                     (hand("Left"), (0.66, -0.13, 1.40), (0.96, 0.10, 1.50), 1500), (hand("Right"), (-0.96, -0.13, 1.40), (-0.66, 0.10, 1.50), 1500),
+                                     (arm("Left"), (0.16, -0.06, 1.42), (0.73, 0.08, 1.53), 420), (arm("Right"), (-0.73, -0.06, 1.42), (-0.16, 0.08, 1.53), 420),
+                                     (rest, (-0.24, -0.14, 0.86), (0.24, 0.16, 1.70), 6000)):
+            X, G = Field(lo, hi, 0.0022, 0.02).fill(shape.only(which), 4, 0.004).mesh(0.0002)
+            X, G = kit.thin(X, G, faces)
+            V.append(X)
+            F.append(np.array([t for t in G if len(t) == 3]) + at)
+            at += len(X)
+        V, F = np.concatenate(V), np.concatenate(F)
+        kit.log("bones in", len(F), "triangles")
         self.V, self.F = V, F
         names, who = shape.owners(V)
         self.W = np.zeros((len(V), len(rig.names)))
@@ -684,21 +718,28 @@ class Bare:
 
 def eyes():
     """Two points of light in its sockets."""
-    P, F = kit.lathe([(0.0001, -0.0082), (0.0058, -0.0058), (0.0082, 0), (0.0058, 0.0058), (0.0001, 0.0082)], 10)
+    P, F = kit.lathe([(0.0001, -0.0066), (0.0047, -0.0047), (0.0066, 0), (0.0047, 0.0047), (0.0001, 0.0066)], 10)
     F = [t for f in F for t in (((f[0], f[1], f[2]),) if len(f) == 3 else ((f[0], f[1], f[2]), (f[0], f[2], f[3])))]
-    V = np.concatenate([P + HEAD + [s * 0.0300, -0.0560, -0.0052] for s in (-1, 1)])
+    V = np.concatenate([P + HEAD + [s * 0.0295, -0.0500, -0.0056] for s in (-1, 1)])
     return V, np.concatenate([np.array(F), np.array(F) + len(P)])
 
 
-def make(folder, draft=False):
+def make(folder, draft=False, hung=False):
     kit.fresh()
     os.makedirs(folder, exist_ok=True)
     size = 1024 if draft else 2048
     b, skin, weights, solid = risen.dead()
     rig, goes = risen.frame()
-    shroud = Shroud(b, skin, weights, solid, rig, goes, size, 1.3 if draft else 1.0)
+    kept = os.path.join(folder, "wraith_hung.pkl")
+    if hung:
+        with open(kept, "rb") as f:
+            hung = pickle.load(f)
+    shroud = Shroud(b, skin, weights, solid, rig, goes, 1.3 if draft else 1.0, hung or None)
+    if not hung:
+        with open(kept, "wb") as f:
+            pickle.dump([{k: v for k, v in g.items() if k != "left"} for g in shroud.all[:2]], f)
     shroud.paint(size)
-    bare = Bare(Bones(b), rig, 0.003 if draft else 0.0022, 11000, size)
+    bare = Bare(Bones(b), rig, 0.003 if draft else 0.0025, size)
     for k, o in (("bones", bare), ("shroud", shroud)):
         for n, a in o.pictures.items():
             risen.save(folder, f"wraith_{k}_{n}", a, {"colour": 91, "normal": 92, "rough": 90, "glow": 88}[n], n in ("colour", "glow"))
@@ -733,4 +774,4 @@ def write(folder):
 
 
 if __name__ == "__main__":
-    (write if "again" in sys.argv[2:] else lambda d: make(d, "draft" in sys.argv[2:]))(sys.argv[1])
+    (write if "again" in sys.argv[2:] else lambda d: make(d, "draft" in sys.argv[2:], "hung" in sys.argv[2:]))(sys.argv[1])
