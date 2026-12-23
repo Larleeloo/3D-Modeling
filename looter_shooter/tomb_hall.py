@@ -691,7 +691,11 @@ def behind():
         r *= 2.2
         for x0, x1, y0, y1 in ((a, b, a, hy - r), (a, b, hy + r, b), (a, hx - r, hy - r, hy + r), (hx + r, b, hy - r, hy + r)) if r else ((a, b, a, b),):
             sheet(turn, (x0, y0, top), (x1, y0, top), (x1, y1, top), (x0, y1, top))
-    k = 3.7                                                                                     # over the crossing: all but a wide square round the hole
-    for x0, x1, y0, y1 in ((-AISLE, AISLE, -AISLE, HOLE[1] - k), (-AISLE, AISLE, HOLE[1] + k, AISLE), (-AISLE, HOLE[0] - k, HOLE[1] - k, HOLE[1] + k), (HOLE[0] + k, AISLE, HOLE[1] - k, HOLE[1] + k)):
-        sheet(0, (x0, y0, up), (x1, y0, up), (x1, y1, up), (x0, y1, up))
+    for k, z in ((3.7, up), (2.5, TOP + HIGH + 0.10)):                                          # over the crossing: all but a square round the hole, once wide and once close on the vaults
+        for x0, x1, y0, y1 in ((-AISLE, AISLE, -AISLE, HOLE[1] - k), (-AISLE, AISLE, HOLE[1] + k, AISLE), (-AISLE, HOLE[0] - k, HOLE[1] - k, HOLE[1] + k), (HOLE[0] + k, AISLE, HOLE[1] - k, HOLE[1] + k)):
+            sheet(0, (x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z))
+    x, y0, y1, low = AISLE + 3 * BAY + 0.9, -(AISLE + 4 * BAY + 0.9), AISLE + 3 * BAY + 0.9, -1.6       # and one large box round and under it all
+    sheet(0, (-x, y0, low), (x, y0, low), (x, y1, low), (-x, y1, low))
+    for x0, y_0, x1, y_1 in ((-x, y0, x, y0), (x, y0, x, y1), (x, y1, -x, y1), (-x, y1, -x, y0)):
+        upright(0, x0, y_0, x1, y_1, up, low)
     d.make("dark", [d_])

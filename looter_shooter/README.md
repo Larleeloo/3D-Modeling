@@ -2,10 +2,11 @@
 
 A looter-shooter for cabinet 3 of [Larson's Arcade](https://github.com/Larleeloo/Larsons-Multiplayer-Game),
 in haunted graveyards and tombs. Here are four target pictures, the style guide
-and size limits every later model follows, the scripts that build it all, and
-the one that turns rooms and monsters into the game's own files. The tomb and
-the graveyard are in the arcade since version 0.17.0, as test rooms to walk
-round; the game itself is still being made.
+and size limits every model follows, and the scripts that build it all for the
+game. Since version 0.20.0 of the arcade one slice of it is finished: a tomb, a
+graveyard, the zombie, the ghost, the pistol and the shotgun, with the doors, the
+shrine and the boxes of ammo between them. The rest of the rooms, monsters and
+guns are still to come.
 
 | | |
 |---|---|
@@ -14,16 +15,18 @@ round; the game itself is still being made.
 | ![A mummy with green eyes reaching for the player](pictures/monster.jpg) | ![A shotgun in the player's hands, with health, ammo, items and the numbers of a gun on the ground](pictures/gun_in_hand_screen.jpg) |
 | **A monster up close** | **A gun in hand**, with everything the screen shows ([without it](pictures/gun_in_hand.jpg)) |
 
-The pictures are Blender renders, not the game. They are held to what the
-arcade's own engine can draw: soft light that bounces twice (worked out once
-for each room), lamps with shadows, fog that takes the light of the lamps,
-bloom, and the exposure and colour curve the arcade already uses. This is the
-game itself at High, from the same two places (mummies stand in for the
-zombies there until those are ready):
+These four are Blender renders, not the game: they were made first, to know what
+to aim for. They are held to what the arcade's own engine can draw: soft light
+that bounces twice (worked out once for each room), lamps with shadows, fog that
+takes the light of the lamps, bloom, and the exposure and colour curve the arcade
+already uses. This is the game itself, as it is played:
 
 | | |
 |---|---|
-| ![The tomb in the game: nearly the same picture, the flames more orange](pictures/tomb_in_game.jpg) | ![The graveyard in the game: nearly the same picture, with mummies on the path](pictures/graveyard_in_game.jpg) |
+| ![The tomb in the game: vaulted halls in firelight round a grave in the moonlight, a ghost before it, zombies coming between the pillars, a glowing pistol in the player's hand](pictures/tomb_in_game.jpg) | ![The graveyard in the game: a zombie at arm's length, more on the wet path, statues that hold candles, a chapel with lit windows under the moon, a shotgun in the player's hands](pictures/graveyard_in_game.jpg) |
+| **The tomb** | **The graveyard** |
+| ![The zombie: skin like old leather, ribs showing in its side, amber eyes, the skulls of a tomb's wall behind it](pictures/zombie_in_game.jpg) | ![The ghost: a skeleton in a torn, glowing shroud, a cold light in its chest](pictures/ghost_in_game.jpg) |
+| **The zombie** | **The ghost** |
 
 ## Style guide
 
@@ -53,9 +56,9 @@ together.
 
 ## Size limits
 
-Counted in triangles from close by; further away the game swaps in simpler
-versions. `kit.LIMITS` holds the same numbers, and `graves.py` prints each of
-its pieces against them.
+Counted in triangles from close by; farther away the game swaps in simpler
+versions, which it works out by itself. `kit.LIMITS` holds the same numbers, and
+`graves.py` prints each of its pieces against them.
 
 | Model | Most triangles | Largest so far |
 |---|---:|---:|
@@ -63,30 +66,30 @@ its pieces against them.
 | Column | 3,500 | 3,008 |
 | Small prop, such as a skull or an urn | 1,500 | 1,400 |
 | Larger prop, such as a headstone or a brazier | 3,000 | 2,946 |
-| Showpiece, such as the sarcophagus | 8,000 | 6,874 |
+| Showpiece, such as the sarcophagus, the shrine or a box of ammo | 8,000 | 7,976 |
 | Tree | 24,000 | 22,610 |
-| Monster | 25,000 | 114,324 |
+| Monster | 25,000 | 24,970 |
 | Boss | 60,000 | none yet |
-| Gun in your hands | 20,000 | 18,966 |
-| Gun on the ground, or in someone else's hands | 4,000 | 18,966 |
+| Gun in your hands | 20,000 | 19,504 |
+| Gun on the ground, or in someone else's hands | 4,000 | the same guns, in the game's simpler versions |
 | Your arms | 17,000 | 16,770 |
 | Another player | 25,000 | 19,858 |
 | Building far away | 1,000 | 692 |
 
-* The mummy is a detailed original. The game will get a copy of it at 25,000,
-  with the fine detail kept in its texture, and later monsters are made the
-  same way. In the test rooms it still stands at 73,000, which the game thins
-  out with distance. Guns on the ground get simpler copies too.
+* The mummy of the pictures is a detailed original of 114,324. The zombie and the
+  ghost are made for the game from the start: sculpted finely, then cut down to
+  what the game draws, with the fine detail measured off the sculpture into their
+  textures. The other monsters will be made the same way.
 * **On screen at once:** about 500,000 triangles indoors and 1,200,000
-  outdoors. The graveyard picture has 1.63 million, so in the game its grass
-  thins out with distance.
+  outdoors, of the 1.5 million each of the two rooms has. Grass is not among
+  them: the rooms only say how thick it grows, and the game sows it.
 * **Texture detail:** 512 pixels for each metre of wall or prop and 256 for
   each metre of ground. Monsters, guns and showpieces each get pictures 2,048
   pixels wide.
 
 These are estimates for 60 frames a second on a graphics card like the GTX
-1060. The speed test beside the arcade's test rooms (Settings, Display)
-measures them; they stand until it has run on such a card.
+1060. The looter-shooter's speed test in the arcade measures them; they stand
+until it has run on such a card.
 
 ## Running it
 
@@ -113,14 +116,18 @@ skips; the finished pictures are copied to `pictures/` by hand.
 For the game (its `assets/shooter/`):
 
 ```
-../blender/bin/python to_game.py tomb work/game           # tomb.shapes, tomb.json and the pictures on its cards, for rooms/
-../blender/bin/python to_game.py graveyard work/game
-../blender/bin/python to_game.py mummy work/things        # and shotgun, ghost, for things/
+../blender/bin/python to_game.py tomb work/rooms          # tomb.shapes, tomb.json and the pictures on its cards, for rooms/; tomb.ground
+../blender/bin/python to_game.py graveyard work/rooms
+../blender/bin/python to_game.py pistol work/things       # and shotgun, box, shrine, signs, ledger, leaf, wing: for things/
 ../blender/bin/python to_game.py surfaces work/surfaces   # each texture as colour, bumps and roughness
+../blender/bin/python risen.py work/risen                 # the zombie: risen.glb, for monsters/; ten minutes (draft: half that)
+../blender/bin/python wraith.py work/wraith               # the ghost: wraith.glb
 ```
 
-and then `./gradlew roomLight` in the game's repository, which works out how
-light spreads through each room and keeps it beside the room.
+The two `.ground` files (what one walks on, runs into and shoots at) go to the
+game's `src/main/resources/shooter/`, the rest to `assets/shooter/`. Then
+`./gradlew roomLight` in the game's repository works out how light spreads
+through each room and keeps it beside the room.
 
 ## The files
 
@@ -129,12 +136,26 @@ light spreads through each room and keeps it beside the room.
 | `kit.py` | what everything is put together from: blocks, turned and carved shapes, arches, materials, lamps, the night sky, fog, and the finish the game gives a frame |
 | `surfaces.py` | eighteen textures that repeat without a seam: stone, floor, mud, iron, wood, bone, linen and so on, made from arithmetic, so there is no licence to keep track of |
 | `graves.py` | the pieces of tombs and graveyards: columns, vaults, burial niches, sarcophagus, coffins, skulls, headstones, crosses, railings, trees |
-| `guns.py` | the shotgun, and a gun hovering where it was dropped |
+| `guns.py` | the pistol and the shotgun, in the parts that move, and a gun hovering where it was dropped |
 | `bodies.py` | the arcade's v2 characters posed by numbers, and hands that close round whatever they hold |
 | `monsters.py` | the mummy, the zombies and the ghost |
 | `screen.py` | the screen layout: health, shield, ammo, guns, items, the party, what a found gun is like |
 | `tomb.py`, `graveyard.py`, `monster.py`, `gun_in_hand.py` | the four pictures |
-| `to_game.py` | the rooms, the things that stand in them and the textures as the game reads them: shapes packed small, and beside them the lamps, flames, fog and sky, what each surface is made of, where one can walk |
+| `tomb_hall.py`, `churchyard.py` | the tomb and the graveyard one plays in, out of the same pieces |
+| `hull.py` | the plain shapes of a room that the rules know of: what one stands on, runs into and shoots at |
+| `relics.py` | what stands about for the players: a box of ammo, the shrine, the signs over the doors |
+| `flesh.py` | what monsters are sculpted with: shapes as distances on a grid, cut into triangles, thinned, their finest detail painted into textures |
+| `drape.py` | clothes and shrouds: cut to shape, torn, and let fall on a body as cloth |
+| `risen.py`, `wraith.py` | the zombie and the ghost of the game |
+| `moves.py`, `motion/` | how they move: recordings of people, put onto the monsters' bones and bent into what a dead man makes of them |
+| `glb.py` | writes a character, its bones, pictures and movements as the game reads them |
+| `to_game.py` | the rooms, the things that stand in them, the guns and the textures as the game reads them: shapes packed small, and beside them the lamps, flames, fog and sky, what each surface is made of, how thick the grass grows |
+
+The recordings in `motion/` are a few seconds each of the Carnegie Mellon
+University Motion Capture Database (mocap.cs.cmu.edu), which is free to use; it
+was created with funding from NSF EIA-0196217. They were read from DeepMind's fit
+of them to one body (dm_control, Apache 2.0); `motion/pick.py` says which ones and
+how.
 
 The rules and the numbers behind them (guns, monsters, loot, rooms) are tuned in
 a simulation in the game's repository:

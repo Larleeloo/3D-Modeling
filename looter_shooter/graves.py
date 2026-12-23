@@ -900,9 +900,9 @@ def leaf(p, wide=2.4, spring=2.1, thick=0.22, mat=0, seed=0.45):
         for s in (-1, 1):
             V, F, _ = kit.tube([(0, -0.02, z - 0.10), (s * w * 0.45, -0.03, z), (s * w * 0.85, -0.02, z + 0.14), (s * w, -0.01, z + 0.30)], [0.055, 0.045, 0.035, 0.018], 7)
             p.add(V, F, mat, seed=seed)
-            p.turned([(0.0, -0.02), (0.075, -0.01), (0.085, 0.012), (0.05, 0.035), (0.0, 0.04)], (s * w, 0.0, z + 0.33), 10, mat, turn=(math.pi / 2, 0, 0), seed=seed)
-    skull(p, (0, -0.03, 0.62), (0, 0, 0), 1.9, mat, 1400, True)
-    p.seed[-1400:] = [seed] * len(p.seed[-1400:])
+            p.turned([(0.0, -0.02), (0.075, -0.01), (0.085, 0.012), (0.05, 0.035), (0.0, 0.04)], (s * w, 0.0, z + 0.33), 8, mat, turn=(math.pi / 2, 0, 0), seed=seed)
+    skull(p, (0, -0.03, 0.62), (0, 0, 0), 1.9, mat, 1000, True)
+    p.seed[-1000:] = [seed] * len(p.seed[-1000:])
     for s in (-1, 1):
         a = np.linspace(0, 2 * np.pi, 19)
         p.tube([(s * 0.62 + math.cos(t) * 0.115, -0.055, 0.98 + math.sin(t) * 0.115) for t in a], 0.017, 7, mat, seed=seed, ends=False)

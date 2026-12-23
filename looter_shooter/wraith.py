@@ -150,8 +150,8 @@ class Bones(Work):
         self.put("Spine2", (lambda g: lambda P: g(P * thin))(flesh.line(np.array(plate) * thin, np.array([0.022, 0.0165, 0.0175, 0.0150, 0.006]))), plate, 0.003, 0.03)
         for s, side in ((-1, "Right"), (1, "Left")):
             up = lambda *q: np.array(q) * [s, 1, 1] + [0, 0, UP]
-            q = np.array([up(0.018, -0.072, 1.432), up(0.055, -0.076, 1.436), up(0.105, -0.048, 1.438), up(0.150, -0.008, 1.436), up(0.188, 0.012, 1.436)])
-            self.put(side + "Shoulder", flesh.line(q, np.array([0.0092, 0.0062, 0.0056, 0.0062, 0.0085])), q, 0.0, 0.02)
+            q = np.array([up(0.017, -0.073, 1.426), up(0.040, -0.081, 1.438), up(0.074, -0.074, 1.450), up(0.110, -0.047, 1.460), up(0.148, -0.012, 1.464), up(0.186, 0.011, 1.451)])
+            self.put(side + "Shoulder", flesh.line(q, np.array([0.0108, 0.0076, 0.0060, 0.0056, 0.0066, 0.0092])), q, 0.0, 0.02)
             inner, tip, outer = up(0.062, 0.092, 1.415), up(0.074, 0.103, 1.268), up(0.168, 0.042, 1.408)
             self.put(side + "Shoulder", flat(inner, tip, outer, 0.0030), (inner, tip, outer), 0.0, 0.02)
             for a, b, r in ((inner, tip, 0.0046), (tip, outer, 0.0052), (up(0.064, 0.099, 1.392), up(0.190, 0.030, 1.444), 0.0058)):

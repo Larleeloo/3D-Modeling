@@ -82,7 +82,7 @@ def box(seed=3):
             lean = rng.normal(0, 0.035, 2)
             turn = (lean[0], lean[1], rng.uniform(0, 1))
             z = HIGH - 0.070 + rng.uniform(-0.006, 0.006)
-            load.turned([(r * 1.14, 0), (r * 1.14, 0.007), (r, 0.010), (r, 0.030), (r * 1.10, 0.034), (r * 0.9, 0.039)], (x, y, z), 9, BRASS, turn)
+            load.turned([(r * 1.14, 0.004), (r, 0.010), (r, 0.030), (r * 1.10, 0.034), (r * 0.9, 0.039)], (x, y, z), 9, BRASS, turn)
             load.turned([(r * 0.94, 0.038), (r * 0.94, 0.094)], (x, y, z), 10, GLASS, turn)
             load.turned([(0.0, 0.037), (r * 0.62, 0.040), (r * 0.70, 0.070), (r * 0.60, 0.096)], (x, y, z), 7, LIGHT, turn)
             # (from above one looks into it, through the ring at its top)
@@ -206,7 +206,7 @@ def shrine(seed=5):
     for i in range(7):                                                                      # splinters of it, all round
         a, z = 2 * math.pi * i / 7 + 0.3 * crystal.rng.normal(), crystal.rng.uniform(-0.20, 0.22)
         gem(crystal, crystal.rng.uniform(0.045, 0.080), (0.235 * math.cos(a), 0.235 * math.sin(a), z), tuple(crystal.rng.normal(0, 0.35, 3)), 10 + i, CORE)
-    t = np.linspace(0, 2 * math.pi, 37)
+    t = np.linspace(0, 2 * math.pi, 31)
     for r, turn, wide in ((0.355, (0.42, 0.0, 0.0), 0.017), (0.415, (-0.30, 0.55, 0.0), 0.014)):
         R = kit.rot(*turn)
         P = np.stack([r * np.cos(t), r * np.sin(t), 0 * t], 1) @ R.T
@@ -215,7 +215,7 @@ def shrine(seed=5):
         for k in range(8):                                                                  # studs, and a bead of light between each two
             a = 2 * math.pi * k / 8
             q = R @ np.array([math.cos(a) * r, math.sin(a) * r, 0])
-            rings.turned([(0.0, -0.013), (0.009, -0.009), (0.013, 0.0), (0.009, 0.009), (0.0, 0.013)], tuple(q), 7, RING if k % 2 else CORE)
+            rings.turned([(0.0, -0.013), (0.0105, -0.005), (0.0105, 0.005), (0.0, 0.013)], tuple(q), 6, RING if k % 2 else CORE)
     return {"": stand, "crystal": crystal, "rings": rings}
 
 

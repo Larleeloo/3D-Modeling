@@ -884,7 +884,8 @@ def night(moon, size=1.0, seed=3, w=4096, seen=None):
     up = np.clip(D[..., 2], 0, 1)
     sky_ = np.array([0.020, 0.045, 0.085]) * (1 - up[..., None]) ** 2.2 * 1.5 + np.array([0.004, 0.009, 0.022])
     rng = np.random.default_rng(seed)
-    P = (D / np.maximum(D[..., 2:], 0.10)).reshape(-1, 3)                                  # a flat layer of cloud overhead
+    low = D[..., 2:]
+    P = (D / np.where(low > 0.2, low, 0.10 + 2.5 * low ** 2)).reshape(-1, 3)                # a layer of cloud overhead, flat but for its far end, which comes down
     f, amp, total = np.zeros(len(P), np.float32), 1.0, 0.0
     from scipy.ndimage import map_coordinates
     G = rng.random((256, 256)).astype(np.float32)

@@ -2,8 +2,10 @@
 
   to_game.py surfaces <folder> [key ...]     the textures, each as three pictures the game packs for the graphics card
   to_game.py tomb <folder>                   the crypt one plays in, tomb_hall.py: tomb.shapes, tomb.json and tomb.ground
-  to_game.py graveyard <folder>              the yard of graveyard.py, with the clouds' noise for its sky
+  to_game.py graveyard <folder>              the churchyard one plays in, churchyard.py: the same three, with the clouds' noise for its sky
   to_game.py pistol|shotgun <folder>         a gun of guns.py in the hand: what of it moves is a thing of its own, and so is what it shoots
+  to_game.py box|shrine|signs <folder>       what relics.py makes, in the pieces that move
+  to_game.py ledger|leaf|wing <folder>       what moves in the rooms: the slab over a grave in the tomb's floor, the one in its doorways, a wing of the graveyard's gates
   to_game.py ghost <folder>                  the ghost of monsters.py, its hem at 0, 0, 0
   to_game.py mummy <folder>                  the mummy of monsters.py in mid step, standing at 0, 0, 0
 
@@ -255,6 +257,9 @@ def cards(folder):
     return out
 
 
+FIRES = 2.4                                                      # so many times stronger than in the picture every lamp of the tomb shines
+
+
 def tomb(folder):
     """The tomb one plays in (tomb_hall.py), with what the rules know of it in tomb.ground."""
     import tomb as t
@@ -280,8 +285,11 @@ def tomb(folder):
                       ((11.8, 3.6, 1.65), (3.0, 0.0, 1.6)), ((8.4, 0.7, 1.65), (0.0, 0.0, 1.5)), ((4.7, -1.2, 1.65), (-0.4, 0.3, 1.7)), ((4.4, -4.2, 1.65), (-0.4, 0.4, 1.8))]),
         "inside": True,
         "exposure": 1.65, "saturation": 1.0,
+        # (these halls are wider than the tomb of the picture: with its fires, its haze and all that comes back from the walls they
+        # are brown from end to end; so the fires are stronger, and it stays dark between them)
+        "bounce": 0.45, "faint": round(0.012 * FIRES, 4),
         "sky": {"colour": [0.05 * 0.35, 0.075 * 0.35, 0.12 * 0.35]},
-        "fog": {"thick": 0.0036, "low": 0.020, "top": 0.55, "colour": [0.012, 0.022, 0.034], "lit": 0.018, "drift": 0.55, "beam": 14.0},
+        "fog": {"thick": 0.0022, "low": 0.020, "top": 0.55, "colour": [0.012, 0.022, 0.034], "lit": 0.0055, "drift": 0.55, "beam": 14.0},
         "beam": {"from": y_up(hole), "to": y_up(foot), "colour": t.MOON, "watts": 34000.0, "cone": 28.0, "soft": 0.35,
                  # (its shaft in the fog, 1.7 m to each side where it ends, a little below the floor: how wide a metre from the lamp)
                  "shaft": round(1.7 / (float(np.linalg.norm(foot - hole)) + 0.9), 4)},
@@ -292,6 +300,8 @@ def tomb(folder):
         "things": [{"thing": "ledger", "at": y_up(np.array(a)), "turn": turned((0, 0, r))} for a, r, _ in slabs]
                   + [{"thing": "leaf", "at": y_up(hull_spin((0, hall.AISLE + n * hall.BAY + 0.40, 0), turn)), "turn": turned((0, 0, math.radians(turn)))} for _, turn, n in hall.ARMS],
     }
+    for l in room["lamps"]:
+        l["watts"] = round(l["watts"] * FIRES, 2)
     write_room(folder, "tomb", room)
     hull.write(os.path.join(folder, "tomb.ground"))
     kit.log("tomb.ground:", hull.triangles(), "triangles,", len(hull.places["graves"]), "graves,", len(room["lamps"]), "lamps,", len(room["flames"]), "flames")
