@@ -823,8 +823,8 @@ def bone_wall(p, length, at=(0, 0, 0), turn=0.0, top=2.2, mat=0, stone=None, gap
     a = 2 * np.pi * np.arange(k) / k
     end = np.stack([np.cos(a) * (1 + 0.35 * np.cos(2 * a)), np.sin(a) * (1 - 0.10 * np.cos(2 * a))], 1) * 0.030      # two knuckles side by side
     ring = lambda s, y: np.column_stack([end[:, 0] * s, np.full(k, y), end[:, 1] * s])
-    knob = np.concatenate([ring(0.72, 0.10), ring(1.0, 0.028), ring(0.80, 0.004), [[0, 0.010, 0]]])
-    faces = [(i * k + j, i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j) for i in range(2) for j in range(k)] + [(2 * k + j, 2 * k + (j + 1) % k, 3 * k) for j in range(k)]
+    knob = np.concatenate([ring(1.0, 0.032), ring(0.78, 0.004), [[0, 0.010, 0]]])                      # (its shaft nobody sees)
+    faces = [(j, (j + 1) % k, k + (j + 1) % k, k + j) for j in range(k)] + [(k + j, k + (j + 1) % k, 2 * k) for j in range(k)]
     free = lambda x: not any(g0 < x < g1 for g0, g1 in gaps)
     z, course = 0.02, 0
     while z < top - 0.16:
@@ -841,7 +841,7 @@ def bone_wall(p, length, at=(0, 0, 0), turn=0.0, top=2.2, mat=0, stone=None, gap
         for i in range(n):                                                                       # skulls on them
             x = (i + 0.5) * length / n
             if free(x) and rng.random() > 0.04:
-                skull(p, np.array([x + rng.normal(0, 0.008), 0.085 + rng.normal(0, 0.010), z + 0.082]) @ R.T + at, (rng.normal(0, 0.10), rng.normal(0, 0.09), turn + rng.normal(0, 0.16)), rng.uniform(0.92, 1.04), mat, 420, False, fine=0.6)
+                skull(p, np.array([x + rng.normal(0, 0.008), 0.085 + rng.normal(0, 0.010), z + 0.082]) @ R.T + at, (rng.normal(0, 0.10), rng.normal(0, 0.09), turn + rng.normal(0, 0.16)), rng.uniform(0.92, 1.04), mat, 300, False, fine=0.6)
         z += 0.165
         course += 1
     return z

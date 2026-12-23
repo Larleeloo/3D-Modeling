@@ -202,6 +202,7 @@ def tidy(v):
 
 def write_room(folder, name, room, fine=()):
     """Every shape in the scene but its cards, and ``room`` (the rest of what the game needs to know) beside it."""
+    kit.bpy.context.view_layer.update()                         # (until then Blender has every new one at 0, 0, 0)
     meshes = []
     for ob in kit.bpy.data.objects:
         if ob.type != "MESH" or not ob.data.materials or ob.data.materials[0].name.startswith("card "):
@@ -241,7 +242,7 @@ def lamp(at, colour, watts, kind, **more):
 def cards(folder):
     """The flat pictures in the scene that are not flames (the game draws those itself), each where it hangs; its file goes into the folder."""
     import shutil
-    kit.bpy.context.view_layer.update()                         # (until then Blender has every new one at 0, 0, 0)
+    kit.bpy.context.view_layer.update()                         # (as in write_room)
     out = []
     for o in kit.bpy.data.objects:
         if o.type != "MESH" or not o.data.materials or not o.data.materials[0].name.startswith("card ") or o.name.startswith(("flame", "fire")):
@@ -263,6 +264,8 @@ def tomb(folder):
     m = {**t.materials(), "water": water(), "glass": kit.glass("lamp glass")}
     light, slabs, hull = hall.build(m)
     SURFACES["water"]["ripples"] = True
+    for k, more in (("stone", 1.0), ("floor", 1.0), ("rubble", 1.0), ("vault", 0.6), ("carved stone", 0.6)):          # (grayer stone, for the same reason as the paler fires)
+        SURFACES[k]["tint"] = [t * (1 + more * by) for t, by in zip(SURFACES[k].get("tint", (1, 1, 1)), (-0.10, -0.02, 0.10))]
     hx, hy, _ = hall.HOLE
     foot, top = np.array([-0.25, 0.65, 0.9]), np.array([hx, hy, hall.TOP + hall.HIGH])
     hole = foot + (top - foot) * (17.5 - foot[2]) / (top[2] - foot[2])
@@ -276,13 +279,15 @@ def tomb(folder):
                       ((-12.2, 1.0, 1.65), (-12.2, 12.0, 1.2)), ((-12.2, 9.0, 1.65), (-6.0, 13.5, 1.2)), ((-2.0, 12.4, 1.65), (3.0, 2.0, 1.9)), ((4.3, 12.2, 1.65), (14.0, 14.0, 1.2)),
                       ((12.2, 4.0, 1.65), (3.0, 0.0, 1.6)), ((4.6, -3.8, 1.65), (-0.4, 0.4, 1.8))]),
         "inside": True,
-        "exposure": 1.55, "saturation": 1.04,
+        "exposure": 1.65, "saturation": 1.0,
         "sky": {"colour": [0.05 * 0.35, 0.075 * 0.35, 0.12 * 0.35]},
-        "fog": {"thick": 0.006, "low": 0.045, "top": 0.6, "colour": [0.012, 0.022, 0.034], "lit": 0.018, "drift": 0.55, "beam": 14.0},
-        "beam": {"from": y_up(hole), "to": y_up(foot), "colour": t.MOON, "watts": 46000.0, "cone": 28.0, "soft": 0.35,
+        "fog": {"thick": 0.0036, "low": 0.020, "top": 0.55, "colour": [0.012, 0.022, 0.034], "lit": 0.018, "drift": 0.55, "beam": 14.0},
+        "beam": {"from": y_up(hole), "to": y_up(foot), "colour": t.MOON, "watts": 34000.0, "cone": 28.0, "soft": 0.35,
                  # (its shaft in the fog, 1.7 m to each side where it ends, a little below the floor: how wide a metre from the lamp)
                  "shaft": round(1.7 / (float(np.linalg.norm(foot - hole)) + 0.9), 4)},
-        "lamps": [lamp(a, c, w, "fire" if c == t.FIRE else "candle") for a, c, w in light.lamps],
+        "lamps": [lamp(a, c, w, "fire" if c == hall.FIRE else "candle") for a, c, w in light.lamps]
+                 + [lamp(a, t.MOON, w, "glow", size=s, to=y_up(to)) for a, to, w, s in light.cold]
+                 + [lamp((0.2, -0.1, 2.5), t.MOON, 36.0, "glow", size=0.6)],                        # what the lit stones under the hole send out all round
         "flames": [{"at": y_up(np.array(a)), "height": h, "kind": k} for a, h, k in light.flames],
         "things": [{"thing": "ledger", "at": y_up(np.array(a)), "turn": turned((0, 0, r))} for a, r, _ in slabs]
                   + [{"thing": "leaf", "at": y_up(hull_spin((0, hall.AISLE + n * hall.BAY + 0.40, 0), turn)), "turn": turned((0, 0, math.radians(turn)))} for _, turn, n in hall.ARMS],

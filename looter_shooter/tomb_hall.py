@@ -15,15 +15,18 @@ import graves as g
 import kit
 from hull import Hull, spin
 from kit import Piece
-from tomb import CANDLE, FIRE, MOON
+from tomb import MOON
 
+FIRE, CANDLE = (1.0, 0.51, 0.21), (1.0, 0.59, 0.29)             # paler than the picture's: here they light all there is to see, which was one brown
 NAVE, AISLE, BAY, TOP = 3.0, 5.9, 4.2, 2.8                      # half the middle aisle, half an arm, a bay, the capitals
 HIGH, LOW, ARCADE = 3.15, 1.55, 1.95                            # how much higher the vaults go, and the arches between the aisles
+CHAMBERS = {0: "bone house", -90: "chapel", 180: "coffin maker's", 90: "flooded crypt"}          # by the arm on their left, as one stands in the middle
 ARMS = (("north", 0, 3), ("east", -90, 3), ("south", 180, 4), ("west", 90, 3))      # which way it is turned, how many bays
 HOLE = (0.45, -0.35, 1.75)
 THICK, CELL, TOP2, HIGH2 = 1.5, 10.0 / 3, 2.25, 1.55            # the chambers: the walls before them, how wide their nine bays are, and how high
 IN, OUT, DOOR = AISLE + THICK, AISLE + THICK + 3 * CELL, AISLE + 1.5 * BAY      # ... from where to where they are, and how far out along an arm their doors are
 POOL = 0.42                                                     # how deep the water of the flooded crypt is
+FALLEN = {"coffin maker's": (12.55, 12.15, 0.72), "flooded crypt": (15.55, 12.30, 0.85)}         # the two chambers whose vaults have a hole as well
 
 
 class Place:
@@ -52,19 +55,23 @@ class Lights:
     """The lamps and flames of all of it, each turned to where it is."""
 
     def __init__(self):
-        self.lamps, self.flames = [], []
+        self.lamps, self.flames, self.cold = [], [], []
 
     def candles(self, at, some, watts, up=0.16):
         """The flames of one bunch of candles, and one lamp for them."""
         if some:
             self.flames += [(at.spot(c), h, "candle") for c, h in some]
             q = np.mean([c for c, _ in some], 0)
-            self.lamps.append((at.spot(q + [0, 0, up]), CANDLE, float(watts)))
+            self.lamps.append((at.spot(q + [0, 0, up]), CANDLE, watts * 0.89))
+
+    def moon(self, at, place, toward, watts, size):
+        """Moonlight that comes in there: no flame, and only what is ahead of it is lit."""
+        self.cold.append((at.spot(place), at.spot(kit.unit(np.asarray(toward, float))), float(watts), size))
 
     def fire(self, at, some, watts, off):
         for c, h in some:
             self.flames.append((at.spot(c), h, "fire"))
-            self.lamps.append((at.spot(np.asarray(c) + off), FIRE, float(watts)))
+            self.lamps.append((at.spot(np.asarray(c) + off), FIRE, watts * 0.88))
 
 
 def build(m, seed=21):
@@ -76,11 +83,11 @@ def build(m, seed=21):
         at = Place(m, name, turn, seed + 10 + k)
         arm(at, hull, light, slabs, name, bays)
         at.make()
-    for k, (name, room) in enumerate((("bone house", bone_house), ("chapel", chapel), ("coffin maker's", coffin_maker), ("flooded crypt", flooded))):
-        hull.turn = ARMS[k][1]
-        at = Place(m, name, ARMS[k][1], seed + 20 + k)
+    for k, (turn, name) in enumerate(CHAMBERS.items()):
+        hull.turn = turn
+        at = Place(m, name, turn, seed + 20 + k)
         chamber(at, hull, light, name)
-        room(at, hull, light, slabs)
+        {"bone house": bone_house, "chapel": chapel, "coffin maker's": coffin_maker, "flooded crypt": flooded}[name](at, hull, light, slabs)
         at.make()
     hull.turn = 0
     floor(m, hull, slabs)
@@ -221,19 +228,19 @@ def arm(at, hull, light, slabs, name, bays):
     for s in (-1, 1):
         g.brazier(ir, (s * 1.95, end - 1.15, 0), 0, 1, fires)
         hull.post("iron", "METAL", (s * 1.95, end - 1.15, 0), 0.34, 1.05)
-    light.fire(at, fires, 88.0, [0, 0, 0.42])
+    light.fire(at, fires, 62.0, [0, 0, 0.42])
     for i in range(1, bays):
         for s in (-1, 1):
             if (i + (s > 0)) % 2 == 0 or bays - i == 1:
                 f = []
                 g.torch(ir, (s * (AISLE - 0.22), ys[i], 1.86), (-s, 0), 0, 3, f)
-                light.fire(at, f, 26.0, [-s * 0.05, 0, 0.16])
+                light.fire(at, f, 22.0, [-s * 0.05, 0, 0.16])
     # candles at the foot of columns
     for i in range(bays):
         s = 1 if (i + at.seed) % 2 else -1
         f = []
         g.candles(at["wax"], (s * (NAVE - 0.56), ys[i] + rng.uniform(-0.1, 0.1), 0), int(rng.integers(6, 10)), 0.19, 0, f)
-        light.candles(at, f, 13.0)
+        light.candles(at, f, 10.0)
     {"north": mourners, "east": rooted, "south": entrance, "west": tombs}[name](at, hull, light, bays)
     # those who come up through the floor
     for i in range(bays):
@@ -305,7 +312,7 @@ def mourners(at, hull, light, bays):
     for x, y, t in ((-NAVE - 0.95, AISLE + BAY, 0.95), (NAVE + 0.95, AISLE + BAY, -0.95), (-NAVE - 0.95, AISLE + 2 * BAY, 0.95), (NAVE + 0.95, AISLE + 2 * BAY, -0.95)):
         f = []
         g.mourner(at["carved"], (x, y, 0), -t, 1.0, 0, flames=f, wax=at["wax"])
-        light.candles(at, f, 15.0, 0.14)
+        light.candles(at, f, 6.0, 0.16)
         hull.box("statues", "STONE", (x, y, 0), (0.92, 0.92, 0.40), -t)
         hull.post("statues", "STONE", (x, y, 0.40), 0.36, 1.75)
     hoops(at, light, (AISLE + 1.95 * BAY,))
@@ -348,7 +355,7 @@ def hoops(at, light, ys):
     for y in ys:
         f = []
         g.ring_of_candles(at["iron coal wax wood"], (0.05, y, 3.55), TOP + HIGH - 0.06, 0.72, 10, 0, 2, f)
-        light.candles(at, f, 42.0, 0.10)
+        light.candles(at, f, 30.0, -0.50)                                                       # (under the hoop: its shadow goes up, not down the columns)
 
 
 def lying(at, hull, x, y, turn):
@@ -374,9 +381,16 @@ def chamber(at, hull, light, name):
     """A square hall with four columns, to the north-east: a door from the north arm in its west wall, one from the east arm in its south wall."""
     st, v, w, high = at["stone"], Piece(at.seed + 50), at["stone"], TOP2 + HIGH2 + 0.25
     c = [IN + i * CELL for i in range(4)]
+    hole = FALLEN.get(name)
     for i in range(3):
         for j in range(3):
-            g.bay(v, c[i], c[i + 1], c[j], c[j + 1], TOP2, HIGH2, 0, 1, 6)
+            here = hole is not None and c[i] < hole[0] < c[i + 1] and c[j] < hole[1] < c[j + 1]
+            g.bay(v, c[i], c[i + 1], c[j], c[j + 1], TOP2, HIGH2, 0, 1, 14 if here else 6, hole if here else None)
+    if hole is not None:                                                                        # the moon through it, and what hangs in it
+        x, y, wide = hole
+        light.moon(at, (x + 0.25, y - 0.1, TOP2 + HIGH2 + 0.55), (-0.22, 0.10, -1), 95.0, 0.5)
+        for a in np.linspace(0, 2 * np.pi, 9)[:-1]:
+            g.root(at["bark"], (x + math.cos(a) * wide, y + math.sin(a) * wide, TOP2 + HIGH2 - 0.16), (-math.cos(a) * 0.4, -math.sin(a) * 0.4, -1), at.rng.uniform(0.4, 1.3), at.rng.uniform(0.012, 0.03), 0, 1.0, 0.55, 2)
     hull.mesh("vault", "STONE", [(IN, IN, TOP2 + 1.30), (IN, OUT, TOP2 + 1.30), (OUT, OUT, TOP2 + 1.30), (OUT, IN, TOP2 + 1.30)], [(0, 1, 2, 3)])
     for a in c[1:3]:
         for b in c[1:3]:
@@ -433,7 +447,11 @@ def bone_house(at, hull, light, slabs):
     hull.box("bones", "STONE", (_C, _C, 0.42), (0.6, 0.45, 1.5), 0.12)
     f = []
     g.ring_of_candles(at["iron coal wax wood"], (IN + 0.5 * CELL, IN + 2.45 * CELL, 2.55), TOP2 + HIGH2 - 0.05, 0.55, 8, 0, 2, f)
-    light.candles(at, f, 30.0, 0.08)
+    light.candles(at, f, 34.0, -0.45)
+    for t, n in ((0.7, 5), (2.9, 4), (4.8, 5)):                                                  # somebody still lights candles to them
+        f = []
+        g.candles(at["wax"], (_C + math.cos(t) * 1.02, _C + math.sin(t) * 1.02, 0), n, 0.13, 0, f, (0.08, 0.26))
+        light.candles(at, f, 9.0)
     for x, y in ((IN + 1.0, IN + 1.0), (OUT - 1.5, IN + 1.3)):
         g.bones(bn, (x, y, 0), 0.8, 14)
         g.skull(bn, (x + 0.3, y + 0.2, 0.088), (0.1, 0.1, 2.0))
@@ -470,14 +488,14 @@ def chapel(at, hull, light, slabs):
         f = []
         x = _C + s * 2.95
         g.mourner(ca, (x, OUT - 0.95, 0), 0.25 * s, 1.0, 0, flames=f, wax=at["wax"])
-        light.candles(at, f, 14.0, 0.14)
+        light.candles(at, f, 6.0, 0.16)
         hull.box("statues", "STONE", (x, OUT - 0.95, 0), (0.92, 0.92, 0.40), 0.25 * s)
         hull.post("statues", "STONE", (x, OUT - 0.95, 0.40), 0.36, 1.75)
     for k, (x, yy, t) in enumerate(((-1.35, IN + 2.2, 0.03), (1.35, IN + 2.35, -0.05), (-1.4, IN + 4.7, -0.02), (1.38, IN + 4.6, 0.10))):          # what is left of its benches
         bench(at, hull, _C + x, yy, t)
     f = []
     g.ring_of_candles(at["iron coal wax wood"], (_C, _C, 2.70), TOP2 + HIGH2 - 0.05, 0.62, 10, 0, 2, f)
-    light.candles(at, f, 34.0, 0.08)
+    light.candles(at, f, 26.0, -0.45)
     slab(at, hull, slabs, IN + 0.55 * CELL, OUT - 1.6, 0.0)
     slab(at, hull, slabs, OUT - 0.5 * CELL, IN + 0.55 * CELL, 0.08)
 
@@ -521,7 +539,7 @@ def coffin_maker(at, hull, light, slabs):
     hull.box("planks", "WOOD", (IN + 1.2, IN + 0.2, 0), (1.15, 0.34, 2.4))
     from graveyard import lamp_house
     ir = at["iron glass wax"]
-    for c, watts in (((x + 0.62, yy - 0.10, 0.82), 30.0), ((IN + 1.52, OUT - 1.0, 1.42), 26.0), ((OUT - 0.85, IN + 3.3, 0.045), 24.0)):
+    for c, watts in (((x + 0.62, yy - 0.10, 0.82), 58.0), ((IN + 1.52, OUT - 1.0, 1.42), 50.0), ((OUT - 0.85, IN + 3.3, 0.045), 44.0)):
         f = []
         if c[2] == 0.82:
             wd.block((0.34, 0.30, 0.80), (c[0] + 0.05, c[1], 0.40), 0.012, None, 0)
@@ -529,7 +547,7 @@ def coffin_maker(at, hull, light, slabs):
         q = lamp_house(ir, (c[0], c[1], c[2] + 0.02), f)
         ir.tube([np.array(c) + [math.cos(t) * 0.085, 0, 0.19 + math.sin(t) * 0.11] for t in np.linspace(0, math.pi, 9)], 0.004, 5, 0)
         light.flames += [(at.spot(p), h, "candle") for p, h in f]
-        light.lamps.append((at.spot(q), FIRE, watts))
+        light.lamps.append((at.spot(q), FIRE, watts * 0.88))
     for x, yy in ((IN + 0.7, _C + 0.9), (OUT - 1.4, OUT - 4.4)):
         g.urn(at["clay"], (x, yy, 0), 1.1)
         hull.post("urns", "STONE", (x, yy, 0), 0.18, 0.5, 6)
@@ -546,8 +564,9 @@ def flooded(at, hull, light, slabs):
         n = int(long / 0.9)
         for k in range(n):
             t0, t1 = k / n, (k + 1) / n
-            c = ((x0 + (x1 - x0) * (t0 + t1) / 2, (y0 + y1) / 2) if s < 2 else ((x0 + x1) / 2, y0 + (y1 - y0) * (t0 + t1) / 2))
-            size = (long / n - 0.012, 0.5, 0.30) if s < 2 else (0.5, long / n - 0.012, 0.30)
+            out = 0.12 * (1 if s in (0, 3) else -1)                                                # (they go on under the floor's edge)
+            c = ((x0 + (x1 - x0) * (t0 + t1) / 2, (y0 + y1) / 2 + out) if s < 2 else ((x0 + x1) / 2 + out, y0 + (y1 - y0) * (t0 + t1) / 2))
+            size = (long / n - 0.012, 0.74, 0.30) if s < 2 else (0.74, long / n - 0.012, 0.30)
             st.block(size, (*c, -0.17 + rng.normal(0, 0.006)), 0.025, (rng.normal(0, 0.008), rng.normal(0, 0.008), 0), 0, 0.5)
     w = Piece(at.seed + 60)
     w.add([(a - 0.52, a - 0.52, -POOL + 0.20), (b + 0.52, a - 0.52, -POOL + 0.20), (b + 0.52, b + 0.52, -POOL + 0.20), (a - 0.52, b + 0.52, -POOL + 0.20)], [(0, 1, 2, 3)], 0, seed=0)
@@ -566,7 +585,7 @@ def flooded(at, hull, light, slabs):
         f = []
         g.candles(at["wax"], (x, y, 0), 8, 0.18, 0, f)
         light.candles(at, f, 14.0)
-    for x, y, wide, n, big, high in ((_C + 2.9, _C - 0.3, 0.9, 22, 0.42, 0.30), (_C - 0.2, _C + 2.8, 0.7, 14, 0.34, 0.24)):
+    for x, y, wide, n, big, high in ((FALLEN["flooded crypt"][0] - 0.2, FALLEN["flooded crypt"][1], 1.1, 30, 0.46, 0.52), (_C - 0.2, _C + 2.8, 0.7, 14, 0.34, 0.24)):
         g.rubble(at["rubble"], (x, y, -POOL), wide, n, (0.06, big), heap=high)
         hull.heap("rubble", "STONE", (x, y), wide * 0.7, high + 0.08, seed=n, z=-POOL)
     g.coffin(at["wood iron"], (_C - 0.35, _C - 0.25, -POOL + 0.02), (0.05, 0.16, 0.7), 1.0, broken=True)
@@ -658,7 +677,10 @@ def behind():
             upright(turn, x0, a, x1, a, top, z)
         upright(turn, b, a, b, b, top)
         upright(turn, a, b, b, b, top)
-        sheet(turn, (a, a, top), (b, a, top), (b, b, top), (a, b, top))
+        hx, hy, r = FALLEN.get(CHAMBERS[turn], (0, 0, 0))
+        r *= 2.2
+        for x0, x1, y0, y1 in ((a, b, a, hy - r), (a, b, hy + r, b), (a, hx - r, hy - r, hy + r), (hx + r, b, hy - r, hy + r)) if r else ((a, b, a, b),):
+            sheet(turn, (x0, y0, top), (x1, y0, top), (x1, y1, top), (x0, y1, top))
     k = 3.7                                                                                     # over the crossing: all but a wide square round the hole
     for x0, x1, y0, y1 in ((-AISLE, AISLE, -AISLE, HOLE[1] - k), (-AISLE, AISLE, HOLE[1] + k, AISLE), (-AISLE, HOLE[0] - k, HOLE[1] - k, HOLE[1] + k), (HOLE[0] + k, AISLE, HOLE[1] - k, HOLE[1] + k)):
         sheet(0, (x0, y0, up), (x1, y0, up), (x1, y1, up), (x0, y1, up))
