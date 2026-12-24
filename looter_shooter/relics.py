@@ -231,8 +231,8 @@ def ring_of(p, r0, r1, x, z, thick=0.018, n=30):
 
 
 def signs():
-    """What there is more of behind a door: a gun, three cartridges, three coins; about 0.45 m wide, round the origin."""
-    gun, ammo, coins = Piece(1), Piece(2), Piece(3)
+    """What there is more of behind a door: a gun, three cartridges, three coins, a flask between a cross and a shield; about 0.45 m wide, round the origin."""
+    gun, ammo, coins, items = Piece(1), Piece(2), Piece(3), Piece(4)
     s = lambda p, P, dx=0.0, dz=0.0: p.slab([(x + dx, z + dz) for x, z in P], 0.018, 0.003)
     s(gun, [(-0.240, 0.052), (-0.232, 0.040), (0.128, 0.040), (0.150, 0.062), (0.176, 0.070), (0.178, 0.092), (0.150, 0.098), (0.122, 0.090), (-0.210, 0.090), (-0.214, 0.104), (-0.230, 0.104), (-0.240, 0.086)])                  # barrel and hammer
     s(gun, [(-0.118, 0.032), (-0.108, 0.010), (0.004, 0.010), (0.028, -0.004), (0.052, -0.120), (0.066, -0.132), (0.140, -0.128), (0.148, -0.112), (0.124, -0.010), (0.128, 0.032)])                                             # frame and grip
@@ -249,7 +249,15 @@ def signs():
         cx, cz = i * 0.150, 0.058 if i == 0 else -0.044
         ring_of(coins, 0.068, 0.085, cx, cz)
         coins.turned([(0.0, -0.009), (0.044, -0.009), (0.044, 0.009), (0.0, 0.009)], (cx, 0, cz), 6, 0, (math.pi / 2, 0, 0))
-    return {"guns": gun, "ammo": ammo, "coins": coins}
+    ring_of(items, 0.070, 0.087, 0, -0.040)
+    s(items, [(-0.019, 0.044), (0.019, 0.044), (0.019, 0.092), (-0.019, 0.092)])
+    s(items, [(-0.034, 0.100), (0.034, 0.100), (0.030, 0.124), (-0.030, 0.124)])
+    a = np.linspace(math.pi * 1.04, math.pi * 1.96, 13)                                       # (half full)
+    s(items, [(0.058 * math.cos(b), -0.040 + 0.058 * math.sin(b)) for b in a])
+    t, u = 0.015, 0.050
+    s(items, [(t, t), (t, u), (-t, u), (-t, t), (-u, t), (-u, -t), (-t, -t), (-t, -u), (t, -u), (t, -t), (u, -t), (u, t)], -0.172, -0.012)
+    s(items, [(-0.046, 0.046), (0.0, 0.058), (0.046, 0.046), (0.044, -0.004), (0.026, -0.040), (0.0, -0.062), (-0.026, -0.040), (-0.044, -0.004)], 0.172, -0.012)
+    return {"guns": gun, "ammo": ammo, "coins": coins, "items": items}
 
 
 # ------------------------------------------------------------------------------------------------------------- a picture
@@ -261,7 +269,7 @@ def sheet(out, what="box"):
     kit.log(what, {k: p.triangles() for k, p in made.items()}, "triangles")
     for i, (k, p) in enumerate(made.items()):
         at, turn = {"lid": (LID, (-1.85, 0, 0)), "crystal": ((0, 0, MIDDLE), None), "rings": ((0, 0, MIDDLE), None)}.get(k, ((0, 0, 0), None))
-        p.make(what + k, mats, (at[0] + (i - 1) * 0.6 * (what == "signs"), at[1], at[2]), turn)
+        p.make(what + k, mats, (at[0] + (i - 1.5) * 0.6 * (what == "signs"), at[1], at[2]), turn)
     f = Piece(1)
     f.add([(-6, -6, 0), (6, -6, 0), (6, 6, 0), (-6, 6, 0)], [(0, 1, 2, 3)])
     f.make("floor", [kit.plain("floor", (0.12, 0.12, 0.13), 0.7)], (0, 0, -0.5 if what == "signs" else 0))
@@ -269,7 +277,7 @@ def sheet(out, what="box"):
     big = {"box": 0.42, "shrine": 2.1, "signs": 1.0}[what]
     kit.lamp((big * 2, -big * 2, big * 3), (1.0, 0.75, 0.5), 60 * big * big, 0.3 * big)
     kit.lamp((-big * 3, big, big * 2), (0.5, 0.65, 1.0), 40 * big * big, 0.3 * big)
-    kit.camera(*{"box": ((0.55, -0.85, 0.72), (0, 0.02, 0.18), 46), "shrine": ((1.6, -3.4, 1.75), (0, 0, 0.98), 46), "signs": ((0, -1.8, 0.1), (0, 0, 0), 60)}[what])
+    kit.camera(*{"box": ((0.55, -0.85, 0.72), (0, 0.02, 0.18), 46), "shrine": ((1.6, -3.4, 1.75), (0, 0, 0.98), 46), "signs": ((0, -2.2, 0.1), (0, 0, 0), 60)}[what])
     light, _ = kit.render(out, 1000, 800, 40)
     kit.finish(light, out, 1.0)
 
