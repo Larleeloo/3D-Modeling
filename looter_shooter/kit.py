@@ -42,6 +42,7 @@ def asked(name):
 
 
 def fresh():
+    _IMAGES.clear()                                                                           # (they go with the scene they were in)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     return bpy.context.scene
 

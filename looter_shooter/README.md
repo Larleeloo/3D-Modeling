@@ -4,9 +4,10 @@ A looter-shooter for cabinet 3 of [Larson's Arcade](https://github.com/Larleeloo
 in haunted graveyards and tombs. Here are four target pictures, the style guide
 and size limits every model follows, and the scripts that build it all for the
 game. Since version 0.20.0 of the arcade one slice of it is finished: a tomb, a
-graveyard, the zombie, the ghost, the pistol and the shotgun, with the doors, the
-shrine and the boxes of ammo between them. The rest of the rooms, monsters and
-guns are still to come.
+graveyard, the zombie and the ghost, with the doors, the shrine and the boxes of
+ammo between them. Since 0.21.0 so is all the loot: seven types of gun out of 86
+parts, eight powerups, five grenades and the shop. The rest of the rooms and
+monsters are still to come.
 
 | | |
 |---|---|
@@ -64,13 +65,13 @@ versions, which it works out by itself. `kit.LIMITS` holds the same numbers, and
 |---|---:|---:|
 | Wall or vault, 4 m of it | 3,000 | 2,192 |
 | Column | 3,500 | 3,008 |
-| Small prop, such as a skull or an urn | 1,500 | 1,400 |
+| Small prop, such as a skull, an urn or a powerup | 1,500 | 1,480 |
 | Larger prop, such as a headstone or a brazier | 3,000 | 2,946 |
-| Showpiece, such as the sarcophagus, the shrine or a box of ammo | 8,000 | 7,976 |
+| Showpiece, such as the sarcophagus, the shrine or the shop | 8,000 | 7,980 |
 | Tree | 24,000 | 22,610 |
 | Monster | 25,000 | 24,970 |
 | Boss | 60,000 | none yet |
-| Gun in your hands | 20,000 | 19,504 |
+| Gun in your hands, of the heaviest parts | 20,000 | 19,990 |
 | Gun on the ground, or in someone else's hands | 4,000 | the same guns, in the game's simpler versions |
 | Your arms | 17,000 | 16,770 |
 | Another player | 25,000 | 19,858 |
@@ -118,7 +119,8 @@ For the game (its `assets/shooter/`):
 ```
 ../blender/bin/python to_game.py tomb work/rooms          # tomb.shapes, tomb.json and the pictures on its cards, for rooms/; tomb.ground
 ../blender/bin/python to_game.py graveyard work/rooms
-../blender/bin/python to_game.py pistol work/things       # and shotgun, box, shrine, signs, ledger, leaf, wing: for things/
+../blender/bin/python to_game.py guns work/things         # the parts of all seven types, for things/; with a type's name after it, only that one
+../blender/bin/python to_game.py items work/things        # and shop, box, shrine, signs, ledger, leaf, wing
 ../blender/bin/python to_game.py surfaces work/surfaces   # each texture as colour, bumps and roughness
 ../blender/bin/python risen.py work/risen                 # the zombie: risen.glb, for monsters/; ten minutes (draft: half that)
 ../blender/bin/python wraith.py work/wraith               # the ghost: wraith.glb
@@ -136,7 +138,11 @@ through each room and keeps it beside the room.
 | `kit.py` | what everything is put together from: blocks, turned and carved shapes, arches, materials, lamps, the night sky, fog, and the finish the game gives a frame |
 | `surfaces.py` | eighteen textures that repeat without a seam: stone, floor, mud, iron, wood, bone, linen and so on, made from arithmetic, so there is no licence to keep track of |
 | `graves.py` | the pieces of tombs and graveyards: columns, vaults, burial niches, sarcophagus, coffins, skulls, headstones, crosses, railings, trees |
-| `guns.py` | the pistol and the shotgun, in the parts that move, and a gun hovering where it was dropped |
+| `gunsmith.py` | what guns are made with: barrels, rings, windows with light behind them, tubes of light, grips, beasts and skulls |
+| `guns_small.py`, `guns_long.py`, `guns_heavy.py` | the parts of the seven types: two or three frames, barrels, stocks, magazines and sights each, and what moves on them |
+| `guns.py` | puts a gun together from its parts, says where hands hold it, and hangs one where it was dropped; `guns.py out.jpg SMG` lays out a type |
+| `items.py` | the eight powerups and the five grenades |
+| `shop.py` | the cabinet in the gatehouse that sells guns and ammo |
 | `bodies.py` | the arcade's v2 characters posed by numbers, and hands that close round whatever they hold |
 | `monsters.py` | the mummy, the zombies and the ghost |
 | `screen.py` | the screen layout: health, shield, ammo, guns, items, the party, what a found gun is like |

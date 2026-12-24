@@ -3,7 +3,9 @@
   to_game.py surfaces <folder> [key ...]     the textures, each as three pictures the game packs for the graphics card
   to_game.py tomb <folder>                   the crypt one plays in, tomb_hall.py: tomb.shapes, tomb.json and tomb.ground
   to_game.py graveyard <folder>              the churchyard one plays in, churchyard.py: the same three, with the clouds' noise for its sky
-  to_game.py pistol|shotgun <folder>         a gun of guns.py in the hand: what of it moves is a thing of its own, and so is what it shoots
+  to_game.py guns <folder> [type ...]        the guns of guns.py: all the parts of a type in one file, what moves and what it shoots as well
+  to_game.py items <folder>                  the powerups and grenades of items.py, all in one file
+  to_game.py shop <folder>                   the cabinet of shop.py, and the lamp in each of its niches
   to_game.py box|shrine|signs <folder>       what relics.py makes, in the pieces that move
   to_game.py ledger|leaf|wing <folder>       what moves in the rooms: the slab over a grave in the tomb's floor, the one in its doorways, a wing of the graveyard's gates
   to_game.py ghost <folder>                  the ghost of monsters.py, its hem at 0, 0, 0
@@ -439,8 +441,11 @@ def turned(euler):
 
 
 def gun(folder, kind):
-    """A gun as the game holds it: x to its left, y up, z the way it shoots, from the middle of the right palm. Its bolt or pump lies as
-    it does (the game pushes it back); its hammer lies round what it turns about, its magazine round the neck of it."""
+    """All the parts of one type of gun, as the game holds it: x to its left, y up, z the way it shoots, from the middle of the right palm.
+
+    One file for the type, a shape for each part and what it is made of: "frame 0", "barrel 2" ...; what moves is a part of its own:
+    "slides 0" (the bolt or the pump of that frame) lies as it does, "hammer 0" lies round what it turns about, "magazine 1" round where
+    it goes in unless the gun is loaded one by one, and "round 0" - what it is loaded with, or throws out - round its own middle."""
     import guns
     kit.fresh()
     mats = guns.materials((255, 255, 255), "gun")
@@ -448,21 +453,57 @@ def gun(folder, kind):
         SURFACES[what]["dyed"] = True
     held = guns.HELD[kind]
     palm = np.array(held["palm"], float)
-    own = lambda P: y_up(np.stack([(P := np.array(P, float) - palm)[..., 1], -P[..., 0], P[..., 2]], -1))
     turn = (0, 0, -math.pi / 2)
+    own = lambda P, middle=palm: y_up(np.stack([(P := np.array(P, float) - np.asarray(middle, float))[..., 1], -P[..., 0], P[..., 2]], -1))
+    obs, most = [], 0
 
-    def write(name, piece, middle, more=()):
-        obs = [o for o in kit.bpy.data.objects if o.type == "MESH"]
-        for o in obs:
-            kit.bpy.data.objects.remove(o)
-        ob = piece.make(name, mats, tuple(np.array(kit.rot(*turn)) @ -np.asarray(middle, float)), turn)
-        kit.bpy.context.view_layer.update()
-        write_thing(folder, name, [ob], more)
+    def put(name, piece, middle):
+        obs.append(piece.make(name, mats, tuple(np.array(kit.rot(*turn)) @ -np.asarray(middle, float)), turn))
+        return piece.triangles()
+
+    for part, variants in guns.TYPES[kind].items():
+        n = []
+        for i in range(len(variants)):
+            pieces = guns.part(kind, part, i)
+            if i > 0:
+                pieces.pop("hammer", None)                              # (one for all its frames)
+            loose = part == "magazine" and "still" not in held
+            n.append(sum(put(f"{name or part} {i}", p, held["hangs"] if name == "hammer" else held["feeds"] if loose else palm) for name, p in pieces.items()))
+        most += max(n)
+    n = put("round 0", guns.ROUND[kind](), (0, 0, 0))
+    kit.log(kind, "at most", most, "triangles, and", n, "a round")
+    kit.bpy.context.view_layer.update()
     places = {k: own(v) if np.ndim(v) else v for k, v in held.items() if k != "palm"}
-    middles = {"": palm, "bolt": palm, "pump": palm, "hammer": held["hangs"], "glass": held["feeds"]}
-    for part, piece in (guns.pistol if kind == "pistol" else guns.shotgun)(apart=True).items():
-        write(kind + (part and "_" + part), piece, middles[part], {} if part else {"held": places})
-    write(*{"pistol": ("case", guns.case(), (0, 0, 0)), "shotgun": ("shell", guns.shell(), (0, 0, 0))}[kind])
+    if kind == "LMG":                                                   # (four places a cartridge: where it is, and how far it has turned over)
+        places["belt"] = [[*own(v[:3]), v[3]] for v in guns.BELT]
+    if kind == "rocket launcher":
+        places["rack"] = own(guns.RACK)
+    write_thing(folder, kind.replace(" ", "_").lower(), obs, {"held": places})
+
+
+def items(folder):
+    """The powerups and the grenades, one file for all of them, a shape for each and what it is made of: "health", "blast"; each round its own middle."""
+    import items as it
+    kit.fresh()
+    mats = it.made_of()
+    for what in ("item light", "item strip"):                           # (its light is the colour the game gives it; the four elements keep their own)
+        SURFACES[what]["dyed"] = True
+    obs = []
+    for name in it.ALL:
+        piece = it.part(name)
+        kit.log(name, piece.triangles(), "triangles")
+        obs.append(piece.make(name, mats))
+    write_thing(folder, "items", obs)
+
+
+def shop(folder):
+    """The shop's cabinet, and a thing for the lamps of each niche, which the game lights in the colour of the gun that hangs there."""
+    import shop as sh
+    kit.fresh()
+    mats = sh.made_of()
+    SURFACES["shop lamp"].update(dyed=True, casts=False)
+    write_thing(folder, "shop", [sh.cabinet().make("shop", mats)], {"niches": y_up(np.array(sh.niches())), "hoppers": y_up(np.array(sh.hoppers())), "wide": sh.COLUMNS[1] - sh.COLUMNS[0] - 0.10})
+    write_thing(folder, "shop_lamps", [p.make(f"lamp {i}", mats) for i, p in enumerate(sh.lamps())], {"casts": False})
 
 
 def box(folder):
@@ -549,7 +590,12 @@ def main():
     if what == "surfaces":
         return surfaces(folder, rest)
     listen()
-    {"tomb": tomb, "graveyard": graveyard, "ledger": ledger, "leaf": leaf, "wing": wing, "pistol": lambda f: gun(f, "pistol"), "shotgun": lambda f: gun(f, "shotgun"), "box": box, "shrine": shrine, "signs": signs, "mummy": mummy, "ghost": ghost}[what](folder)
+    if what == "guns":
+        import guns
+        for kind in rest or guns.TYPES:
+            gun(folder, kind)
+        return
+    {"tomb": tomb, "graveyard": graveyard, "ledger": ledger, "leaf": leaf, "wing": wing, "items": items, "shop": shop, "box": box, "shrine": shrine, "signs": signs, "mummy": mummy, "ghost": ghost}[what](folder)
 
 
 if __name__ == "__main__":
