@@ -172,8 +172,8 @@ def shaft(p, at, height=2.6, wide=0.15, mat=0):
     return p
 
 
-def bay(p, x0, x1, y0, y1, z, rise, web=0, rib=1, n=9, hole=None, cross=True):
-    """One bay of a ribbed vault between four columns whose tops are at z. hole: (x, y, radius) fallen in."""
+def bay(p, x0, x1, y0, y1, z, rise, web=0, rib=1, n=9, hole=None, cross=True, lap=0.0):
+    """One bay of a ribbed vault between four columns whose tops are at z. hole: (x, y, radius) fallen in; lap: so far it goes on into what is round it."""
     w, d = x1 - x0, y1 - y0
     f = half_arch(2.0, 1.0 * 2 * rise / w if rise > w / 2 else 1.0, 24)           # shape of the arch over -1..1, height 0..1
     f = (f[:, 0] - 1, f[:, 1] / f[-1, 1])
@@ -199,6 +199,13 @@ def bay(p, x0, x1, y0, y1, z, rise, web=0, rib=1, n=9, hole=None, cross=True):
                     continue
                 F.append(tuple(at[k] for k in have))
                 UV.append([(g[k[1]] * (d if side < 2 else w) / 2, along(-abs(g[k[0]])) * (1 if g[k[0]] >= 0 else -1) + (0.37 if side % 2 else 0)) for k in have])
+        j, out = (2 * n, lap) if side % 2 == 0 else (0, -lap)
+        for i in range(2 * n if lap else 0):
+            q = [V[at[i, j]], V[at[i + 1, j]]]
+            q += [(x + (0 if side < 2 else out), y + (out if side < 2 else 0), h) for x, y, h in q[::-1]]
+            F.append(tuple(range(len(V), len(V) + 4)))
+            V += q
+            UV.append([((g[j] * (d if side < 2 else w) / 2 + o), along(-abs(g[k])) * (1 if g[k] >= 0 else -1) + (0.37 if side % 2 else 0)) for k, o in ((i, 0), (i + 1, 0), (i + 1, out), (i, out))])
         F2 = []
         V = np.array(V)
         UV2 = []
@@ -259,12 +266,12 @@ def torch(p, at, face, iron=0, wood=1, flames=None, turn=0.0):
     return p
 
 
-def across(p, a, b, z, rise, mat=1, joints=11, section=ARCH):
-    """A pointed arch from a to b (x, y), standing at height z."""
+def across(p, a, b, z, rise, mat=1, joints=11, section=ARCH, core=False):
+    """A pointed arch from a to b (x, y), standing at height z. core: nobody sees through its joints."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     L = np.linalg.norm(b - a)
     q = pointed(L, rise, 14)
-    return p.rib(section, [np.append(a + (b - a) * s / L, z + h) for s, h in q], mat, joints)
+    return p.rib(section, [np.append(a + (b - a) * s / L, z + h) for s, h in q], mat, joints, core=core)
 
 
 def niches(p, x, y0, y1, face, height=3.9, rows=((0.42, 1.26), (1.68, 2.52)), deep=0.75, mat=0, dark=0, course=0.42, wide=2.05, gap=None):

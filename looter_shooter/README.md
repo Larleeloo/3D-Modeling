@@ -6,8 +6,9 @@ and size limits every model follows, and the scripts that build it all for the
 game. Since version 0.20.0 of the arcade one slice of it is finished: a tomb, a
 graveyard, the zombie and the ghost, with the doors, the shrine and the boxes of
 ammo between them. Since 0.21.0 so is all the loot: seven types of gun out of 86
-parts, eight powerups, five grenades and the shop. The rest of the rooms and
-monsters are still to come.
+parts, eight powerups, five grenades and the shop. And since 0.22.0 so are the
+rooms: seven kinds of places, which the game puts together anew each time out of
+the 461 pieces made here. The rest of the monsters are still to come.
 
 | | |
 |---|---|
@@ -28,6 +29,11 @@ already uses. This is the game itself, as it is played:
 | **The tomb** | **The graveyard** |
 | ![The zombie beside a stone grave: thin and leathery, amber eyes, ribs showing in its side, moonlight on its shoulders and candlelight from below](pictures/zombie_in_game.jpg) | ![The ghost before the same grave: a skeleton in a torn, glowing shroud, a cold light in its chest](pictures/ghost_in_game.jpg) |
 | **The zombie** | **The ghost** |
+
+And these are six of the rooms the game puts together by itself, out of the
+pieces made here (see [Rooms out of pieces](#rooms-out-of-pieces)):
+
+![Six rooms: a crypt, its long nave in torchlight with moonlight falling through the broken vault; a catacomb, a tunnel between a wall of stacked bones and shelves for the dead; a chapel's aisle with stained glass and a black and white marble floor; a flooded tomb, a boat in the dark water before brick arches; a ruined abbey beside a moonlit path; and a swamp in fog, a hut on stilts behind a tree on its roots](pictures/rooms_in_game.jpg)
 
 ## Style guide
 
@@ -100,7 +106,7 @@ The scripts need Blender 5.2 as a Python module, with a few packages beside it:
 python -m venv blender
 blender/bin/pip install bpy==5.2.5 numpy scipy Pillow OpenEXR
 cd looter_shooter
-../blender/bin/python surfaces.py                      # the textures: about two minutes, 217 MB, not kept in git
+../blender/bin/python surfaces.py                      # the textures: about three minutes, 297 MB, not kept in git
 ../blender/bin/python graveyard.py                     # 1920 x 1080: fifteen minutes on four cores, the others up to forty
 export LOOTER_BEYOND=$PWD/work/graveyard.jpg           # what shows through the tomb's far door
 ../blender/bin/python tomb.py
@@ -131,12 +137,42 @@ game's `src/main/resources/shooter/`, the rest to `assets/shooter/`. Then
 `./gradlew roomLight` in the game's repository works out how light spreads
 through each room and keeps it beside the room.
 
+The pieces that all other rooms are put together from:
+
+```
+../blender/bin/python to_game.py pieces work/kit           # every family, about a minute; with names after it, only those: pieces work/kit crypt things
+../blender/bin/python to_game.py glazing work/surfaces     # the stained glass of the chapels' windows
+```
+
+A family is `<name>.shapes` and `<name>.json` (what it looks like, for the game's
+`assets/shooter/kit/`) and `<name>.ground` (what it is to walk on and run into, for
+`src/main/resources/shooter/kit/`). After that `./gradlew roomLight -Proom=<name>`
+works out how open each corner of its pieces lies; the game does not take a
+family that has changed since.
+
+## Rooms out of pieces
+
+`masonry.py` holds what all the pieces share. Indoors everything stands on lines
+4.2 m apart: a wall, a pier, an arch or a vault always fits the one beside it, and
+one style can take another's place name for name. A style is 51 pieces: columns
+and piers for every way walls can meet, vaults over one, two and four squares,
+arches, plain walls and walls with niches, tombs and windows, doors, the gate, and
+floors, each with some that are broken. The flooded tombs have five more, for
+where the floor ends and the water begins. Outdoors there is no grid: a piece is
+as wide as it is, and the game's planner leaves room for it.
+
+A piece is a function that fills a `Made`: `a["stone"]` is the model in that
+material, `a.hull` the plain shapes one walks on and runs into, and `a.flames`,
+`a.candles`, `a.moon` and `a.lamps` say where light comes from. No piece has a
+gap one could see the sky through, and none has a hollow a player could stand in
+and not get out of: the game's tests and tools look for both.
+
 ## The files
 
 | File | What it makes |
 |---|---|
 | `kit.py` | what everything is put together from: blocks, turned and carved shapes, arches, materials, lamps, the night sky, fog, and the finish the game gives a frame |
-| `surfaces.py` | eighteen textures that repeat without a seam: stone, floor, mud, iron, wood, bone, linen and so on, made from arithmetic, so there is no licence to keep track of |
+| `surfaces.py` | twenty-five textures that repeat without a seam: stone, brick, plaster, floor, mud, iron, wood, bone, linen and so on, made from arithmetic, so there is no licence to keep track of |
 | `graves.py` | the pieces of tombs and graveyards: columns, vaults, burial niches, sarcophagus, coffins, skulls, headstones, crosses, railings, trees |
 | `gunsmith.py` | what guns are made with: barrels, rings, windows with light behind them, tubes of light, grips, beasts and skulls |
 | `guns_small.py`, `guns_long.py`, `guns_heavy.py` | the parts of the seven types: two or three frames, barrels, stocks, magazines and sights each, and what moves on them |
@@ -147,7 +183,12 @@ through each room and keeps it beside the room.
 | `monsters.py` | the mummy, the zombies and the ghost |
 | `screen.py` | the screen layout: health, shield, ammo, guns, items, the party, what a found gun is like |
 | `tomb.py`, `graveyard.py`, `monster.py`, `gun_in_hand.py` | the four pictures |
-| `tomb_hall.py`, `churchyard.py` | the tomb and the graveyard one plays in, out of the same pieces |
+| `tomb_hall.py`, `churchyard.py` | the tomb and the graveyard that are the same every time, built whole |
+| `masonry.py` | what the pieces of all other rooms share: the grid, the materials, where lamps go, how a piece is kept |
+| `kit_crypt.py`, `kit_catacomb.py`, `kit_chapel.py`, `kit_cistern.py` | the four styles with a roof: a crypt of cut stone, tunnels hewn into the rock with their shelves of bones, a plastered chapel with a timber ceiling and stained glass, and brick vaults that stand in water |
+| `kit_yard.py`, `kit_ruins.py`, `kit_swamp.py` | graveyards, ruined abbeys, castles and temples, and swamps: walls, gates, tombs, headstones, trees, towers, planks and huts |
+| `kit_gate.py` | the castle yard a run begins in, with the way over its walls |
+| `kit_things.py` | what stands about in all of them: coffins, urns, benches, candles, rubble, tools, boats |
 | `hull.py` | the plain shapes of a room that the rules know of: what one stands on, runs into and shoots at |
 | `relics.py` | what stands about for the players: a box of ammo, the shrine, the signs over the doors |
 | `flesh.py` | what monsters are sculpted with: shapes as distances on a grid, cut into triangles, thinned, their finest detail painted into textures |

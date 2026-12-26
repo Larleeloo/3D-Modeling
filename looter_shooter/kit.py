@@ -445,13 +445,30 @@ class Piece:
         self.UV += UV if UV is not None else [None] * len(F)
         return self
 
+    def cut(self):
+        """Where in its picture the next piece of wood is cut from: no two boards have the same grain."""
+        return np.array([self.count * 0.381966 % 1, self.count * 0.618034 % 1]) * 1.5
+
     def block(self, size, at, bevel=0.015, turn=None, mat=0, chips=0.25, seed=None):
         V, F, e, N = box(size, bevel, chips, self.rng)
-        return self.add(V, F, mat, at, turn, N=N, edge=e, seed=seed)
+        # (if it is of wood, the grain runs along it)
+        off, long, UV = self.cut(), int(np.argmax(size)), []
+        for f in F:
+            k = int(np.argmax(np.abs(N[list(f)].sum(0))))
+            v = long if long != k else max((i for i in range(3) if i != k), key=lambda i: size[i])
+            u = 3 - k - v
+            UV.append([(V[c, u] + off[0], V[c, v] + off[1]) for c in f])
+        return self.add(V, F, mat, at, turn, N=N, edge=e, seed=seed, UV=UV)
 
     def turned(self, profile, at=(0, 0, 0), n=16, mat=0, turn=None, spin=0.0, flat=False, seed=None, squash=None):
         V, F = lathe(profile, n, spin, squash)
-        return self.add(V, F, mat, at, turn, flat=flat, seed=seed)
+        off, r, UV = self.cut(), max(abs(q[0]) for q in profile), []
+        t = np.arctan2(V[:, 1], V[:, 0])
+        for f in F:
+            a = np.array([t[c] for c in f])
+            a = a[0] + (a - a[0] + np.pi) % (2 * np.pi) - np.pi
+            UV.append([(b * r + off[0], V[c, 2] + off[1]) for b, c in zip(a, f)])
+        return self.add(V, F, mat, at, turn, flat=flat, seed=seed, UV=UV)
 
     def tube(self, path, radius, n=8, mat=0, seed=None, ends=True):
         V, F, UV = tube(path, radius, n, ends)
@@ -459,18 +476,26 @@ class Piece:
 
     def slab(self, outline, thick, bevel=0.003, at=(0, 0, 0), turn=None, mat=0, steps=2, seed=None):
         V, F, N, E = slab(outline, thick, bevel, steps)
-        return self.add(V, F, mat, at, turn, N=N, edge=E, seed=seed)
+        off = self.cut()
+        return self.add(V, F, mat, at, turn, N=N, edge=E, seed=seed, UV=[[(V[c, 0] + V[c, 1] + off[0], V[c, 2] + off[1]) for c in f] for f in F])
 
     def loft(self, rings, mat=0, at=(0, 0, 0), turn=None, seed=None):
         V, F, UV = loft(rings)
         return self.add(V, F, mat, at, turn, UV=UV, seed=seed)
 
-    def rib(self, section, path, mat=0, joints=0, up=(0, 0, 1), gap=0.004):
-        """A moulding along a path, cut into ``joints`` stones."""
+    def rib(self, section, path, mat=0, joints=0, up=(0, 0, 1), gap=0.004, core=False):
+        """A moulding along a path, cut into ``joints`` stones; core: nobody sees through between them."""
         P = np.asarray(path, float)
+        if core:
+            self.rib(np.asarray(section) * 0.92, P, mat, up=up)
         if joints < 2:
             V, F = sweep(section, P, up)
-            return self.add(V, F, mat, flat=False, N=_facet(V, F))
+            off, sec, m = self.cut(), np.asarray(section, float), len(P)
+            round_ = np.concatenate([[0], np.cumsum(np.linalg.norm(np.roll(sec, -1, 0) - sec, axis=1))])
+            far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+            strips = 2 * m * len(sec)                                                                 # (sweep gives each strip two points for each of the path's)
+            UV = [[(round_[c // (2 * m) + c % 2] + off[0], far[c % (2 * m) // 2] + off[1]) if c < strips else (off[0], off[1]) for c in f] for f in F]
+            return self.add(V, F, mat, flat=False, N=_facet(V, F), UV=UV)
         cum = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
         cuts = np.linspace(0, cum[-1], joints + 1)
         for a, b in zip(cuts[:-1], cuts[1:]):

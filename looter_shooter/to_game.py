@@ -2,6 +2,7 @@
 
   to_game.py surfaces <folder> [key ...]     the textures, each as three pictures the game packs for the graphics card
   to_game.py tomb <folder>                   the crypt one plays in, tomb_hall.py: tomb.shapes, tomb.json and tomb.ground
+  to_game.py pieces <folder> [family ...]    the pieces all other rooms are put together from (masonry.py): <family>.shapes, .json and .ground
   to_game.py graveyard <folder>              the churchyard one plays in, churchyard.py: the same three, with the clouds' noise for its sky
   to_game.py guns <folder> [type ...]        the guns of guns.py: all the parts of a type in one file, what moves and what it shoots as well
   to_game.py items <folder>                  the powerups and grenades of items.py, all in one file
@@ -32,7 +33,11 @@ from hull import spin as hull_spin
 SURFACES = {}                                       # what kit.surface, kit.plain and kit.glow were asked for, by material name
 # how many pixels wide each texture is in the game: about 1,000 a metre for what makes up the walls and floors, less for small things
 SIZES = {"stone": 2048, "granite": 2048, "blocks": 2048, "flags": 2048, "rock": 2048, "mud": 2048, "soil": 2048, "slate": 1024, "wood": 1024, "bark": 1024,
-         "iron": 1024, "steel": 512, "brass": 512, "walnut": 1024, "leather": 512, "bone": 512, "linen": 512, "hide": 1024}
+         "iron": 1024, "steel": 512, "brass": 512, "walnut": 1024, "leather": 512, "bone": 512, "linen": 512, "hide": 1024,
+         "brick": 2048, "hewn": 2048, "ossuary": 2048, "tiles": 2048, "trodden": 1024, "plaster": 2048, "straw": 1024}
+
+
+PICTURES = ("panes", "quarries")                                            # these are one picture each, not something that goes on for ever
 
 
 def listen():
@@ -136,7 +141,9 @@ def corners(ob, fine=None):
     out = {}
     for m in np.unique(mat):
         l = loops.reshape(-1, 3)[mat == m].ravel()
-        rows = np.concatenate([place[vert[l]], way[l], uv[l], mark[l]], 1)
+        # (only what is made for it lies where its own coordinates say: wood has its grain along it)
+        own = uv[l] * bool(SURFACES.get(me.materials[int(m)].name, {}).get("uv"))
+        rows = np.concatenate([place[vert[l]], way[l], own, mark[l]], 1)
         key = np.round(rows * np.array([1e4] * 3 + [500] * 3 + [1e4] * 2 + [255] * 4)).astype(np.int64)
         _, first, back = np.unique(key, axis=0, return_index=True, return_inverse=True)
         r, t = rows[first], back.reshape(-1, 3)
@@ -212,7 +219,7 @@ def write_room(folder, name, room, fine=()):
         if ob.type != "MESH" or not ob.data.materials or ob.data.materials[0].name.startswith("card "):
             continue
         for mat, arrays in corners(ob, dict(fine).get(ob.name)).items():
-            if SURFACES[mat].get("texture") == "panes":
+            if SURFACES[mat].get("texture") in PICTURES:
                 arrays[3][:, 0] = 0                                                 # (a window's picture sits where it is, in every one)
             meshes.append((ob.name, mat, *arrays))
     for m in meshes:
@@ -225,7 +232,7 @@ def write_json(folder, name, room, used):
     room["surfaces"] = {k: dict(v) for k, v in SURFACES.items() if k in used}
     for v in room["surfaces"].values():
         if "texture" in v:
-            v["metres"] = 1.0 if v["texture"] == "panes" else float(open(os.path.join(kit.TEXTURES, v["texture"] + ".txt")).read().split()[0])
+            v["metres"] = 1.0 if v["texture"] in PICTURES else float(open(os.path.join(kit.TEXTURES, v["texture"] + ".txt")).read().split()[0])
     with open(os.path.join(folder, name + ".json"), "w") as f:
         body = json.dumps(tidy(room), indent=1)
         f.write(__import__("re").sub(r"\[\s+([-\d.,\se]+?)\s+\]", lambda m: "[" + " ".join(m.group(1).split()) + "]", body) + "\n")
@@ -329,6 +336,17 @@ def leaf(folder):
     write_thing(folder, "leaf", [p.make("leaf", [t.materials()["carved"]])])
 
 
+def outdoors():
+    """What the game draws in a way of its own out of doors, after the materials have been made: the ground, water, windows with light behind them."""
+    metres, deep = zip(*[(float(x) for x in open(os.path.join(kit.TEXTURES, k + ".txt")).read().split()) for k in ("soil", "mud")])
+    # the ground is mud where people walk and dead turf beside it: ground_material() of graveyard.py, which the game has too
+    SURFACES["ground"] = {"texture": "soil", "over": "mud", "metres over": metres[1], "bump": 0.075 / deep[0], "bump over": 0.075 / deep[1], "ground": True,
+                          "grass": 42, "tall": 0.34}                                               # the game sows it: tufts a square metre, and how tall the tallest are
+    SURFACES["water"]["ripples"] = True
+    for name, picture, strength in (("chapel glass", "panes", 3.4), ("cold glass", "panes", 0.9), ("moonlit glass", "quarries", 1.0)):
+        SURFACES[name] = {"texture": picture, "uv": True, "vary": 0.0, "wear": 0, "grime": 0, "shine": strength}
+
+
 def graveyard(folder):
     """The graveyard one plays in (churchyard.py), with what the rules know of it in graveyard.ground."""
     import churchyard as c
@@ -336,19 +354,11 @@ def graveyard(folder):
     from PIL import Image
     kit.fresh()
     glass = gy.panes(os.path.join(folder, "panes.png"))
-
-    def window(name, strength):
-        SURFACES[name] = {"texture": "panes", "uv": True, "vary": 0.0, "wear": 0, "grime": 0, "shine": strength}
-        return gy.lit_glass(name, glass, strength)
-    m = {**gy.materials(), "window": window("chapel glass", 3.4), "cold window": window("cold glass", 0.9), "coal": kit.glow("coal", (1.0, 0.22, 0.03), 5.0),
+    m = {**gy.materials(), "window": gy.lit_glass("chapel glass", glass, 3.4), "cold window": gy.lit_glass("cold glass", glass, 0.9), "coal": kit.glow("coal", (1.0, 0.22, 0.03), 5.0),
          "far window": kit.glow("far window", (1.0, 0.56, 0.20), 2.6), "yard": kit.surface("yard stone", "granite", moss=0.75, low=0.6, grime=0.8, wear=0.45, vary=0.22, tint=(0.86, 0.88, 0.86)),
          "flags": kit.surface("flagstones", "flags", moss=0.35, low=0.0, grime=0.6, wear=0, vary=0.0, tint=(0.74, 0.77, 0.80))}
     light, land, hull = c.build(m)
-    metres, deep = zip(*[(float(x) for x in open(os.path.join(kit.TEXTURES, k + ".txt")).read().split()) for k in ("soil", "mud")])
-    # the ground is mud where people walk and dead turf beside it: ground_material() of graveyard.py, which the game has too
-    SURFACES["ground"] = {"texture": "soil", "over": "mud", "metres over": metres[1], "bump": 0.075 / deep[0], "bump over": 0.075 / deep[1], "ground": True,
-                          "grass": 42, "tall": 0.34}                                               # the game sows it: tufts a square metre, and how tall the tallest are
-    SURFACES["water"]["ripples"] = True
+    outdoors()
     at = lambda x, y, up=1.65: (x, y, land.height(x, y) + up)
     top = lambda x, y, up=1.65: (x, y, c.HIGH + up)
     room = {
@@ -379,12 +389,22 @@ def graveyard(folder):
     write_room(folder, "graveyard", room)
     hull.write(os.path.join(folder, "graveyard.ground"))
     kit.log("graveyard.ground:", hull.triangles(), "triangles,", len(hull.places["graves"]), "graves,", len(room["lamps"]), "lamps,", len(room["flames"]), "flames")
-    pane = Image.open(glass).convert("RGB")
-    os.makedirs(os.path.join(folder, "surfaces"), exist_ok=True)
-    pane.save(os.path.join(folder, "surfaces", "panes_colour.jpg"), quality=92)
-    Image.new("RGB", (64, 64), (128, 128, 255)).save(os.path.join(folder, "surfaces", "panes_normal.jpg"), quality=95)
-    Image.new("RGB", (64, 64), (46, 128, 0)).save(os.path.join(folder, "surfaces", "panes_rough.jpg"), quality=95)
+    glazing(folder, "panes", glass)
     os.remove(glass)
+
+
+def glazing(folder, name="quarries", picture=None):
+    """The pictures of a window's glass (the chapels': kit_chapel.quarries), as the game wants those of any surface."""
+    from PIL import Image
+    if picture is None:
+        import kit_chapel
+        picture = os.path.join(folder, name + ".png")
+        kit_chapel.quarries(picture)
+    out = os.path.join(folder, "surfaces")
+    os.makedirs(out, exist_ok=True)
+    Image.open(picture).convert("RGB").save(os.path.join(out, name + "_colour.jpg"), quality=92)
+    Image.new("RGB", (64, 64), (128, 128, 255)).save(os.path.join(out, name + "_normal.jpg"), quality=95)
+    Image.new("RGB", (64, 64), (46, 128, 0)).save(os.path.join(out, name + "_rough.jpg"), quality=95)
 
 
 def wing(folder):
@@ -517,6 +537,20 @@ def box(folder):
         write_thing(folder, name, [piece.make(name, mats)], {} if part else {"hangs": y_up(np.array(r.LID, float))})
 
 
+def straw(folder):
+    """The straw man in the gatehouse, that gets up again."""
+    import kit_gate as gate
+    kit.fresh()
+    write_thing(folder, "straw_man", [gate.straw_man().make("straw man", gate.made_of())])
+
+
+def chest(folder):
+    """The chest with what was sent home."""
+    import kit_gate as gate
+    kit.fresh()
+    write_thing(folder, "chest", [gate.chest().make("chest", gate.chest_of())])
+
+
 def shrine(folder):
     """The shrine: what stands, and what turns in the air over it, round its own middle."""
     import relics as r
@@ -584,6 +618,21 @@ def surfaces(folder, keys=()):
         kit.log(key, n, "x", n, " ".join(f"{os.path.getsize(out + e) / 1e6:.2f}" for e in ("_colour.jpg", "_normal.jpg", "_rough.jpg")), "MB")
 
 
+def pieces(folder, families=()):
+    """The pieces rooms are put together from (masonry.py), family by family: <family>.shapes, .json and .ground."""
+    import importlib
+    import masonry
+    for name in families or FAMILIES:
+        kit.fresh()
+        k = masonry.Family(name, masonry.materials())
+        outdoors()
+        importlib.import_module("kit_" + name).pieces(k)
+        k.write(folder, sys.modules[__name__])
+
+
+FAMILIES = ("crypt", "things", "yard", "ruins", "swamp", "catacomb", "chapel", "cistern", "gate")
+
+
 def main():
     what, folder, *rest = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     os.makedirs(folder, exist_ok=True)
@@ -595,7 +644,9 @@ def main():
         for kind in rest or guns.TYPES:
             gun(folder, kind)
         return
-    {"tomb": tomb, "graveyard": graveyard, "ledger": ledger, "leaf": leaf, "wing": wing, "items": items, "shop": shop, "box": box, "shrine": shrine, "signs": signs, "mummy": mummy, "ghost": ghost}[what](folder)
+    if what == "pieces":
+        return pieces(folder, rest)
+    {"tomb": tomb, "graveyard": graveyard, "ledger": ledger, "leaf": leaf, "wing": wing, "items": items, "shop": shop, "box": box, "straw": straw, "chest": chest, "shrine": shrine, "signs": signs, "mummy": mummy, "ghost": ghost, "glazing": glazing}[what](folder)
 
 
 if __name__ == "__main__":
